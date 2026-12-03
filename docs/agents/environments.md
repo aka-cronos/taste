@@ -26,7 +26,7 @@ Merging to `main` builds the Worker in Cloudflare Workers Builds and uploads a n
 3. The workflow then smoke-checks production: `https://taste.akacronos.com/api/health` must answer `{"d1":true,"ok":true,"r2":true}` and `/` must answer 200. A failure fails the run; it does not roll back on its own.
 4. Read the run summary: the ref, the SHA, the version id, the smoke result, and a warning when `migrations/` changed between the live commit and this one. Then check the flows the change touched.
 
-Running the workflow is the authorization: the `production` environment has no required reviewers. Both production workflows run only on `workflow_dispatch`, share the concurrency group `production-deploy` (a second run waits, never cancels the first) and can only run from `main`.
+Running the workflow is the authorization: the `production` environment has no required reviewers. Both production workflows run only on `workflow_dispatch`, share the concurrency group `production-deploy` and can only run from `main`. A second run waits for the first instead of cancelling it, but GitHub keeps only one waiting run: a third dispatch replaces the waiting one. Dispatch one release at a time and wait for it to finish.
 
 **Agents never run, dispatch, re-run or approve `Deploy production` or `Rollback production`.** They prepare the release summary; the owner runs the workflow.
 
