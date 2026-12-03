@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { z } from 'zod'
 import {
+  apiResult,
   liveVersionId,
   type Mode,
   missingVersionMessage,
@@ -25,12 +26,6 @@ const MAIN = 'origin/main'
 const SHORT_OR_FULL_SHA = /^[0-9a-f]{7,40}$/u
 
 class ReleaseError extends Error {}
-
-const envelope = z.object({
-  errors: z.array(z.object({ message: z.string() })).optional(),
-  result: z.unknown(),
-  success: z.boolean(),
-})
 
 const versionsResult = z.object({
   items: z.array(
@@ -96,21 +91,8 @@ async function cloudflare<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${WORKER}${path}`,
     { headers: { authorization: `Bearer ${env('CLOUDFLARE_API_TOKEN')}` } },
   )
-  const body = envelope.safeParse(await response.json().catch(() => null))
-  if (!(response.ok && body.success && body.data.success)) {
-    const reason =
-      body.data?.errors?.map(e => e.message).join('; ') ?? 'unexpected body'
-    throw new ReleaseError(
-      `Cloudflare API ${path} answered ${response.status}: ${reason}.`,
-    )
-  }
-  const result = schema.safeParse(body.data.result)
-  if (!result.success) {
-    throw new ReleaseError(
-      `Cloudflare API ${path} returned an unexpected result.`,
-    )
-  }
-  return result.data
+  const body: unknown = await response.json().catch(() => null)
+  return apiResult(path, response.status, body, schema)
 }
 
 /** Files under migrations/ that differ; undefined when git cannot compare. */
