@@ -52,8 +52,11 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # For the lockfile's wrangler and zod; nothing is built.
-      - run: pnpm install --frozen-lockfile
+      # pnpm cannot install one package from the lockfile, so this installs
+      # them all at the locked versions for `pnpm exec wrangler`. No package
+      # runs install scripts, nothing is built, and the Cloudflare token
+      # exists only in the next step.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Publish the uploaded version and smoke-check it
         env:
           RELEASE_MODE: ${{ inputs.mode }}
