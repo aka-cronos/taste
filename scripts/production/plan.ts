@@ -1,5 +1,6 @@
-// Pure parts of the production release (#100): which uploaded version a SHA
-// maps to, which version is live, the smoke check and the run summary.
+// Pure parts of the production release (#100): reading Cloudflare API
+// responses, which uploaded version a SHA maps to, which version is live,
+// the smoke check and the run summary.
 // `release.ts` does the I/O. Node runs this file directly (type stripping),
 // so it uses erasable TypeScript only.
 
@@ -10,13 +11,13 @@ export type Mode = 'deploy' | 'rollback'
 // Only `success` and `result` matter, as in Wrangler: other envelope fields
 // (`errors`, `messages`, `result_info`) vary by endpoint and can be null.
 const apiEnvelope = z.object({
-  errors: z.unknown(),
-  result: z.unknown(),
+  errors: z.unknown().optional(),
+  result: z.unknown().optional(),
   success: z.boolean(),
 })
 
 /** Names the fields that failed and why, never their values: run logs are public. */
-export function describeIssues(error: z.ZodError): string {
+function describeIssues(error: z.ZodError): string {
   return error.issues
     .map(issue => `${issue.path.join('.') || '(root)'}: ${issue.code}`)
     .join('; ')

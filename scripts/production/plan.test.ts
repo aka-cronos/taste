@@ -54,6 +54,21 @@ describe('apiResult', () => {
     })
   })
 
+  it('returns the result when the envelope has no errors key', () => {
+    const body = { result: { items: [] }, success: true }
+    expect(apiResult('/versions', 200, body, items)).toEqual({ items: [] })
+  })
+
+  it('reports the error messages of a failure without a result key', () => {
+    const body = {
+      errors: [{ code: 10_000, message: 'Authentication error' }],
+      success: false,
+    }
+    expect(() => apiResult('/versions', 403, body, items)).toThrow(
+      'answered 403: Authentication error',
+    )
+  })
+
   it('reports the API error messages when the call fails', () => {
     const body = {
       errors: [{ code: 10_000, message: 'Authentication error' }],
