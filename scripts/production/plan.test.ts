@@ -218,6 +218,12 @@ describe('renderSummary', () => {
     expect(text).toContain('could not check')
   })
 
+  it('says when git could not compare migrations', () => {
+    const text = renderSummary({ ...base, migrations: undefined })
+    expect(text).toContain('could not check')
+    expect(text).not.toContain('none between')
+  })
+
   it('reports an error that stopped the run', () => {
     const text = renderSummary({
       ...base,

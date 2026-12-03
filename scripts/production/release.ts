@@ -113,9 +113,10 @@ async function cloudflare<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   return result.data
 }
 
-function migrationsBetween(from: string, to: string): string[] {
+/** Files under migrations/ that differ; undefined when git cannot compare. */
+function migrationsBetween(from: string, to: string): string[] | undefined {
   const out = git(['diff', '--name-only', from, to, '--', 'migrations/'])
-  return out ? out.split('\n').filter(Boolean) : []
+  return out === undefined ? undefined : out.split('\n').filter(Boolean)
 }
 
 function writeOutputs(report: ReleaseReport) {
@@ -126,11 +127,15 @@ function writeOutputs(report: ReleaseReport) {
   } else {
     process.stdout.write(text)
   }
-  if (report.migrations.length > 0) {
+  if (report.migrations && report.migrations.length > 0) {
     process.stdout.write(
       `::warning title=Migrations::${report.migrations.join(', ')} changed between the live commit and ${report.sha}.\n`,
     )
   }
+}
+
+function fail(message: string) {
+  process.stdout.write(`::error::${message.replaceAll('\n', ' ')}\n`)
 }
 
 async function main(): Promise<boolean> {
@@ -192,18 +197,24 @@ async function main(): Promise<boolean> {
         }),
     })
     if (!report.smoke.ok) {
-      process.stdout.write(
-        `::error::Smoke check failed: ${report.smoke.detail.replaceAll('\n', ' ')}. Run Rollback production.\n`,
+      fail(
+        `Smoke check failed: ${report.smoke.detail}. Run Rollback production.`,
       )
     }
     return report.smoke.ok
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error)
-    process.stdout.write(`::error::${report.error.replaceAll('\n', ' ')}\n`)
+    fail(report.error)
     return false
   } finally {
     writeOutputs(report)
   }
 }
 
-process.exitCode = (await main()) ? 0 : 1
+// Settings missing before the report exists still end with a clear error.
+process.exitCode = (await main().catch((error: unknown) => {
+  fail(error instanceof Error ? error.message : String(error))
+  return false
+}))
+  ? 0
+  : 1

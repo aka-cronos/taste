@@ -134,7 +134,8 @@ export async function smoke(
 export interface ReleaseReport {
   error: string | undefined
   liveSha: string | undefined
-  migrations: string[]
+  /** Files under migrations/ that differ; undefined when git could not compare. */
+  migrations: string[] | undefined
   mode: Mode
   ref: string
   sha: string | undefined
@@ -149,6 +150,11 @@ function migrationLines(report: ReleaseReport): string[] {
   if (!report.liveSha) {
     return [
       '**Migrations:** could not check: the version that was live has no commit tag. Compare `migrations/` by hand and run `pnpm db:migrate:remote` if needed.',
+    ]
+  }
+  if (!report.migrations) {
+    return [
+      `**Migrations:** could not check: git could not compare \`${report.liveSha}\` with this commit. Compare \`migrations/\` by hand.`,
     ]
   }
   if (report.migrations.length === 0) {
