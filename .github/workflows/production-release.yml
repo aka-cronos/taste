@@ -1,0 +1,66 @@
+# Shared job for `Deploy production` and `Rollback production` (#100).
+# It publishes the version Workers Builds already uploaded for a commit on
+# `main`; it never builds. Only the owner dispatches these workflows: agents
+# never run or approve them (docs/agents/environments.md).
+name: Production release
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: deploy or rollback
+        required: true
+        type: string
+      ref:
+        description: Branch, tag or SHA to resolve once to a commit on main
+        required: true
+        type: string
+    # The caller must pass it by name: a reusable workflow only sees the
+    # environment secret the caller forwards. It lives only in the
+    # `production` environment, and this job reads that environment's value.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The `production` environment holds the only Cloudflare credentials and
+    # accepts deployments from `main` only.
+    environment:
+      name: production
+      url: https://taste.akacronos.com
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      # Full history: the script resolves the ref against origin/main and
+      # diffs migrations/ between the live commit and the target.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # pnpm cannot install one package from the lockfile, so this installs
+      # them all at the locked versions for `pnpm exec wrangler`. No package
+      # runs install scripts, nothing is built, and the Cloudflare token
+      # exists only in the next step.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Publish the uploaded version and smoke-check it
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_REF: ${{ inputs.ref }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/production/release.ts

@@ -16,6 +16,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["./src/*"]
     },
@@ -27,6 +28,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "e2e.config.ts",
-    "tests/**/*"
+    "tests/**/*",
+    "scripts/**/*.ts"
   ]
 }

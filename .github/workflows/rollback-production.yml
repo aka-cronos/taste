@@ -1,0 +1,26 @@
+# Serves again the version Workers Builds uploaded for an earlier commit on
+# `main`. Dispatched by the owner only; see docs/agents/environments.md.
+name: Rollback production
+run-name: Rollback production to ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit SHA on main whose version to serve again
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  rollback:
+    uses: ./.github/workflows/production-release.yml
+    with:
+      mode: rollback
+      ref: ${{ inputs.sha }}
+    # Only the token, by name; never `secrets: inherit`.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    permissions:
+      contents: read
