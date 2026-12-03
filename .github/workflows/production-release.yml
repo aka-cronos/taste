@@ -15,6 +15,12 @@ on:
         description: Branch, tag or SHA to resolve once to a commit on main
         required: true
         type: string
+    # The caller must pass it by name: a reusable workflow only sees the
+    # environment secret the caller forwards. It lives only in the
+    # `production` environment, and this job reads that environment's value.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 permissions: {}
 
