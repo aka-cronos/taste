@@ -1,7 +1,6 @@
 # Cloudflare Workers Builds
 
-The owner connects Cloudflare to GitHub in the dashboard. GitHub Actions only
-verifies changes; it holds no Cloudflare API token.
+The owner connects Cloudflare to GitHub in the dashboard. Workers Builds builds and uploads every version. GitHub Actions verifies changes, and two workflows that only the owner runs serve an uploaded version in production; their Cloudflare token lives only in the GitHub environment `production`.
 
 ## Connect the repository
 
@@ -11,10 +10,13 @@ verifies changes; it holds no Cloudflare API token.
 2. For the existing Worker, select **Settings > Builds > Connect**. Authorize the
    Cloudflare GitHub App for this repository and select **aka-cronos/taste**.
 3. Set the root directory to the repository root, the production branch to `main`,
-   the build command to `pnpm run build`, and the deploy command to
-   `pnpm exec wrangler versions upload`, so a merge uploads a new version
-   without serving it; the owner deploys it by hand (see
-   [environments](agents/environments.md)). Keep the Worker name `taste` to match `wrangler.jsonc`.
+   the build command to `pnpm run build`, and the deploy command to:
+
+   ```sh
+   pnpm exec wrangler versions upload --tag "$WORKERS_CI_COMMIT_SHA" --message "$WORKERS_CI_BRANCH $WORKERS_CI_COMMIT_SHA"
+   ```
+
+   A merge then uploads a new version without serving it, tagged with its commit SHA (Workers Builds sets `WORKERS_CI_COMMIT_SHA`). The **Deploy production** workflow finds the version by that tag; an untagged version cannot be deployed from GitHub (see [environments](agents/environments.md)). Keep the Worker name `taste` to match `wrangler.jsonc`.
    Set the build variable `NODE_VERSION` to `22` and use the pnpm version declared
    in `package.json`. Save the connection.
 4. Under **Settings > Build > Branch control**, enable **Preview Builds** for all
@@ -22,8 +24,9 @@ verifies changes; it holds no Cloudflare API token.
    Configure Preview bindings and variables in Cloudflare; Previews have their
    own settings. Enable the GitHub pull request comments integration when offered.
 5. Confirm the production custom domain is `taste.akacronos.com`, matching
-   `wrangler.jsonc`. After merging, check the production build, deploy the
-   uploaded version, and check `/api/health`.
+   `wrangler.jsonc`. After merging, check the production build, then run
+   **Deploy production** (below), which serves the uploaded version and checks
+   `/api/health`.
    Push a PR branch and check that Cloudflare posts a working Preview URL.
 
 A preview does not deploy to the production custom domain. Review contributions
@@ -31,6 +34,18 @@ from forks before allowing them to build with account resources.
 
 See Cloudflare's [Builds setup](https://developers.cloudflare.com/workers/ci-cd/builds/)
 and [branch controls](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/).
+
+## Production deploy and rollback workflows
+
+`Deploy production` and `Rollback production` (`.github/workflows/`) run only when the owner dispatches them. They serve a version Workers Builds already uploaded with the lockfile's `wrangler` (`pnpm exec wrangler versions deploy`), then smoke-check `/api/health` and `/`. Agents never run, re-run or approve them. How to use them is in [environments](agents/environments.md).
+
+Set them up once:
+
+1. In Cloudflare, create an API token with **Workers Scripts: Edit**, limited to the account that holds `taste`.
+2. In GitHub, open **Settings > Environments** and create `production`. Under **Deployment branches and tags**, allow only `main`. Add no required reviewers: dispatching the workflow is the authorization.
+3. In that environment, add the secret `CLOUDFLARE_API_TOKEN` with the token and the variable `CLOUDFLARE_ACCOUNT_ID` with the account id. Keep no Cloudflare secret at the repository or organization level.
+
+The workflows do not apply D1 migrations. Run `pnpm db:migrate:remote` before a deploy whose commits add files under `migrations/`; the run summary warns when they do.
 
 ## Shared Preview resources
 
