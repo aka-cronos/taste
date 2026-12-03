@@ -1,9 +1,67 @@
-// Pure parts of the production release (#100): which uploaded version a SHA
-// maps to, which version is live, the smoke check and the run summary.
+// Pure parts of the production release (#100): reading Cloudflare API
+// responses, which uploaded version a SHA maps to, which version is live,
+// the smoke check and the run summary.
 // `release.ts` does the I/O. Node runs this file directly (type stripping),
 // so it uses erasable TypeScript only.
 
+import { z } from 'zod'
+
 export type Mode = 'deploy' | 'rollback'
+
+// Only `success` and `result` matter, as in Wrangler: other envelope fields
+// (`errors`, `messages`, `result_info`) vary by endpoint and can be null.
+const apiEnvelope = z.object({
+  errors: z.unknown().optional(),
+  result: z.unknown().optional(),
+  success: z.boolean(),
+})
+
+/** Names the fields that failed and why, never their values: run logs are public. */
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .map(issue => `${issue.path.join('.') || '(root)'}: ${issue.code}`)
+    .join('; ')
+}
+
+function errorMessages(errors: unknown): string | undefined {
+  if (!Array.isArray(errors)) {
+    return
+  }
+  const messages = errors
+    .map(e =>
+      typeof e === 'object' && e !== null && 'message' in e
+        ? String(e.message)
+        : undefined,
+    )
+    .filter(Boolean)
+  return messages.length > 0 ? messages.join('; ') : undefined
+}
+
+/** The `result` of a Cloudflare API response, checked against `schema`. */
+export function apiResult<T>(
+  path: string,
+  status: number,
+  body: unknown,
+  schema: z.ZodType<T>,
+): T {
+  const envelope = apiEnvelope.safeParse(body)
+  if (!envelope.success) {
+    throw new Error(
+      `Cloudflare API ${path} answered ${status} with a body that is not an API response (${describeIssues(envelope.error)}).`,
+    )
+  }
+  if (status < 200 || status >= 300 || !envelope.data.success) {
+    const reason = errorMessages(envelope.data.errors) ?? 'no error message'
+    throw new Error(`Cloudflare API ${path} answered ${status}: ${reason}.`)
+  }
+  const result = schema.safeParse(envelope.data.result)
+  if (!result.success) {
+    throw new Error(
+      `Cloudflare API ${path} returned an unexpected result (${describeIssues(result.error)}).`,
+    )
+  }
+  return result.data
+}
 
 // Workers Builds tags every upload with its commit (`--tag
 // "$WORKERS_CI_COMMIT_SHA"`, see docs/deployment.md).

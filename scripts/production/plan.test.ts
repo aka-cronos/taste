@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import {
+  apiResult,
   liveVersionId,
   missingVersionMessage,
   type ReleaseReport,
@@ -34,6 +36,70 @@ describe('versionForSha', () => {
   it('returns undefined when no version carries the SHA', () => {
     const versions = [version('untagged', '2026-12-01T10:00:00Z')]
     expect(versionForSha(versions, SHA_A)).toBeUndefined()
+  })
+})
+
+describe('apiResult', () => {
+  const items = z.object({ items: z.array(z.object({ id: z.string() })) })
+
+  it('returns the result when errors and messages are null', () => {
+    const body = {
+      errors: null,
+      messages: null,
+      result: { items: [{ id: 'v1' }] },
+      success: true,
+    }
+    expect(apiResult('/versions', 200, body, items)).toEqual({
+      items: [{ id: 'v1' }],
+    })
+  })
+
+  it('returns the result when the envelope has no errors key', () => {
+    const body = { result: { items: [] }, success: true }
+    expect(apiResult('/versions', 200, body, items)).toEqual({ items: [] })
+  })
+
+  it('reports the error messages of a failure without a result key', () => {
+    const body = {
+      errors: [{ code: 10_000, message: 'Authentication error' }],
+      success: false,
+    }
+    expect(() => apiResult('/versions', 403, body, items)).toThrow(
+      'answered 403: Authentication error',
+    )
+  })
+
+  it('reports the API error messages when the call fails', () => {
+    const body = {
+      errors: [{ code: 10_000, message: 'Authentication error' }],
+      result: null,
+      success: false,
+    }
+    expect(() => apiResult('/versions', 403, body, items)).toThrow(
+      'answered 403: Authentication error',
+    )
+  })
+
+  it('names the mismatched fields without their values', () => {
+    const body = {
+      errors: [],
+      result: { items: [{ id: 42, secret: 'value' }] },
+      success: true,
+    }
+    let message = ''
+    try {
+      apiResult('/versions', 200, body, items)
+    } catch (error) {
+      message = error instanceof Error ? error.message : ''
+    }
+    expect(message).toContain('items.0.id: invalid_type')
+    expect(message).not.toContain('42')
+  })
+
+  it('rejects a body that is not an API response', () => {
+    expect(() => apiResult('/versions', 200, null, items)).toThrow(
+      'not an API response',
+    )
   })
 })
 
