@@ -14,6 +14,7 @@ const ToggleGroupContext = React.createContext<
 >({
   size: "default",
   variant: "default",
+  shape: "default",
   spacing: 2,
   orientation: "horizontal",
 })
@@ -22,6 +23,7 @@ function ToggleGroup({
   className,
   variant,
   size,
+  shape,
   spacing = 2,
   orientation = "horizontal",
   children,
@@ -46,7 +48,7 @@ function ToggleGroup({
       {...props}
     >
       <ToggleGroupContext.Provider
-        value={{ variant, size, spacing, orientation }}
+        value={{ variant, size, shape, spacing, orientation }}
       >
         {children}
       </ToggleGroupContext.Provider>
@@ -59,6 +61,7 @@ function ToggleGroupItem({
   children,
   variant = "default",
   size = "default",
+  shape = "default",
   ...props
 }: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
   const context = React.useContext(ToggleGroupContext)
@@ -74,6 +77,7 @@ function ToggleGroupItem({
         toggleVariants({
           variant: context.variant || variant,
           size: context.size || size,
+          shape: context.shape || shape,
         }),
         className
       )}

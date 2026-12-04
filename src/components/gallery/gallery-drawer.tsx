@@ -48,12 +48,7 @@ export function GalleryDrawer({
         <DrawerContent variant='floating'>
           <DrawerHeader className='flex-row items-center gap-2 border-b pb-3 md:gap-2'>
             <div className='flex min-w-0 flex-1 flex-col gap-0.5 text-left'>
-              <DrawerTitle
-                // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
-                className='truncate'
-              >
-                {title}
-              </DrawerTitle>
+              <DrawerTitle className='truncate'>{title}</DrawerTitle>
               {description ? (
                 <DrawerDescription>{description}</DrawerDescription>
               ) : null}

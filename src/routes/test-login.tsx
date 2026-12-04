@@ -66,11 +66,7 @@ function TestLogin() {
             form.handleSubmit()
           }}
         >
-          <FieldSet
-            // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
-            className='space-y-4'
-            disabled={!hydrated}
-          >
+          <FieldSet disabled={!hydrated}>
             <form.AppField name='password'>
               {field => (
                 <field.TextField

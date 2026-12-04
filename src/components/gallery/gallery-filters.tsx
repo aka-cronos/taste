@@ -86,14 +86,14 @@ export function GalleryFilters({
             onValueChange={nextTags =>
               onChange(normalizeGalleryFilters({ ...filters, tags: nextTags }))
             }
+            shape='pill'
             size='sm'
             value={selected}
             variant='outline'
           >
             {availableTags.map(tag => (
               <ToggleGroupItem
-                // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
-                className='h-auto max-w-full rounded-full wrap-anywhere whitespace-normal'
+                className='h-auto max-w-full wrap-anywhere whitespace-normal'
                 key={tag}
                 value={tag}
               >

@@ -25,6 +25,7 @@
         "allow": ["layout"],
         "contracts": [
           { "pattern": "^Empty$", "allow": ["layout", "spacing"] },
+          { "pattern": "^DrawerTitle$", "allow": ["layout", "truncate"] },
           {
             "pattern": "^DrawerHeader$",
             "allow": ["layout", "spacing", "border-b"]

@@ -99,13 +99,9 @@ export function ItemCard({ item }: { item: GalleryItem }) {
         <Body item={item} />
       </Link>
       {/* A sibling of the link: buttons can't nest inside links. */}
-      <ShareButton
-        // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
-        className='pointer-events-none absolute top-2 right-2 opacity-0 shadow-sm transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:hidden'
-        item={item}
-        size='icon-sm'
-        variant='secondary'
-      />
+      <div className='pointer-events-none absolute top-2 right-2 flex opacity-0 transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 [@media(hover:none)]:hidden'>
+        <ShareButton item={item} size='icon-sm' variant='secondary' />
+      </div>
       {showCredit && item.credit ? (
         <p className='text-muted-foreground mt-1 truncate px-1 text-xs'>
           {item.credit.label}
