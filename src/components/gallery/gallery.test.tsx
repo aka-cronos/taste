@@ -78,20 +78,25 @@ describe('ItemCard', () => {
     const share = screen.getByRole('button', { name: 'Share' })
     // Buttons can't nest inside links.
     expect(card.contains(share)).toBe(false)
-    expect(share.parentElement).toBe(card.parentElement)
-    expect(share.classList.contains('pointer-events-none')).toBe(true)
-    expect(share.classList.contains('pointer-events-auto')).toBe(false)
-    expect(share.className).toContain('group-hover/card:pointer-events-auto')
-    expect(share.className).toContain(
+    // A wrapper beside the link carries the reveal; the button keeps its
+    // own look.
+    const reveal = share.parentElement
+    expect(reveal?.parentElement).toBe(card.parentElement)
+    expect(reveal?.classList.contains('pointer-events-none')).toBe(true)
+    expect(reveal?.classList.contains('pointer-events-auto')).toBe(false)
+    expect(reveal?.className).toContain('group-hover/card:pointer-events-auto')
+    expect(reveal?.className).toContain(
       'group-focus-within/card:pointer-events-auto',
     )
-    expect(share.className).toContain('focus-visible:pointer-events-auto')
+    expect(reveal?.className).toContain('has-focus-visible:pointer-events-auto')
     expect(share.tabIndex).toBe(0)
     expect(share.hasAttribute('disabled')).toBe(false)
-    expect(share.className).toContain('opacity-0')
-    expect(share.className).toContain('group-hover/card:opacity-100')
-    expect(share.className).toContain('group-focus-within/card:opacity-100')
-    expect(share.className).toContain('[@media(hover:none)]:hidden')
+    expect(reveal?.className).toContain('opacity-0')
+    expect(reveal?.className).toContain('group-hover/card:opacity-100')
+    expect(reveal?.className).toContain('group-focus-within/card:opacity-100')
+    expect(reveal?.className).toContain('has-focus-visible:opacity-100')
+    expect(reveal?.className).toContain('[@media(hover:none)]:hidden')
+    expect(share.className).not.toContain('shadow-sm')
   })
 
   it('renders a note card with its text', async () => {
