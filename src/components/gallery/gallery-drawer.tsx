@@ -45,10 +45,15 @@ export function GalleryDrawer({
       swipeDirection={desktop ? 'right' : 'down'}
     >
       <DrawerVirtualKeyboardProvider>
-        <DrawerContent className='data-[swipe-axis=x]:shadow-xl data-[swipe-axis=x]:[--drawer-inset:1rem] data-[swipe-axis=x]:after:hidden data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border data-[swipe-axis=x]:sm:[--drawer-content-width:min(40rem,calc(100vw-4rem))]'>
+        <DrawerContent variant='floating'>
           <DrawerHeader className='flex-row items-center gap-2 border-b pb-3 md:gap-2'>
             <div className='flex min-w-0 flex-1 flex-col gap-0.5 text-left'>
-              <DrawerTitle className='truncate'>{title}</DrawerTitle>
+              <DrawerTitle
+                // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
+                className='truncate'
+              >
+                {title}
+              </DrawerTitle>
               {description ? (
                 <DrawerDescription>{description}</DrawerDescription>
               ) : null}

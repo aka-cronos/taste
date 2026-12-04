@@ -37,7 +37,7 @@ function LinkBody({ item }: { item: GalleryItem }) {
     <>
       {item.image ? <CardImage alt='' image={item.image} /> : null}
       <div className='flex flex-col gap-1.5 p-3'>
-        <p className='leading-snug font-medium [overflow-wrap:anywhere]'>
+        <p className='leading-snug font-medium wrap-anywhere'>
           {itemLabel(item)}
         </p>
         {item.title && item.description ? (
@@ -61,12 +61,10 @@ function NoteBody({ item }: { item: GalleryItem }) {
   return (
     <div className='flex flex-col gap-2 p-4'>
       {item.title ? (
-        <p className='leading-snug font-medium [overflow-wrap:anywhere]'>
-          {item.title}
-        </p>
+        <p className='leading-snug font-medium wrap-anywhere'>{item.title}</p>
       ) : null}
       {text ? (
-        <p className='line-clamp-[12] text-sm [overflow-wrap:anywhere] whitespace-pre-line'>
+        <p className='line-clamp-12 text-sm wrap-anywhere whitespace-pre-line'>
           {text}
         </p>
       ) : null}
@@ -102,6 +100,7 @@ export function ItemCard({ item }: { item: GalleryItem }) {
       </Link>
       {/* A sibling of the link: buttons can't nest inside links. */}
       <ShareButton
+        // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
         className='pointer-events-none absolute top-2 right-2 opacity-0 shadow-sm transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:hidden'
         item={item}
         size='icon-sm'

@@ -253,6 +253,7 @@ function FileField({
       />
       {dropLabel ? (
         <Button
+          // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
           className='text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm'
           onClick={() => input.current?.click()}
           onDragOver={e => e.preventDefault()}

@@ -92,7 +92,8 @@ export function GalleryFilters({
           >
             {availableTags.map(tag => (
               <ToggleGroupItem
-                className='h-auto max-w-full rounded-full [overflow-wrap:anywhere] whitespace-normal'
+                // oxlint-disable-next-line shadcn/no-restyle -- #110 settles this restyle.
+                className='h-auto max-w-full rounded-full wrap-anywhere whitespace-normal'
                 key={tag}
                 value={tag}
               >

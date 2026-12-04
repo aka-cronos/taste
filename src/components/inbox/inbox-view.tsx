@@ -283,7 +283,7 @@ export function InboxView({
                   <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
                     <div className='flex flex-wrap items-center gap-2'>
                       <Link
-                        className='leading-snug font-medium [overflow-wrap:anywhere] hover:underline'
+                        className='leading-snug font-medium wrap-anywhere hover:underline'
                         params={{ id: item.id }}
                         to='/items/$id'
                       >
@@ -292,7 +292,7 @@ export function InboxView({
                       <Origin origin={item.origin} />
                     </div>
                     {item.description && item.description !== label ? (
-                      <p className='text-muted-foreground line-clamp-3 text-sm [overflow-wrap:anywhere]'>
+                      <p className='text-muted-foreground line-clamp-3 text-sm wrap-anywhere'>
                         {item.description}
                       </p>
                     ) : null}
