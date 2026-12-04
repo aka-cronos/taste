@@ -12,17 +12,24 @@ export function itemMask(id: string) {
   return { params: { id }, to: '/items/$id', unmaskOnReload: true } as const
 }
 
+/**
+ * Caps the image at a 2:3 portrait ratio: taller images are cropped around
+ * their center, so one tall card can't stretch a gallery column. The item
+ * detail still shows the whole image.
+ */
 function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
   return (
-    <img
-      alt={alt}
-      className='bg-muted block h-auto w-full'
-      decoding='async'
-      height={image.height ?? undefined}
-      loading='lazy'
-      src={image.url}
-      width={image.width ?? undefined}
-    />
+    <div className='@container'>
+      <img
+        alt={alt}
+        className='bg-muted block h-auto max-h-[150cqw] w-full object-cover'
+        decoding='async'
+        height={image.height ?? undefined}
+        loading='lazy'
+        src={image.url}
+        width={image.width ?? undefined}
+      />
+    </div>
   )
 }
 

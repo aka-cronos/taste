@@ -72,6 +72,18 @@ describe('ItemCard', () => {
     expect(screen.getAllByText('blog.example')).toHaveLength(1)
   })
 
+  it.each([image, link])(
+    'crops $type cards taller than 2:3 around the center',
+    async item => {
+      const view = await renderWithRouter(<ItemCard item={item} />)
+      const img = view.container.querySelector('img')
+      // 150cqw is 1.5 times the width of the image's container.
+      expect(img?.parentElement?.classList.contains('@container')).toBe(true)
+      expect(img?.classList.contains('max-h-[150cqw]')).toBe(true)
+      expect(img?.classList.contains('object-cover')).toBe(true)
+    },
+  )
+
   it('puts its Share button beside the link, revealed on hover or focus', async () => {
     await renderWithRouter(<ItemCard item={image} />)
     const card = screen.getByRole('link', { name: 'Orange disc poster' })
