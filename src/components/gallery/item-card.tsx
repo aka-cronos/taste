@@ -37,7 +37,7 @@ function LinkBody({ item }: { item: GalleryItem }) {
     <>
       {item.image ? <CardImage alt='' image={item.image} /> : null}
       <div className='flex flex-col gap-1.5 p-3'>
-        <p className='leading-snug font-medium [overflow-wrap:anywhere]'>
+        <p className='leading-snug font-medium wrap-anywhere'>
           {itemLabel(item)}
         </p>
         {item.title && item.description ? (
@@ -61,12 +61,10 @@ function NoteBody({ item }: { item: GalleryItem }) {
   return (
     <div className='flex flex-col gap-2 p-4'>
       {item.title ? (
-        <p className='leading-snug font-medium [overflow-wrap:anywhere]'>
-          {item.title}
-        </p>
+        <p className='leading-snug font-medium wrap-anywhere'>{item.title}</p>
       ) : null}
       {text ? (
-        <p className='line-clamp-[12] text-sm [overflow-wrap:anywhere] whitespace-pre-line'>
+        <p className='line-clamp-12 text-sm wrap-anywhere whitespace-pre-line'>
           {text}
         </p>
       ) : null}

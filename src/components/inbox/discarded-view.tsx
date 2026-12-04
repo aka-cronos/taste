@@ -88,7 +88,7 @@ export function DiscardedView({
             return (
               <li className='flex items-center gap-3 py-3' key={entry.id}>
                 <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-                  <span className='line-clamp-2 leading-snug font-medium [overflow-wrap:anywhere]'>
+                  <span className='line-clamp-2 leading-snug font-medium wrap-anywhere'>
                     {label}
                   </span>
                   <span className='text-muted-foreground flex min-w-0 flex-wrap gap-x-2 text-xs'>

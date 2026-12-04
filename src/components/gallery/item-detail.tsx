@@ -11,7 +11,7 @@ function Media({ item }: { item: GalleryItem }) {
   if (item.type === 'note') {
     return (
       <div className='bg-card rounded-xl border p-6 sm:p-10'>
-        <p className='text-lg leading-relaxed [overflow-wrap:anywhere] whitespace-pre-line'>
+        <p className='text-lg leading-relaxed wrap-anywhere whitespace-pre-line'>
           {item.note || item.description}
         </p>
       </div>
@@ -122,15 +122,15 @@ export function ItemDetail({
       <Media item={item} />
       <div className='flex min-w-0 flex-col gap-4'>
         {page && item.title ? (
-          <h1 className='font-heading text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]'>
+          <h1 className='font-heading text-2xl font-semibold tracking-tight wrap-anywhere'>
             {item.title}
           </h1>
         ) : null}
         {showDescription && item.description ? (
-          <p className='[overflow-wrap:anywhere]'>{item.description}</p>
+          <p className='wrap-anywhere'>{item.description}</p>
         ) : null}
         {item.type !== 'note' && item.note ? (
-          <p className='text-muted-foreground border-l-2 pl-3 text-sm [overflow-wrap:anywhere] whitespace-pre-line'>
+          <p className='text-muted-foreground border-l-2 pl-3 text-sm wrap-anywhere whitespace-pre-line'>
             {item.note}
           </p>
         ) : null}

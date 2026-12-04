@@ -92,7 +92,7 @@ export function GalleryFilters({
           >
             {availableTags.map(tag => (
               <ToggleGroupItem
-                className='h-auto max-w-full rounded-full [overflow-wrap:anywhere] whitespace-normal'
+                className='h-auto max-w-full rounded-full wrap-anywhere whitespace-normal'
                 key={tag}
                 value={tag}
               >
