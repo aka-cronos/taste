@@ -1,5 +1,6 @@
 import * as React from "react"
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
+import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 type DrawerContextProps = {
@@ -100,11 +101,27 @@ function DrawerSwipeHandle({
   )
 }
 
+const drawerContentVariants = cva("", {
+  variants: {
+    variant: {
+      default: "",
+      // A floating side panel: inset from the viewport edges, rounded,
+      // bordered and shadowed. Bottom sheets keep the default look.
+      floating:
+        "data-[swipe-axis=x]:shadow-xl data-[swipe-axis=x]:[--drawer-inset:1rem] data-[swipe-axis=x]:after:hidden data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border data-[swipe-axis=x]:sm:[--drawer-content-width:min(40rem,calc(100vw-4rem))]",
+    },
+  },
+  defaultVariants: {
+    variant: "default",
+  },
+})
+
 function DrawerContent({
   className,
   children,
+  variant = "default",
   ...props
-}: DrawerPrimitive.Popup.Props) {
+}: DrawerPrimitive.Popup.Props & VariantProps<typeof drawerContentVariants>) {
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer()
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x"
@@ -121,6 +138,7 @@ function DrawerContent({
       >
         <DrawerPrimitive.Popup
           data-slot="drawer-popup"
+          data-variant={variant}
           data-swipe-axis={swipeAxis}
           data-snap-points={hasSnapPoints ? "" : undefined}
           className={cn(
@@ -148,6 +166,7 @@ function DrawerContent({
             "data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:origin-left data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)] data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
             // Direction: right.
             "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
+            drawerContentVariants({ variant }),
             className
           )}
           {...props}
