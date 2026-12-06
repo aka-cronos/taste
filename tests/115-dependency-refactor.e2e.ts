@@ -2,30 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
-
-const ownedTest = test.extend<{ ownedPaths: string[] }>({
-  ownedPaths: async ({ app, browser, screen }, use) => {
-    const paths: string[] = []
-    try {
-      await use(paths)
-    } finally {
-      const removeNext = async (index: number): Promise<void> => {
-        const path = paths[index]
-        if (!path) {
-          return
-        }
-        await browser.goto(new URL(path, app.baseUrl).href, {
-          waitUntil: 'networkidle',
-        })
-        await screen.getByRole('button', 'Delete item').tap()
-        await screen.getByRole('button', 'Delete permanently').tap()
-        await screen.getByRole('button', 'Add item').waitFor()
-        await removeNext(index + 1)
-      }
-      await removeNext(0)
-    }
-  },
-})
+import { ownedTest } from './support/owned'
 
 describe('dependency refactor user paths', { session: 'owner' }, () => {
   ownedTest(
