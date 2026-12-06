@@ -18,16 +18,6 @@ interface SessionUser {
   name: string
 }
 
-/** Thrown by owner-only server functions; Start answers with a 401. */
-export class UnauthorizedError extends Error {
-  readonly status = 401
-
-  constructor() {
-    super('Sign in as the owner to do this.')
-    this.name = 'UnauthorizedError'
-  }
-}
-
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase()
 }

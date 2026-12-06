@@ -1,7 +1,6 @@
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import type { Owner } from '@/lib/auth/owner'
-import { UnauthorizedError } from '@/lib/auth/owner'
 import { ownerFromHeaders } from '@/lib/auth/request'
 
 function currentOwner(): Promise<Owner | null> {
@@ -25,7 +24,7 @@ export const requireOwner = createMiddleware({ type: 'function' }).server(
   async ({ next }) => {
     const owner = await currentOwner()
     if (!owner) {
-      throw new UnauthorizedError()
+      throw new Response('Sign in as the owner to do this.', { status: 401 })
     }
     return next({ context: { owner } })
   },

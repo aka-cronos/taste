@@ -199,13 +199,15 @@ it('clears the owner UI and cache when an independently authorized read returns 
     owner: { email: 'owner@example.com' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'item', 'a'], 'private')
-  const error = Object.assign(new Error('Unauthorized'), { status: 401 })
+  const error = new Response('Sign in as the owner to do this.', {
+    status: 401,
+  })
   await expect(
     client.fetchQuery({
       queryFn: () => Promise.reject(error),
       queryKey: ['owner', 'owner@example.com', 'inbox'],
     }),
-  ).rejects.toThrow()
+  ).rejects.toBe(error)
   expect(client.getQueryData(bootstrapKey)).toMatchObject({
     inboxCount: 0,
     owner: null,

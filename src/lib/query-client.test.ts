@@ -22,11 +22,13 @@ function setup() {
 
 it('ends the session once when a mutation returns 401 and preserves public data', async () => {
   const { client, router } = setup()
-  const error = Object.assign(new Error('Unauthorized'), { status: 401 })
+  const error = new Response('Sign in as the owner to do this.', {
+    status: 401,
+  })
   const mutation = new MutationObserver(client, {
     mutationFn: () => Promise.reject(error),
   })
-  await expect(mutation.mutate()).rejects.toThrow('Unauthorized')
+  await expect(mutation.mutate()).rejects.toBe(error)
   expect(client.getQueryData(bootstrapKey)).toEqual({
     contactUrl: 'https://example.com',
     inboxCount: 0,
