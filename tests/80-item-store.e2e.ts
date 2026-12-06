@@ -37,9 +37,23 @@ const itemTest = test.extend<{ api: Call; ownedIds: Set<string> }>({
         await browser.goto(`${app.baseUrl}/items/${id}`, {
           waitUntil: 'networkidle',
         })
-        if (await screen.getByRole('button', 'Delete item').isVisible()) {
-          await screen.getByRole('button', 'Delete item').tap()
-          await screen.getByRole('button', 'Delete permanently').tap()
+        const editor = screen.getByRole('region', 'Manage item')
+        await expect
+          .poll(
+            async () =>
+              (await editor.isVisible()) ||
+              (await screen.getByRole('heading', 'Item not found').isVisible()),
+          )
+          .toBe(true)
+        if (await editor.isVisible()) {
+          const confirmation = screen.getByRole('alertdialog')
+          await expect(async () => {
+            if (!(await confirmation.isVisible())) {
+              await editor.getByRole('button', 'Delete item').tap()
+            }
+            await expect(confirmation).toBeVisible()
+          }).toPass()
+          await confirmation.getByRole('button', 'Delete permanently').tap()
           await screen.getByRole('button', 'Add item').waitFor()
         }
         await removeNext(index + 1)
