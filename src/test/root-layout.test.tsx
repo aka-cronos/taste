@@ -44,8 +44,9 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function setup() {
+async function setup(loadBootstrap = false) {
   const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+    beforeLoad: loadBootstrap ? Route.options.beforeLoad : undefined,
     component: Route.options.component,
   })
   const routeTree = rootRoute.addChildren([
@@ -186,4 +187,58 @@ it('clears private data after accepted sign-out even when bootstrap refresh fail
   expect(client.getMutationCache().getAll().at(-1)?.state.status).toBe(
     'success',
   )
+})
+
+it('does not abort the bootstrap fetch started by the post-sign-out route reload', async () => {
+  const { client, router } = await setup(true)
+  const ownerAborted = vi.fn()
+  let finishOwner!: (value: string) => void
+  const pendingOwner = client
+    .fetchQuery({
+      queryKey: ['owner', owner.email, 'pending'],
+      queryFn: ({ signal }) => {
+        signal.addEventListener('abort', ownerAborted)
+        return new Promise<string>(resolve => {
+          finishOwner = resolve
+        })
+      },
+    })
+    .catch(() => undefined)
+  client.setQueryDefaults(bootstrapKey, { staleTime: 0 })
+  const invalidate = vi.spyOn(router, 'invalidate')
+  const aborted = vi.fn()
+  let finishReload!: () => void
+  vi.mocked(authClient.signOut).mockResolvedValueOnce({
+    data: { success: true },
+    error: null,
+  })
+  vi.mocked(getBootstrap)
+    .mockImplementationOnce(({ signal } = {}) => {
+      signal?.addEventListener('abort', aborted)
+      return new Promise(resolve => {
+        finishReload = () =>
+          resolve({ ...bootstrap, inboxCount: 0, owner: null })
+      })
+    })
+    .mockResolvedValue({ ...bootstrap, inboxCount: 0, owner: null })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await waitFor(() => expect(finishReload).toBeTypeOf('function'))
+  await act(async () => undefined)
+  expect(aborted).not.toHaveBeenCalled()
+  expect(ownerAborted).toHaveBeenCalledOnce()
+  expect(client.isMutating()).toBe(1)
+
+  await act(() => finishReload())
+  finishOwner('late private response')
+  await pendingOwner
+  await waitFor(() => expect(client.isMutating()).toBe(0))
+  expect(invalidate).toHaveBeenCalledOnce()
+  expect(router.state.matches.every(match => match.status === 'success')).toBe(
+    true,
+  )
+  expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
+    0,
+  )
+  expect(client.getQueryData(bootstrapKey)).toMatchObject({ owner: null })
 })

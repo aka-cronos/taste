@@ -7,7 +7,6 @@ import {
   Scripts,
   useLocation,
   useRouteContext,
-  useRouter,
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -17,7 +16,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { authClient } from '@/lib/auth/client'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { bootstrapQuery } from '@/lib/queries'
-import { endSession } from '@/lib/query-client'
+import { signOutMutationKey } from '@/lib/query-client'
 import { themeInitScript } from '@/lib/theme'
 import appCss from '@/styles.css?url'
 
@@ -51,14 +50,12 @@ function authErrorMessage(error: unknown) {
 }
 
 function RootLayout() {
-  const router = useRouter()
   const { queryClient } = useRouteContext({ from: '__root__' })
-  const mutationKey = ['auth', 'sign-out'] as const
+  const mutationKey = signOutMutationKey
   const signOut = useMutation({
     mutationKey,
     mutationFn: async () => {
       await authClient.signOut({ fetchOptions: { throw: true } })
-      endSession(queryClient, router)
     },
     onError: () => toast.error('Could not sign out. Please try again.'),
   })

@@ -166,3 +166,20 @@ it('cancels a stale read before refetching and ignores its late response after a
   unsubscribe()
   client.clear()
 })
+
+it('does not refresh queries or routes for server field validation errors', async () => {
+  const { client, router } = setup()
+  const cancel = vi.spyOn(client, 'cancelQueries')
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const result = { fieldErrors: { url: 'Invalid URL.' } }
+  const mutation = new MutationObserver(client, {
+    mutationFn: () => Promise.resolve(result),
+  })
+
+  await expect(mutation.mutate()).resolves.toBe(result)
+
+  expect(cancel).not.toHaveBeenCalled()
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(router.invalidate).not.toHaveBeenCalled()
+  client.clear()
+})

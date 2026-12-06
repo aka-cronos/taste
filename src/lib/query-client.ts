@@ -1,9 +1,15 @@
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
+import {
+  MutationCache,
+  matchMutation,
+  QueryCache,
+  QueryClient,
+} from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
 import type { Owner } from '@/lib/auth/owner'
 
 export const navigationStaleTime = 30_000
 export const bootstrapKey = ['bootstrap'] as const
+export const signOutMutationKey = ['auth', 'sign-out'] as const
 
 type SessionRouter = Pick<AnyRouter, 'clearCache' | 'invalidate'>
 
@@ -31,7 +37,7 @@ export function endSession(
         : { contactUrl: previous?.contactUrl ?? null, inboxCount: 0, owner },
   )
   router?.clearCache()
-  void router?.invalidate().catch(() => undefined)
+  return router?.invalidate().catch(() => undefined)
 }
 
 export function createQueryClient(getRouter?: () => SessionRouter) {
@@ -48,7 +54,20 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
     },
     mutationCache: new MutationCache({
       onError,
-      onSuccess: async () => {
+      onSuccess: async (data, _variables, _onMutateResult, mutation) => {
+        if (data && typeof data === 'object' && 'fieldErrors' in data) {
+          return
+        }
+        if (
+          matchMutation(
+            { mutationKey: signOutMutationKey, exact: true },
+            mutation,
+          )
+        ) {
+          await endSession(client, getRouter?.())
+          await client.invalidateQueries()
+          return
+        }
         await client.cancelQueries()
         await client.invalidateQueries()
         await getRouter?.()
