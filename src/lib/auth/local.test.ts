@@ -3,11 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { betterAuth } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it } from 'vitest'
-import {
-  type AuthEnv,
-  bindsAuthToRequest,
-  createAuthOptions,
-} from '@/lib/auth/options'
+import type { AuthEnv } from '@/lib/auth/options'
+import { bindsAuthToRequest, createAuthOptions } from '@/lib/auth/options'
 
 const AUTH_URL = 'http://localhost:3000'
 const OWNER = 'owner@example.com'

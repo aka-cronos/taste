@@ -19,7 +19,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
-import { editItemSchema, type ItemEditorData } from '@/lib/items/edit-input'
+import type { ItemEditorData } from '@/lib/items/edit-input'
+import { editItemSchema } from '@/lib/items/edit-input'
 import {
   changeItemVisibility,
   permanentlyDeleteItem,

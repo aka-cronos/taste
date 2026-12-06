@@ -8,12 +8,11 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { z } from 'zod'
+import type { Mode, ReleaseReport } from './plan.ts'
 import {
   apiResult,
   liveVersionId,
-  type Mode,
   missingVersionMessage,
-  type ReleaseReport,
   renderSummary,
   smoke,
   versionForSha,

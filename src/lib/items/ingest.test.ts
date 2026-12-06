@@ -6,7 +6,8 @@ import {
   forgetDiscard,
   listDiscards,
 } from '@/lib/items/discards'
-import { type IngestInput, ingestItem } from '@/lib/items/ingest'
+import type { IngestInput } from '@/lib/items/ingest'
+import { ingestItem } from '@/lib/items/ingest'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { discardInboxItems } from '@/lib/items/manage'
 import {

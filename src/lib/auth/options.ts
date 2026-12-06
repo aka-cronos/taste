@@ -1,5 +1,6 @@
 import { mcp } from '@better-auth/mcp'
-import { type BetterAuthOptions, resolveDynamicBaseURL } from 'better-auth'
+import type { BetterAuthOptions } from 'better-auth'
+import { resolveDynamicBaseURL } from 'better-auth'
 import {
   APIError,
   createAuthMiddleware,

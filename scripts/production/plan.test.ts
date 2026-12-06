@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
+import type { ReleaseReport, WorkerVersion } from './plan.ts'
 import {
   apiResult,
   liveVersionId,
   missingVersionMessage,
-  type ReleaseReport,
   renderSummary,
   smoke,
   versionForSha,
   versionSha,
-  type WorkerVersion,
 } from './plan.ts'
 
 const SHA_A = 'a'.repeat(40)

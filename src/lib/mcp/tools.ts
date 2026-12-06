@@ -12,8 +12,8 @@ import {
   registerWritePrompts,
   SERVER_INSTRUCTIONS,
 } from '@/lib/mcp/guidance'
+import type { McpStorage } from '@/lib/mcp/write'
 import {
-  type McpStorage,
   saveItemSchema,
   saveMcpItem,
   updateItemSchema,

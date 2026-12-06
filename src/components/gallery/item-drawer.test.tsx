@@ -1,11 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { RouterHistory } from '@tanstack/react-router'
 import {
   createBrowserHistory,
   createMemoryHistory,
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  type RouterHistory,
   RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
