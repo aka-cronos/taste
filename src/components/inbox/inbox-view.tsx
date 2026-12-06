@@ -29,10 +29,6 @@ interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
   count: number
   items: OwnerItem[]
-  /** Each returns how many items it changed. Overridable for tests. */
-  onDelete?: (ids: string[]) => Promise<number>
-  onDiscard?: (ids: string[]) => Promise<number>
-  onPublish?: (ids: string[]) => Promise<number>
 }
 
 function plural(count: number) {
@@ -118,13 +114,7 @@ function removalCopy(action: Removal, count: number) {
 }
 
 /** The owner's review queue: publish, discard or delete what agents saved. */
-export function InboxView({
-  count,
-  items,
-  onDelete = ids => deleteInbox({ data: { ids } }),
-  onDiscard = ids => discardInbox({ data: { ids } }),
-  onPublish = ids => publishInbox({ data: { ids } }),
-}: InboxViewProps) {
+export function InboxView({ count, items }: InboxViewProps) {
   const router = useRouter()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -158,10 +148,10 @@ export function InboxView({
     })
   }
 
-  const handlers: Record<Action, (ids: string[]) => Promise<number>> = {
-    delete: onDelete,
-    discard: onDiscard,
-    publish: onPublish,
+  const handlers = {
+    delete: deleteInbox,
+    discard: discardInbox,
+    publish: publishInbox,
   }
 
   async function run(action: Action, ids: string[]): Promise<void> {
@@ -172,8 +162,7 @@ export function InboxView({
     setBusy(true)
     setError('')
     try {
-      // Items already gone (another tab, an agent) are not counted.
-      const changed = await handlers[action](ids)
+      const changed = await handlers[action]({ data: { ids } })
       toast.success(DONE[action](plural(changed)))
       setConfirming(null)
       setSelected(current => {

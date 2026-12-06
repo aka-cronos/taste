@@ -11,8 +11,6 @@ interface DiscardedViewProps {
   /** Every entry, which can exceed the capped list. */
   count: number
   entries: DiscardEntry[]
-  /** Overridable for tests. */
-  onForget?: (id: number) => Promise<unknown>
 }
 
 // A fixed time zone keeps the server and browser renders identical.
@@ -30,11 +28,7 @@ export function discardLabel(entry: DiscardEntry) {
 }
 
 /** What the owner discarded from the inbox, and a way to forget it. */
-export function DiscardedView({
-  count,
-  entries,
-  onForget = id => forgetDiscarded({ data: { id } }),
-}: DiscardedViewProps) {
+export function DiscardedView({ count, entries }: DiscardedViewProps) {
   const router = useRouter()
   const pending = useRef<boolean>(false)
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -48,7 +42,7 @@ export function DiscardedView({
     setBusyId(entry.id)
     setError('')
     try {
-      await onForget(entry.id)
+      await forgetDiscarded({ data: { id: entry.id } })
       toast.success('Forgotten. Agents can save it again.')
       await refreshQueries(router)
     } catch (caughtError) {
