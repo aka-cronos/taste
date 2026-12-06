@@ -12,6 +12,7 @@
       {
         "allow": [
           "max-h-[80svh]",
+          "max-h-[150cqw]",
           "grid-cols-[auto_1fr]",
           "grid-cols-[minmax(0,1fr)_20rem]"
         ]

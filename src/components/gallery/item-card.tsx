@@ -14,15 +14,17 @@ export function itemMask(id: string) {
 
 function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
   return (
-    <img
-      alt={alt}
-      className='bg-muted block h-auto w-full'
-      decoding='async'
-      height={image.height ?? undefined}
-      loading='lazy'
-      src={image.url}
-      width={image.width ?? undefined}
-    />
+    <div className='@container'>
+      <img
+        alt={alt}
+        className='bg-muted block h-auto max-h-[150cqw] w-full object-cover object-center'
+        decoding='async'
+        height={image.height ?? undefined}
+        loading='lazy'
+        src={image.url}
+        width={image.width ?? undefined}
+      />
+    </div>
   )
 }
 
