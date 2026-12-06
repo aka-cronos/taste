@@ -250,17 +250,28 @@ try {
       updated_at: createdAt,
     }
     const columns = Object.keys(row)
+    // An item and a discard entry never share a source.
+    if (item.source_url) {
+      statements.push(
+        `DELETE FROM discards WHERE source_url = ${sql(item.source_url)};`,
+      )
+    }
     statements.push(
       `INSERT INTO items (${columns.join(', ')}) VALUES (${columns.map(c => sql(row[c])).join(', ')});`,
     )
     for (const tag of item.tags ?? []) {
+      // A tag is its normalized name, in both columns.
       const normalized = normalizeTagName(tag)
       statements.push(
-        `INSERT INTO tags (name, normalized_name) VALUES (${sql(tag)}, ${sql(normalized)}) ON CONFLICT DO NOTHING;`,
+        `INSERT INTO tags (name, normalized_name) VALUES (${sql(normalized)}, ${sql(normalized)}) ON CONFLICT DO NOTHING;`,
         `INSERT INTO item_tags (item_id, tag_id) SELECT ${sql(id)}, id FROM tags WHERE normalized_name = ${sql(normalized)};`,
       )
     }
   })
+  // Tags exist only while an item uses them.
+  statements.push(
+    'DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM item_tags WHERE tag_id = tags.id);',
+  )
 
   const sqlFile = join(dir, 'seed.sql')
   writeFileSync(sqlFile, statements.join('\n'))

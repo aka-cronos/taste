@@ -48,7 +48,7 @@ describe('items schema', () => {
   })
 
   it('indexes tag names as tags are added, removed and renamed', () => {
-    insertItem(sqlite, { id: 'a', tags: ['Posters'] })
+    insertItem(sqlite, { id: 'a', tags: ['posters'] })
     insertItem(sqlite, { id: 'b' })
     tagItem(sqlite, 'b', 'posters')
     expect(search('tags:posters')).toEqual(['a', 'b'])
@@ -57,7 +57,7 @@ describe('items schema', () => {
     expect(search('tags:posters')).toEqual(['b'])
 
     sqlite
-      .prepare("UPDATE tags SET name = 'Print' WHERE name = 'Posters'")
+      .prepare("UPDATE tags SET name = 'print' WHERE name = 'posters'")
       .run()
     expect(search('tags:posters')).toEqual([])
     expect(search('tags:print')).toEqual(['b'])
@@ -76,7 +76,7 @@ describe('items schema', () => {
     insertItem(sqlite, { id: 'a', tags: ['Warm  Tones'] })
     insertItem(sqlite, { id: 'b', tags: [' warm tones'] })
     expect(sqlite.prepare('SELECT name FROM tags').all()).toEqual([
-      { name: 'Warm  Tones' },
+      { name: 'warm tones' },
     ])
     expect(() =>
       sqlite

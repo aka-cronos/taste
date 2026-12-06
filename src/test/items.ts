@@ -60,16 +60,18 @@ export function insertItem(sqlite: DatabaseSync, item: ItemFixture) {
   }
 }
 
+/** Tags are stored as their normalized name, as production stores them. */
 export function tagItem(sqlite: DatabaseSync, itemId: string, name: string) {
+  const tag = normalizeTagName(name)
   sqlite
     .prepare(
       'INSERT INTO tags (name, normalized_name) VALUES (?, ?) ON CONFLICT DO NOTHING',
     )
-    .run(name, normalizeTagName(name))
+    .run(tag, tag)
   sqlite
     .prepare(
       `INSERT INTO item_tags (item_id, tag_id)
        SELECT ?, id FROM tags WHERE normalized_name = ?`,
     )
-    .run(itemId, normalizeTagName(name))
+    .run(itemId, tag)
 }
