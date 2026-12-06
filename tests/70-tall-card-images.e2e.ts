@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
@@ -33,7 +34,7 @@ async function publishSyntheticImage(
       ctx.fillRect(0, Math.floor(height * 0.4), width, Math.floor(height * 0.2))
       ctx.fillStyle = '#1c1917'
       ctx.font = 'bold 16px sans-serif'
-      ctx.fillText(label, 8, Math.floor(height * 0.5))
+      ctx.fillText(label, 8, Math.floor(height * 0.5), width - 16)
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           value =>
@@ -97,6 +98,8 @@ async function cardImageMetrics(browser: Browser, label: string) {
     const style = getComputedStyle(img)
     return {
       height: rect.height,
+      storedWidth: img.getAttribute('width'),
+      storedHeight: img.getAttribute('height'),
       naturalHeight: img.naturalHeight,
       naturalWidth: img.naturalWidth,
       objectFit: style.objectFit,
@@ -106,78 +109,201 @@ async function cardImageMetrics(browser: Browser, label: string) {
   }, label)
 }
 
+function setImageFixture(label: string, stored: boolean, link = false) {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'wrangler',
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--command',
+      `UPDATE items SET image_width = ${stored ? 200 : 'NULL'}, image_height = ${stored ? 1200 : 'NULL'}${link ? `, type = 'link', source_url = 'https://example.com/${label}'` : ''} WHERE description = '${label}';`,
+    ],
+    { stdio: 'pipe' },
+  )
+}
+
+function expectCapped(metrics: Awaited<ReturnType<typeof cardImageMetrics>>) {
+  expect(metrics.width).toBeGreaterThan(0)
+  expect(metrics.naturalHeight / metrics.naturalWidth).toBe(6)
+  expect(metrics.height / metrics.width).toBeCloseTo(1.5, 1)
+  expect(metrics.objectFit).toBe('cover')
+  expect(metrics.objectPosition).toBe('50% 50%')
+}
+
+async function galleryMetrics(browser: Browser) {
+  return await browser.evaluate(async () => {
+    await Promise.all(
+      [...document.querySelectorAll<HTMLImageElement>('article img')].map(
+        async img => {
+          img.loading = 'eager'
+          await img.decode()
+        },
+      ),
+    )
+    await new Promise(requestAnimationFrame)
+    return [...document.querySelectorAll<HTMLImageElement>('article img')].map(
+      img => {
+        const rect = img.getBoundingClientRect()
+        return { ratio: rect.height / rect.width, x: rect.x }
+      },
+    )
+  })
+}
+
 describe('tall card preview images (#70)', { session: 'owner' }, () => {
-  test('crops images taller than 2:3 on gallery cards while leaving shorter images and detail view uncropped', async ({
+  test('reproduces the 1:6 book-spine preview without stretching its card', async ({
     app,
     browser,
     screen,
   }) => {
-    const run = randomUUID().slice(0, 8)
-    const tallLabel = `Tall spine ${run}`
-    const landscapeLabel = `Landscape ${run}`
-    const portraitLabel = `Portrait 3:4 ${run}`
-
-    // Book-spine aspect ratio (1:6), landscape (2:1), and normal portrait (3:4).
+    const label = `Spine-${randomUUID()}`
     await publishSyntheticImage(app, browser, screen, {
       height: 1200,
-      label: tallLabel,
+      label,
       width: 200,
     })
+    await app.open(`/?q=${label}`)
+    expectCapped(await cardImageMetrics(browser, label))
+  })
+
+  test('A card image taller than 2:3 is cropped to 2:3, centered; shorter images are unchanged.', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const prefix = `Ratios-${randomUUID()}`
+    const cases = [
+      { height: 1200, width: 200, name: 'tall', ratio: 1.5 },
+      { height: 400, width: 800, name: 'landscape', ratio: 0.5 },
+      { height: 600, width: 600, name: 'square', ratio: 1 },
+      { height: 800, width: 600, name: 'portrait', ratio: 4 / 3 },
+      { height: 600, width: 400, name: 'boundary', ratio: 1.5 },
+    ]
+    for (const image of cases) {
+      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+      await publishSyntheticImage(app, browser, screen, {
+        ...image,
+        label: `${prefix}-${image.name}`,
+      })
+    }
+    await app.open(`/?q=${prefix}`)
+    for (const image of cases) {
+      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+      const metrics = await cardImageMetrics(browser, `${prefix}-${image.name}`)
+      expect(metrics.height / metrics.width).toBeCloseTo(image.ratio, 1)
+      if (image.name === 'tall') {
+        expectCapped(metrics)
+      }
+    }
+  })
+
+  test('Image items and link covers behave the same.', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const prefix = `Covers-${randomUUID()}`
+    const cases = [
+      { name: 'image-null', stored: false, link: false },
+      { name: 'image-stored', stored: true, link: false },
+      { name: 'link-null', stored: false, link: true },
+      { name: 'link-stored', stored: true, link: true },
+    ]
+    for (const image of cases) {
+      const label = `${prefix}-${image.name}`
+      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+      await publishSyntheticImage(app, browser, screen, {
+        height: 1200,
+        width: 200,
+        label,
+      })
+      setImageFixture(label, image.stored, image.link)
+    }
+    await app.open(`/?q=${prefix}`)
+    const metrics: Awaited<ReturnType<typeof cardImageMetrics>>[] = []
+    for (const image of cases) {
+      const label = `${prefix}-${image.name}`
+      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+      metrics.push(await cardImageMetrics(browser, label))
+      const metric = metrics.at(-1)
+      expect(metric?.storedWidth).toBe(image.stored ? '200' : null)
+      expect(metric?.storedHeight).toBe(image.stored ? '1200' : null)
+      if (image.link) {
+        await expect(
+          screen.getByRole('link', label).getByText('example.com'),
+        ).toBeVisible()
+      }
+    }
+    for (const metric of metrics) {
+      expectCapped(metric)
+    }
+  })
+
+  test('The full uncropped image is still visible in the item detail.', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const label = `Detail-${randomUUID()}`
     await publishSyntheticImage(app, browser, screen, {
-      height: 400,
-      label: landscapeLabel,
-      width: 800,
+      height: 1200,
+      width: 200,
+      label,
     })
-    await publishSyntheticImage(app, browser, screen, {
-      height: 800,
-      label: portraitLabel,
-      width: 600,
-    })
-
-    const tall = await cardImageMetrics(browser, tallLabel)
-    const landscape = await cardImageMetrics(browser, landscapeLabel)
-    const portrait = await cardImageMetrics(browser, portraitLabel)
-
-    // Tall image (1:6) is capped at 2:3 (height = 1.5 * width), centered cover.
-    expect(tall.width).toBeGreaterThan(0)
-    expect(tall.height / tall.width).toBeCloseTo(1.5, 1)
-    expect(tall.objectFit).toBe('cover')
-    expect(tall.objectPosition).toBe('50% 50%')
-
-    // Landscape (2:1) and 3:4 portrait render at their natural aspect ratios.
-    expect(landscape.height / landscape.width).toBeCloseTo(0.5, 1)
-    expect(portrait.height / portrait.width).toBeCloseTo(4 / 3, 1)
-
-    // Opening the tall item shows the full uncropped image in item detail.
-    await screen.getByRole('link', tallLabel).tap()
-    await screen.getByRole('dialog', tallLabel).waitFor()
+    await screen.getByRole('link', label).tap()
+    await screen.getByRole('dialog', label).waitFor()
     await expect(
-      screen.getByRole('dialog', tallLabel).getByRole('img', tallLabel),
+      screen.getByRole('dialog', label).getByRole('img', label),
     ).toBeVisible()
-    const detail = await browser.evaluate(async itemLabel => {
-      const dialog = document.querySelector('[role="dialog"]')
-      const img = dialog?.querySelector<HTMLImageElement>(
-        `img[alt="${itemLabel}"]`,
+    const detail = await browser.evaluate(async () => {
+      const img = document.querySelector<HTMLImageElement>(
+        '[role="dialog"] img',
       )
       if (!img) {
         throw new Error('Detail image missing')
       }
-      if (!img.complete) {
-        await new Promise<void>(resolve =>
-          img.addEventListener('load', () => resolve(), { once: true }),
-        )
-      }
+      await img.decode()
       const rect = img.getBoundingClientRect()
-      const style = getComputedStyle(img)
       return {
-        height: rect.height,
-        objectFit: style.objectFit,
-        width: rect.width,
+        ratio: rect.height / rect.width,
+        fit: getComputedStyle(img).objectFit,
       }
-    }, tallLabel)
+    })
+    expect(detail.fit).toBe('contain')
+    expect(detail.ratio).toBeCloseTo(6, 1)
+  })
 
-    expect(detail.objectFit).toBe('contain')
-    // Natural aspect ratio is 6:1, so height / width in detail is much taller than 1.5.
-    expect(detail.height / detail.width).toBeGreaterThan(5)
+  test('With the book-spine item from the screenshot, the gallery no longer has one stretched column.', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const prefix = `Columns-${randomUUID()}`
+    await browser.setViewport({ width: 1440, height: 1000 })
+    await publishSyntheticImage(app, browser, screen, {
+      height: 1200,
+      width: 200,
+      label: `${prefix}-spine`,
+    })
+    for (let i = 0; i < 16; i += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+      await publishSyntheticImage(app, browser, screen, {
+        height: 400,
+        width: 800,
+        label: `${prefix}-${i}`,
+      })
+    }
+    await app.open(`/?q=${prefix}`)
+    const metrics = await galleryMetrics(browser)
+    expect(metrics).toHaveLength(17)
+    expect(new Set(metrics.map(image => image.x)).size).toBe(5)
+    for (const image of metrics) {
+      expect(image.ratio).toBeLessThan(1.501)
+    }
+    expectCapped(await cardImageMetrics(browser, `${prefix}-spine`))
   })
 })
