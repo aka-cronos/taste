@@ -164,23 +164,28 @@ function selectItems(order: Order = 'activity') {
 // as one JSON array and expanded with json_each.
 const IN_JSON = 'IN (SELECT value FROM json_each(?))'
 
-/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hash. */
-const SOURCE_MATCH = `SELECT id FROM items
-  WHERE id = ?1 OR (?2 IS NOT NULL AND source_url = ?2)
-    OR (?3 IS NOT NULL AND content_hash = ?3)
-  ORDER BY CASE WHEN source_url = ?2 THEN 0 ELSE 1 END, created_at, id LIMIT 1`
+function bySource(urlParam: number, hashParam: number) {
+  return `(?${urlParam} IS NOT NULL AND source_url = ?${urlParam}) OR (?${hashParam} IS NOT NULL AND content_hash = ?${hashParam})`
+}
 
 const DISCARD_SELECT = `SELECT id, title, source_url AS sourceUrl,
   source_host AS sourceHost, discarded_at AS discardedAt FROM discards`
-const DISCARD_MATCH =
-  '(?1 IS NOT NULL AND source_url = ?1) OR (?2 IS NOT NULL AND content_hash = ?2)'
-const DISCARD_MATCH_FOR_SAVE =
-  '(?2 IS NOT NULL AND source_url = ?2) OR (?3 IS NOT NULL AND content_hash = ?3)'
-const SOURCE_MATCH_NOT_DISCARDED = `SELECT id FROM items
-  WHERE (id = ?1 OR (?2 IS NOT NULL AND source_url = ?2)
-    OR (?3 IS NOT NULL AND content_hash = ?3))
-    AND NOT EXISTS (SELECT 1 FROM discards WHERE ${DISCARD_MATCH_FOR_SAVE})
+const DISCARD_MATCH = bySource(1, 2)
+const DISCARD_LOOKUP = `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`
+const NOT_DISCARDED = `NOT EXISTS (SELECT 1 FROM discards WHERE ${bySource(2, 3)})`
+
+/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hash. */
+function sourceMatch(guard?: string) {
+  const where = guard
+    ? `(id = ?1 OR ${bySource(2, 3)}) AND ${guard}`
+    : `id = ?1 OR ${bySource(2, 3)}`
+  return `SELECT id FROM items
+  WHERE ${where}
   ORDER BY CASE WHEN source_url = ?2 THEN 0 ELSE 1 END, created_at, id LIMIT 1`
+}
+
+const SOURCE_MATCH = sourceMatch()
+const SOURCE_MATCH_NOT_DISCARDED = sourceMatch(NOT_DISCARDED)
 
 /** Tags exist only while an item uses them. */
 const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
@@ -430,9 +435,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     rejectDiscarded: boolean,
   ) {
     const now = Date.now()
-    const discardGuard = rejectDiscarded
-      ? ` AND NOT EXISTS (SELECT 1 FROM discards WHERE ${DISCARD_MATCH_FOR_SAVE})`
-      : ''
+    const discardGuard = rejectDiscarded ? ` AND ${NOT_DISCARDED}` : ''
     return db
       .prepare(`INSERT INTO items (id, type, title, description, note,
         source_url, origin, status, content_hash, image_key, image_width,
@@ -441,8 +444,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       SELECT ?1, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?3, ?10, ?11, ?12, ?13, ?13,
         ?14, ?15, ?16
       WHERE NOT EXISTS (
-        SELECT 1 FROM items WHERE (?2 IS NOT NULL AND source_url = ?2)
-          OR (?3 IS NOT NULL AND content_hash = ?3)
+        SELECT 1 FROM items WHERE ${bySource(2, 3)}
       )${discardGuard}`)
       .bind(
         ...match,
@@ -485,11 +487,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   ) {
     const itemMatch = reject ? SOURCE_MATCH_NOT_DISCARDED : SOURCE_MATCH
     const discardStep = reject
-      ? db
-          .prepare(
-            `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`,
-          )
-          .bind(input.sourceUrl, input.contentHash)
+      ? db.prepare(DISCARD_LOOKUP).bind(input.sourceUrl, input.contentHash)
       : // An item and a discard entry never share a source.
         db
           .prepare(`DELETE FROM discards WHERE ${DISCARD_MATCH}`)
@@ -755,9 +753,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         return Promise.resolve(null)
       }
       return db
-        .prepare(
-          `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`,
-        )
+        .prepare(DISCARD_LOOKUP)
         .bind(source.sourceUrl, source.contentHash)
         .first<DiscardEntry>()
     },
