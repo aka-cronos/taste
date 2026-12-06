@@ -104,6 +104,40 @@ describe('ItemCard', () => {
     const card = screen.getByRole('link', { name: 'Restraint' })
     expect(within(card).getByText('Fewer colors, more contrast.')).toBeTruthy()
   })
+
+  it('caps card preview images at 2:3 centered cover for image and link cards, with or without stored dimensions', async () => {
+    const unsizedImage: GalleryItem = {
+      ...image,
+      description: 'Tall book spine',
+      id: 'tall-img',
+      image: { height: null, url: '/media/k/tall.png', width: null },
+    }
+    const unsizedLink: GalleryItem = {
+      ...link,
+      id: 'tall-lnk',
+      image: { height: null, url: '/media/k/tall-cover.png', width: null },
+      title: 'Tall link cover',
+    }
+
+    const items = [image, link, unsizedImage, unsizedLink]
+    const view = await renderWithRouter(
+      <div>
+        {items.map(item => (
+          <ItemCard item={item} key={item.id} />
+        ))}
+      </div>,
+    )
+    const images = view.container.querySelectorAll('img')
+    expect(images).toHaveLength(items.length)
+    for (const img of images) {
+      expect(img.parentElement?.classList.contains('@container')).toBe(true)
+      expect(img.classList.contains('max-h-[150cqw]')).toBe(true)
+      expect(img.classList.contains('object-cover')).toBe(true)
+      expect(img.classList.contains('object-center')).toBe(true)
+      expect(img.classList.contains('h-auto')).toBe(true)
+      expect(img.classList.contains('w-full')).toBe(true)
+    }
+  })
 })
 
 describe('ItemDetail', () => {

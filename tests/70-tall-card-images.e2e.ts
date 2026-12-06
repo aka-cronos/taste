@@ -28,9 +28,12 @@ async function publishSyntheticImage(
       }
       ctx.fillStyle = '#c2410c'
       ctx.fillRect(0, 0, width, height)
-      // Paint a distinct center band so visual crops are obvious in screenshots.
+      // Paint a distinct center band and unique label so every run has a distinct image hash.
       ctx.fillStyle = '#fef3c7'
       ctx.fillRect(0, Math.floor(height * 0.4), width, Math.floor(height * 0.2))
+      ctx.fillStyle = '#1c1917'
+      ctx.font = 'bold 16px sans-serif'
+      ctx.fillText(label, 8, Math.floor(height * 0.5))
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           value =>
@@ -147,6 +150,10 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
 
     // Opening the tall item shows the full uncropped image in item detail.
     await screen.getByRole('link', tallLabel).tap()
+    await screen.getByRole('dialog', tallLabel).waitFor()
+    await expect(
+      screen.getByRole('dialog', tallLabel).getByRole('img', tallLabel),
+    ).toBeVisible()
     const detail = await browser.evaluate(async itemLabel => {
       const dialog = document.querySelector('[role="dialog"]')
       const img = dialog?.querySelector<HTMLImageElement>(
