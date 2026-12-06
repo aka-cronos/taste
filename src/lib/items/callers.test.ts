@@ -351,7 +351,10 @@ describe('the inbox', () => {
       title: 'A post',
       type: 'link',
     })
+    // Saved later, so the inbox lists it first.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
     const note = await agentSave({ note: 'An idea', type: 'note' })
+    now.mockRestore()
     return { link, note, published }
   }
 
