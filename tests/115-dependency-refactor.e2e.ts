@@ -116,7 +116,7 @@ describe('dependency refactor user paths', { session: 'owner' }, () => {
   }) => {
     const origin = app.baseUrl
     const resource = await fetch(
-      `${origin}/.well-known/oauth-protected-resource`,
+      `${origin}/.well-known/oauth-protected-resource/mcp`,
     )
     const authorization = await fetch(
       `${origin}/.well-known/oauth-authorization-server`,
