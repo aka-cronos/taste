@@ -5,7 +5,7 @@ import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { GENERIC_SAVE_ERROR, IMAGE_TYPES } from '@/lib/items/intake-schema'
 import { ITEM_TYPES } from '@/lib/items/model'
-import type { OwnerItems, OwnerStorage } from '@/lib/items/store'
+import type { DiscardEntry, OwnerItems, OwnerStorage } from '@/lib/items/store'
 
 export const saveItemSchema = z.strictObject({
   creditAuthor: z
@@ -75,6 +75,16 @@ function mcpImage(input: SaveItemInput) {
   }
 }
 
+function formatDiscardedError(message: string, discard: DiscardEntry) {
+  const details = [
+    discard.title ? `title: ${discard.title}` : null,
+    discard.sourceUrl ? `sourceUrl: ${discard.sourceUrl}` : null,
+    discard.sourceHost ? `sourceHost: ${discard.sourceHost}` : null,
+    `discardedAt: ${new Date(discard.discardedAt).toISOString()}`,
+  ].filter(Boolean)
+  return `${message} Discarded entry: ${details.join('; ')}.`
+}
+
 export async function saveMcpItem(
   storage: OwnerStorage,
   input: SaveItemInput,
@@ -98,8 +108,12 @@ export async function saveMcpItem(
     )
   } catch (error) {
     if (error instanceof IntakeError) {
+      const message =
+        error.reason === 'discarded' && error.discard
+          ? formatDiscardedError(error.message, error.discard)
+          : error.message
       // biome-ignore lint/style/useErrorCause: return a plain agent-facing message across the MCP boundary
-      throw new Error(error.message)
+      throw new Error(message)
     }
     console.error('MCP save_item failed:', error)
     // biome-ignore lint/style/useErrorCause: intentionally hide internal error details from agents

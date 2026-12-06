@@ -41,8 +41,17 @@ describe('MCP writes', () => {
     const store = ownerItems({ bucket, db })
     expect(await store.count('inbox')).toBe(1)
     await store.discard([saved.item.id])
-    await expect(saveMcpItem({ bucket, db }, input, fakeFetch)).rejects.toThrow(
-      'Skip it',
+    const [discarded] = (await store.discards()).entries
+    expect(discarded).toBeDefined()
+    const rejected = saveMcpItem({ bucket, db }, input, fakeFetch)
+    await expect(rejected).rejects.toThrow('Skip it')
+    await expect(rejected).rejects.toThrow('title: Post')
+    await expect(rejected).rejects.toThrow(
+      'sourceUrl: https://example.com/post',
+    )
+    await expect(rejected).rejects.toThrow('sourceHost: example.com')
+    await expect(rejected).rejects.toThrow(
+      `discardedAt: ${new Date(discarded?.discardedAt ?? 0).toISOString()}`,
     )
     expect(await store.count('inbox')).toBe(0)
   })
