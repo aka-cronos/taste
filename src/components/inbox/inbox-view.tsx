@@ -1,6 +1,7 @@
-import { Link, useRouter } from '@tanstack/react-router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { BotIcon, FileTextIcon, LinkIcon, UserIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import {
@@ -23,7 +24,6 @@ import {
 } from '@/lib/items/inbox-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { hostnameOf, itemLabel } from '@/lib/items/model'
-import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
@@ -73,6 +73,12 @@ function Origin({ origin }: { origin: OwnerItem['origin'] }) {
 
 type Removal = 'discard' | 'delete'
 type Action = 'publish' | Removal
+const mutationKey = ['owner', 'inbox-actions'] as const
+const handlers = {
+  delete: deleteInbox,
+  discard: discardInbox,
+  publish: publishInbox,
+}
 
 const DONE: Record<Action, (items: string) => string> = {
   delete: items => `Deleted ${items}.`,
@@ -115,15 +121,30 @@ function removalCopy(action: Removal, count: number) {
 
 /** The owner's review queue: publish, discard or delete what agents saved. */
 export function InboxView({ count, items }: InboxViewProps) {
-  const router = useRouter()
+  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const [busy, setBusy] = useState(false)
-  const pending = useRef<boolean>(false)
   const [confirming, setConfirming] = useState<{
     action: Removal
     ids: string[]
   } | null>(null)
-  const [error, setError] = useState('')
+  const mutation = useMutation({
+    mutationKey,
+    mutationFn: ({ action, ids }: { action: Action; ids: string[] }) =>
+      handlers[action]({ data: { ids } }),
+    onSuccess: (changedCount, { action, ids }) => {
+      toast.success(DONE[action](plural(changedCount)))
+      setConfirming(null)
+      setSelected(current => {
+        const next = new Set(current)
+        for (const id of ids) {
+          next.delete(id)
+        }
+        return next
+      })
+    },
+  })
+  const busy = mutation.isPending
+  const error = mutation.isError ? FAILED[mutation.variables.action] : ''
 
   const copy = removalCopy(
     confirming?.action ?? 'discard',
@@ -148,38 +169,11 @@ export function InboxView({ count, items }: InboxViewProps) {
     })
   }
 
-  const handlers = {
-    delete: deleteInbox,
-    discard: discardInbox,
-    publish: publishInbox,
-  }
-
-  async function run(action: Action, ids: string[]): Promise<void> {
-    if (pending.current || ids.length === 0) {
+  function run(action: Action, ids: string[]) {
+    if (queryClient.isMutating({ mutationKey }) || ids.length === 0) {
       return
     }
-    pending.current = true
-    setBusy(true)
-    setError('')
-    try {
-      const changed = await handlers[action]({ data: { ids } })
-      toast.success(DONE[action](plural(changed)))
-      setConfirming(null)
-      setSelected(current => {
-        const next = new Set(current)
-        for (const id of ids) {
-          next.delete(id)
-        }
-        return next
-      })
-      await refreshQueries(router)
-    } catch (caughtError) {
-      handleSessionError(router, caughtError)
-      setError(FAILED[action])
-    } finally {
-      pending.current = false
-      setBusy(false)
-    }
+    mutation.mutate({ action, ids })
   }
 
   return (
@@ -365,9 +359,9 @@ export function InboxView({ count, items }: InboxViewProps) {
 
       <AlertDialog
         onOpenChange={open => {
-          if (!(open || pending.current)) {
+          if (!(open || queryClient.isMutating({ mutationKey }))) {
             setConfirming(null)
-            setError('')
+            mutation.reset()
           }
         }}
         open={confirming !== null}

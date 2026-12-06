@@ -16,7 +16,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { authClient } from '@/lib/auth/client'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { bootstrapQuery } from '@/lib/queries'
-import { resetSession } from '@/lib/query-client'
+import { endSession } from '@/lib/query-client'
 import { themeInitScript } from '@/lib/theme'
 import appCss from '@/styles.css?url'
 
@@ -73,14 +73,11 @@ function RootLayout() {
           })
         }
         onSignOut={async () => {
-          resetSession(queryClient)
-          router.clearCache()
-          router.invalidate()
+          endSession(queryClient, router)
           try {
             await authClient.signOut()
           } finally {
             await queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
-            await router.invalidate()
           }
         }}
         owner={owner}

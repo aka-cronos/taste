@@ -1,51 +1,70 @@
-import { QueryCache, QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
+import type { AnyRouter } from '@tanstack/react-router'
 import type { Owner } from '@/lib/auth/owner'
 
 export const navigationStaleTime = 30_000
 export const bootstrapKey = ['bootstrap'] as const
 
-export function clearOwnerQueries(client: QueryClient) {
+type SessionRouter = Pick<AnyRouter, 'clearCache' | 'invalidate'>
+
+export function endSession(
+  client: QueryClient,
+  router?: SessionRouter,
+  owner: Owner | null = null,
+) {
+  client.cancelQueries({ queryKey: bootstrapKey })
   const filters = {
     predicate: (query: { queryKey: readonly unknown[] }) =>
-      query.queryKey[0] === 'owner',
+      query.queryKey[0] === 'owner' && query.queryKey[1] !== owner?.email,
   }
-  // Cancellation prevents an already-running request from repopulating the cache.
   client.cancelQueries(filters)
   client.removeQueries(filters)
-}
-
-export function resetSession(client: QueryClient) {
-  client.cancelQueries({ queryKey: bootstrapKey })
-  clearOwnerQueries(client)
   client.setQueryData(
     bootstrapKey,
-    (previous: { contactUrl: string | null } | undefined) => ({
-      contactUrl: previous?.contactUrl ?? null,
-      inboxCount: 0,
-      owner: null,
-    }),
+    (
+      previous:
+        | { contactUrl: string | null; inboxCount: number; owner: Owner | null }
+        | undefined,
+    ) =>
+      owner && previous?.owner?.email === owner.email
+        ? previous
+        : { contactUrl: previous?.contactUrl ?? null, inboxCount: 0, owner },
   )
+  router?.clearCache()
+  void router?.invalidate().catch(() => undefined)
 }
 
-export function createQueryClient(onSessionChange?: () => void) {
+export function createQueryClient(getRouter?: () => SessionRouter) {
   let client: QueryClient
   let previousOwner: string | null | undefined
+  const onError = (error: Error) => {
+    if ('status' in error && error.status === 401) {
+      previousOwner = null
+      endSession(client, getRouter?.())
+    }
+  }
   client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: navigationStaleTime },
     },
-    queryCache: new QueryCache({
-      onError: error => {
-        if ('status' in error && error.status === 401) {
-          resetSession(client)
-          onSessionChange?.()
-        }
+    mutationCache: new MutationCache({
+      onError,
+      onSuccess: async () => {
+        await client.cancelQueries()
+        await client.invalidateQueries()
+        await getRouter?.()
+          .invalidate()
+          .catch(() => undefined)
       },
+    }),
+    queryCache: new QueryCache({
+      onError,
       onSuccess: (data, query) => {
         if (query.queryKey[0] !== 'bootstrap') {
           return
         }
-        const owner = (data as { owner: Owner | null }).owner?.email ?? null
+        const currentOwner = (data as { owner: Owner | null }).owner
+        const owner = currentOwner?.email ?? null
         const hasOtherOwner = client
           .getQueryCache()
           .findAll()
@@ -53,14 +72,11 @@ export function createQueryClient(onSessionChange?: () => void) {
             entry =>
               entry.queryKey[0] === 'owner' && entry.queryKey[1] !== owner,
           )
-        if (
-          hasOtherOwner ||
-          (previousOwner !== undefined && previousOwner !== owner)
-        ) {
-          clearOwnerQueries(client)
-          onSessionChange?.()
-        }
+        const changed = previousOwner !== undefined && previousOwner !== owner
         previousOwner = owner
+        if (hasOtherOwner || changed) {
+          endSession(client, getRouter?.(), currentOwner)
+        }
       },
     }),
   })

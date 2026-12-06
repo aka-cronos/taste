@@ -1,4 +1,4 @@
-import { useRouter } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useAppForm } from '@/components/forms/app-form'
@@ -13,7 +13,6 @@ import { addManualItem } from '@/lib/items/add'
 import type { ItemFormValues } from '@/lib/items/input'
 import { IMAGE_TYPES, imageSchema, itemFormSchema } from '@/lib/items/input'
 import { safeHttpUrl } from '@/lib/items/model'
-import { handleSessionError } from '@/lib/refresh-queries'
 
 const defaultValues: ItemFormValues = {
   description: '',
@@ -57,7 +56,7 @@ export function AddItem({
   tags = [],
 }: {
   onOpenChange?: (open: boolean, options?: { ignoreBlocker?: boolean }) => void
-  onSaved: () => Promise<unknown>
+  onSaved?: () => Promise<unknown>
   open?: boolean
   tags?: string[]
 }) {
@@ -72,52 +71,50 @@ export function AddItem({
     },
     [onOpenChange, open],
   )
-  const router = useRouter()
   const [confirmClose, setConfirmClose] = useState(false)
-  const [message, setMessage] = useState('')
-  const form = useAppForm({
-    defaultValues,
-    onSubmit: async ({ value }) => {
-      setMessage('')
+  const mutation = useMutation({
+    mutationFn: (value: ItemFormValues) => {
       const data = new FormData()
       for (const [key, entry] of Object.entries(value)) {
         if (entry !== undefined) {
           data.set(key, entry)
         }
       }
-      try {
-        const result = await addManualItem({ data })
-        if ('fieldErrors' in result) {
-          for (const [name, error] of Object.entries(result.fieldErrors)) {
-            form.setFieldMeta(name as keyof ItemFormValues, meta => ({
-              ...meta,
-              errorMap: { ...meta.errorMap, onBlur: error },
-              isBlurred: true,
-              isTouched: true,
-            }))
-          }
-          return
-        }
-        const duplicateMessage =
-          result.item.status === 'inbox'
-            ? 'Already in your inbox. New tags merged.'
-            : 'Already saved. New tags merged.'
-        toast.success(
-          result.duplicate ? duplicateMessage : 'Published to your gallery.',
-        )
-        form.reset()
-        setOpen(false, { ignoreBlocker: true })
-        await onSaved()
-      } catch (error) {
-        handleSessionError(router, error)
-        setMessage(
-          error instanceof Error
-            ? error.message
-            : 'Could not save the item. Try again.',
-        )
-      }
+      return addManualItem({ data })
     },
-    validators: { onBlur: itemFormSchema, onSubmit: itemFormSchema },
+    onSuccess: result => {
+      if ('fieldErrors' in result) {
+        return
+      }
+      const duplicateMessage =
+        result.item.status === 'inbox'
+          ? 'Already in your inbox. New tags merged.'
+          : 'Already saved. New tags merged.'
+      toast.success(
+        result.duplicate ? duplicateMessage : 'Published to your gallery.',
+      )
+    },
+  })
+  const message = mutation.error
+    ? mutation.error.message || 'Could not save the item. Try again.'
+    : ''
+  const form = useAppForm({
+    defaultValues,
+    onSubmit: async () => {
+      form.reset()
+      setOpen(false, { ignoreBlocker: true })
+      await onSaved?.()
+    },
+    validators: {
+      onBlur: itemFormSchema,
+      onSubmit: itemFormSchema,
+      onSubmitAsync: async ({ value }) => {
+        const result = await mutation.mutateAsync(value)
+        return 'fieldErrors' in result
+          ? { fields: result.fieldErrors }
+          : undefined
+      },
+    },
   })
   const guard = useDiscardGuard({
     enabled: open,
@@ -126,7 +123,7 @@ export function AddItem({
   })
   function discard() {
     form.reset()
-    setMessage('')
+    mutation.reset()
   }
   const changeType = useCallback(
     (type: ItemFormValues['type']) => {
@@ -134,9 +131,9 @@ export function AddItem({
       form.resetField('sourceUrl')
       form.resetField('note')
       form.resetField('image')
-      setMessage('')
+      mutation.reset()
     },
-    [form],
+    [form, mutation.reset],
   )
   const chooseImage = useCallback(
     (file: File) => {

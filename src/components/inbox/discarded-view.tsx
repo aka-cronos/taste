@@ -1,11 +1,11 @@
-import { useRouter } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import { Button } from '@/components/ui/button'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
-import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
+
+const mutationKey = ['owner', 'forget-discarded'] as const
 
 interface DiscardedViewProps {
   /** Every entry, which can exceed the capped list. */
@@ -29,29 +29,23 @@ export function discardLabel(entry: DiscardEntry) {
 
 /** What the owner discarded from the inbox, and a way to forget it. */
 export function DiscardedView({ count, entries }: DiscardedViewProps) {
-  const router = useRouter()
-  const pending = useRef<boolean>(false)
-  const [busyId, setBusyId] = useState<number | null>(null)
-  const [error, setError] = useState('')
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationKey,
+    mutationFn: (id: number) => forgetDiscarded({ data: { id } }),
+    onSuccess: forgotten =>
+      toast.success(
+        `Forgot ${plural(Number(forgotten))}. Agents can save it again.`,
+      ),
+  })
+  const busyId = mutation.isPending ? mutation.variables : null
+  const error = mutation.error ? 'Could not forget it. Please try again.' : ''
 
-  async function forget(entry: DiscardEntry) {
-    if (pending.current) {
+  function forget(entry: DiscardEntry) {
+    if (queryClient.isMutating({ mutationKey })) {
       return
     }
-    pending.current = true
-    setBusyId(entry.id)
-    setError('')
-    try {
-      await forgetDiscarded({ data: { id: entry.id } })
-      toast.success('Forgotten. Agents can save it again.')
-      await refreshQueries(router)
-    } catch (caughtError) {
-      handleSessionError(router, caughtError)
-      setError('Could not forget it. Please try again.')
-    } finally {
-      pending.current = false
-      setBusyId(null)
-    }
+    mutation.mutate(entry.id)
   }
 
   return (
