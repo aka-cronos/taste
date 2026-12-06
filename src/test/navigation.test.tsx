@@ -37,22 +37,6 @@ vi.mock('@/lib/bootstrap', () => ({
     }),
 }))
 const state = vi.hoisted(() => ({ calls: [] as string[], owner: false }))
-vi.mock('@/lib/auth/session', () => ({
-  getOwner: async () => {
-    state.calls.push('owner')
-    await new Promise(resolve => setTimeout(resolve, 10))
-    return state.owner
-      ? { email: 'owner@example.com', image: null, name: 'Owner' }
-      : null
-  },
-}))
-vi.mock('@/lib/site-config', () => ({
-  getContactUrl: async () => {
-    state.calls.push('contact')
-    await new Promise(resolve => setTimeout(resolve, 10))
-    return null
-  },
-}))
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
@@ -105,7 +89,6 @@ vi.mock('@/lib/items/inbox-server', () => ({
   forgetDiscarded: vi.fn(),
   getDiscarded: () => request('discarded', { count: 0, entries: [] }),
   getInbox: () => request('inbox', { count: 1, items: [] }),
-  getInboxCount: () => request('count', 1),
   publishInbox: vi.fn(),
 }))
 window.scrollTo = () => undefined

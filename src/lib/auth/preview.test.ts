@@ -1,10 +1,8 @@
 // @vitest-environment node
-import { DatabaseSync } from 'node:sqlite'
-import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it, vi } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'
+import { cookieHeader, createTestAuth } from '@/test/auth'
 
 const PROXY = 'https://auth-taste.example.workers.dev'
 const PREVIEW = 'https://feature-one-taste.example.workers.dev'
@@ -20,40 +18,12 @@ const previewEnv = {
 }
 
 async function setup(origin = PREVIEW) {
-  const database = new DatabaseSync(':memory:')
-  const base = createAuthOptions(
-    {
-      ...previewEnv,
-      DB: database as unknown as D1Database,
-    },
-    new Request(`${origin}/api/auth/get-session`),
-  )
-  const options = {
-    ...base,
-    advanced: { disableCSRFCheck: false, disableOriginCheck: false },
-    database,
-    logger: { disabled: true },
-    plugins: base.plugins.filter(
-      plugin => plugin.id !== 'tanstack-start-cookies',
-    ),
-  }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
-  const auth = betterAuth(options)
-  const count = (table: 'user' | 'session') =>
-    (
-      database.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-        n: number
-      }
-    ).n
+  const { auth, count } = await createTestAuth({
+    checkOrigin: true,
+    env: previewEnv,
+    origin,
+  })
   return { auth, count }
-}
-
-function cookies(response: Response) {
-  return response.headers
-    .getSetCookie()
-    .map(cookie => cookie.split(';')[0])
-    .join('; ')
 }
 
 async function begin(
@@ -135,7 +105,7 @@ describe('Preview OAuth proxy', () => {
       expect(proxy.count('user')).toBe(0)
       expect(proxy.count('session')).toBe(0)
       const completed = await preview.auth.handler(
-        new Request(completion, { headers: { cookie: cookies(start) } }),
+        new Request(completion, { headers: { cookie: cookieHeader(start) } }),
       )
       expect(completed.status).toBe(302)
       expect(preview.count('user')).toBe(allowed ? 1 : 0)

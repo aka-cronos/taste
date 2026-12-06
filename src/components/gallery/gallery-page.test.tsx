@@ -36,9 +36,6 @@ vi.mock('@/lib/items/manage-server', () => ({
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
-vi.mock('@/lib/auth/session', () => ({ getOwner: vi.fn() }))
-vi.mock('@/lib/items/inbox-server', () => ({ getInboxCount: vi.fn() }))
-vi.mock('@/lib/site-config', () => ({ getContactUrl: vi.fn() }))
 window.scrollTo = () => undefined
 
 afterEach(cleanup)

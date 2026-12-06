@@ -18,11 +18,6 @@ export const getInbox = createServerFn({ method: 'GET' })
     return { count, items: page.items }
   })
 
-/** How many items wait in the inbox, for the header badge. */
-export const getInboxCount = createServerFn({ method: 'GET' })
-  .middleware([requireOwner])
-  .handler(() => store().count('inbox'))
-
 /** Publishes inbox items. Returns how many were published. */
 export const publishInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])

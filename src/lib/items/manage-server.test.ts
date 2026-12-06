@@ -1,23 +1,24 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest'
+import { addManualItem } from '@/lib/items/add'
 import {
   deleteInbox,
   discardInbox,
   forgetDiscarded,
   getDiscarded,
   getInbox,
-  getInboxCount,
   publishInbox,
 } from '@/lib/items/inbox-server'
 import {
   changeItemVisibility,
   getOwnerItem,
+  getOwnerTags,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
 
 const { ownerFromHeaders, db, bucket } = vi.hoisted(() => ({
-  bucket: { delete: vi.fn() },
+  bucket: { delete: vi.fn(), put: vi.fn() },
   db: { prepare: vi.fn() },
   ownerFromHeaders: vi.fn(),
 }))
@@ -27,48 +28,24 @@ vi.mock('@tanstack/react-start/server', () => ({
   getRequestHeaders: () => new Headers(),
 }))
 
-// Run the declared server middleware before validation and the handler.
-vi.mock('@tanstack/react-start', () => ({
-  createMiddleware: () => ({ server: (middleware: unknown) => middleware }),
-  createServerFn: () => {
-    let middleware: ((args: {
-      next: () => Promise<unknown>
-    }) => Promise<unknown>)[] = []
-    let validate = (value: unknown): unknown => value
-    const builder = {
-      handler:
-        (handler: (args: { data: unknown }) => unknown) =>
-        (args?: { data: unknown }) => {
-          const invoke = async (index: number): Promise<unknown> =>
-            index < middleware.length
-              ? middleware[index]?.({ next: () => invoke(index + 1) })
-              : handler({ data: validate(args?.data) })
-          return invoke(0)
-        },
-      middleware: (value: typeof middleware) => {
-        middleware = value
-        return builder
-      },
-      validator: (value: typeof validate) => {
-        validate = value
-        return builder
-      },
-    }
-    return builder
-  },
-}))
+// Owner gating is tested through the exported server functions; the fake
+// runs their declared middleware before validation and the handler.
+vi.mock('@tanstack/react-start', async () =>
+  (await import('@/test/server-functions')).createServerFunctionFake(),
+)
 
 beforeEach(() => {
   vi.clearAllMocks()
   ownerFromHeaders.mockResolvedValue(null)
 })
 it.each([
+  ['add', addManualItem],
   ['edit', saveItemEdits],
   ['visibility', changeItemVisibility],
   ['delete', permanentlyDeleteItem],
   ['private detail', getOwnerItem],
+  ['tags', getOwnerTags],
   ['inbox list', getInbox],
-  ['inbox count', getInboxCount],
   ['inbox publish', publishInbox],
   ['inbox discard', discardInbox],
   ['inbox delete', deleteInbox],
@@ -80,4 +57,5 @@ it.each([
   ).rejects.toThrow()
   expect(db.prepare).not.toHaveBeenCalled()
   expect(bucket.delete).not.toHaveBeenCalled()
+  expect(bucket.put).not.toHaveBeenCalled()
 })
