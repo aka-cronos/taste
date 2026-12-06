@@ -19,11 +19,7 @@ import {
   itemQuery,
   tagsQuery,
 } from '@/lib/queries'
-import {
-  bootstrapKey,
-  createQueryClient,
-  resetSession,
-} from '@/lib/query-client'
+import { bootstrapKey, createQueryClient, endSession } from '@/lib/query-client'
 
 vi.mock('@/lib/items/server', () => ({
   getGalleryItem: vi.fn(),
@@ -117,7 +113,7 @@ it('cancels private and bootstrap requests on sign-out, including late results',
       queryKey: ['owner', owner.email, 'item', 'a'],
     })
     .catch(() => undefined)
-  resetSession(client)
+  endSession(client)
   complete('private')
   await pending
   expect(
@@ -131,7 +127,10 @@ it('cancels private and bootstrap requests on sign-out, including late results',
 
 it('clears private data and notifies guarded routes after detected session loss', async () => {
   const changed = vi.fn()
-  const client = createQueryClient(changed)
+  const client = createQueryClient(() => ({
+    clearCache: changed,
+    invalidate: async () => undefined,
+  }))
   client.setQueryData(['owner', 'owner@example.com', 'item', 'a'], 'private')
   vi.mocked(getBootstrap).mockResolvedValue({
     contactUrl: null,
@@ -162,7 +161,7 @@ it('invalidates fresh navigation data immediately after mutations', async () => 
 
 it('rejects a loader that tries to start owner work after sign-out', async () => {
   const client = createQueryClient()
-  resetSession(client)
+  endSession(client)
   await expect(
     client.ensureQueryData(itemQuery('a', 'owner@example.com')),
   ).rejects.toThrow()
@@ -191,19 +190,24 @@ it('refreshes expired active data on focus without polling', async () => {
 
 it('clears the owner UI and cache when an independently authorized read returns 401', async () => {
   const changed = vi.fn()
-  const client = createQueryClient(changed)
+  const client = createQueryClient(() => ({
+    clearCache: changed,
+    invalidate: async () => undefined,
+  }))
   client.setQueryData(bootstrapKey, {
     inboxCount: 2,
     owner: { email: 'owner@example.com' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'item', 'a'], 'private')
-  const error = Object.assign(new Error('Unauthorized'), { status: 401 })
+  const error = new Response('Sign in as the owner to do this.', {
+    status: 401,
+  })
   await expect(
     client.fetchQuery({
       queryFn: () => Promise.reject(error),
       queryKey: ['owner', 'owner@example.com', 'inbox'],
     }),
-  ).rejects.toThrow()
+  ).rejects.toBe(error)
   expect(client.getQueryData(bootstrapKey)).toMatchObject({
     inboxCount: 0,
     owner: null,

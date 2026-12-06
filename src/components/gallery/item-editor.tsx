@@ -1,5 +1,6 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAppForm } from '@/components/forms/app-form'
 import {
@@ -26,7 +27,6 @@ import {
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
-import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
 
 const textFields = [
   ['title', 'Title'],
@@ -57,63 +57,69 @@ export function ItemEditor({
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState(startEditing)
-  const [actionBusy, setActionBusy] = useState(false)
-  const actionPending = useRef<boolean>(false)
-  const [message, setMessage] = useState('')
-  const [deleteMessage, setDeleteMessage] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
+  const queryClient = useQueryClient()
+  const mutationKey = ['owner', 'item-actions', initial.id] as const
   const { status, ...defaultValues } = initial
+  const save = useMutation({
+    mutationKey,
+    mutationFn: (value: typeof defaultValues) => saveItemEdits({ data: value }),
+    onSuccess: async () => {
+      setEditing(false)
+      toast.success('Item updated.')
+      await onEditingEnd?.()
+    },
+  })
+  const visibility = useMutation({
+    mutationKey,
+    mutationFn: (nextStatus: ItemEditorData['status']) =>
+      changeItemVisibility({
+        data: {
+          id: initial.id,
+          status: nextStatus,
+        },
+      }),
+    onSuccess: (_result, nextStatus) =>
+      toast.success(
+        nextStatus === 'inbox'
+          ? 'Moved to inbox.'
+          : 'Published to your gallery.',
+      ),
+  })
+  const remove = useMutation({
+    mutationKey,
+    mutationFn: async () => {
+      await permanentlyDeleteItem({ data: { id: initial.id } })
+      // Leave the deleted detail before MutationCache.onSuccess refetches it.
+      setConfirmDelete(false)
+      toast.success('Item permanently deleted.')
+      await (onDeleted ? onDeleted() : router.navigate({ to: '/' }))
+    },
+  })
+  const actionBusy = visibility.isPending || remove.isPending
+  const message =
+    save.error || visibility.error
+      ? 'Could not update the item. Please try again.'
+      : ''
+  const deleteMessage = remove.error
+    ? 'Could not delete the item. Please try again.'
+    : ''
   const form = useAppForm({
     defaultValues,
     onSubmit: async ({ value }) => {
-      setMessage('')
-      try {
-        await saveItemEdits({ data: value })
-        setEditing(false)
-        toast.success('Item updated.')
-        await onEditingEnd?.()
-        await refreshQueries(router)
-      } catch (error) {
-        handleSessionError(router, error)
-        setMessage('Could not update the item. Please try again.')
-      }
+      await save.mutateAsync(value).catch(() => undefined)
     },
     validators: { onBlur: editItemSchema, onSubmit: editItemSchema },
   })
+  const isBusy = () =>
+    queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
   const guard = useDiscardGuard({
     enabled: confirmDiscard,
-    isBusy: () => form.state.isSubmitting || actionPending.current,
+    isBusy,
     isDirty: () => editing && form.state.isDirty,
   })
-
-  async function run(
-    action: () => Promise<unknown>,
-    operation: 'update' | 'delete' = 'update',
-  ) {
-    if (actionPending.current || form.state.isSubmitting) {
-      return
-    }
-    actionPending.current = true
-    setActionBusy(true)
-    const setError = operation === 'delete' ? setDeleteMessage : setMessage
-    setError('')
-    try {
-      await action()
-    } catch (error) {
-      handleSessionError(router, error)
-      setError(
-        operation === 'delete'
-          ? 'Could not delete the item. Please try again.'
-          : 'Could not update the item. Please try again.',
-      )
-    } finally {
-      actionPending.current = false
-      setActionBusy(false)
-    }
-  }
-
-  const deleteLabel = actionBusy ? 'Deleting…' : 'Delete permanently'
+  const deleteLabel = remove.isPending ? 'Deleting…' : 'Delete permanently'
 
   return (
     <form.Subscribe selector={state => state.isSubmitting}>
@@ -136,7 +142,8 @@ export function ItemEditor({
                 onClick={() => {
                   setEditing(!editing)
                   form.reset(defaultValues)
-                  setMessage('')
+                  save.reset()
+                  visibility.reset()
                   if (editing) {
                     onEditingEnd?.()
                   }
@@ -149,22 +156,14 @@ export function ItemEditor({
               <Button
                 aria-describedby={editing ? 'visibility-help' : undefined}
                 disabled={disabled || editing}
-                onClick={() =>
-                  run(async () => {
-                    await changeItemVisibility({
-                      data: {
-                        id: initial.id,
-                        status: status === 'published' ? 'inbox' : 'published',
-                      },
-                    })
-                    toast.success(
-                      status === 'published'
-                        ? 'Moved to inbox.'
-                        : 'Published to your gallery.',
-                    )
-                    await refreshQueries(router)
-                  })
-                }
+                onClick={() => {
+                  if (isBusy()) {
+                    return
+                  }
+                  visibility.mutate(
+                    status === 'published' ? 'inbox' : 'published',
+                  )
+                }}
                 type='button'
                 variant='outline'
               >
@@ -181,7 +180,7 @@ export function ItemEditor({
                 noValidate
                 onSubmit={async event => {
                   event.preventDefault()
-                  if (actionPending.current || form.state.isSubmitting) {
+                  if (isBusy()) {
                     return
                   }
                   await form.handleSubmit()
@@ -221,8 +220,8 @@ export function ItemEditor({
             ) : null}
             <AlertDialog
               onOpenChange={open => {
-                if (!(actionPending.current || form.state.isSubmitting)) {
-                  setDeleteMessage('')
+                if (!isBusy()) {
+                  remove.reset()
                   setConfirmDelete(open)
                 }
               }}
@@ -251,19 +250,12 @@ export function ItemEditor({
                   </AlertDialogCancel>
                   <AlertDialogAction
                     disabled={disabled}
-                    onClick={() =>
-                      run(async () => {
-                        await permanentlyDeleteItem({
-                          data: { id: initial.id },
-                        })
-                        setConfirmDelete(false)
-                        toast.success('Item permanently deleted.')
-                        await (onDeleted
-                          ? onDeleted()
-                          : router.navigate({ to: '/' }))
-                        await refreshQueries(router)
-                      }, 'delete')
-                    }
+                    onClick={() => {
+                      if (isBusy()) {
+                        return
+                      }
+                      remove.mutate()
+                    }}
                     variant='destructive'
                   >
                     {deleteLabel}
@@ -274,7 +266,7 @@ export function ItemEditor({
             {message && !confirmDelete ? <p role='alert'>{message}</p> : null}
             <DiscardChangesDialog
               onDiscard={() => {
-                if (actionPending.current || form.state.isSubmitting) {
+                if (isBusy()) {
                   return
                 }
                 form.reset(defaultValues)

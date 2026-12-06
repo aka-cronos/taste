@@ -4,10 +4,7 @@ import { createQueryClient } from '@/lib/query-client'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
-  const queryClient = createQueryClient(() => {
-    router.clearCache()
-    router.invalidate()
-  })
+  const queryClient = createQueryClient(() => router)
   const router = createRouter({
     context: { queryClient },
     defaultPreload: 'intent',

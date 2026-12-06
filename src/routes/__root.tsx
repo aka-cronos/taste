@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import {
   createRootRouteWithContext,
   HeadContent,
@@ -7,16 +7,16 @@ import {
   Scripts,
   useLocation,
   useRouteContext,
-  useRouter,
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { Toaster } from '@/components/ui/sonner'
 import { authClient } from '@/lib/auth/client'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { bootstrapQuery } from '@/lib/queries'
-import { resetSession } from '@/lib/query-client'
+import { signOutMutationKey } from '@/lib/query-client'
 import { themeInitScript } from '@/lib/theme'
 import appCss from '@/styles.css?url'
 
@@ -50,8 +50,15 @@ function authErrorMessage(error: unknown) {
 }
 
 function RootLayout() {
-  const router = useRouter()
   const { queryClient } = useRouteContext({ from: '__root__' })
+  const mutationKey = signOutMutationKey
+  const signOut = useMutation({
+    mutationKey,
+    mutationFn: async () => {
+      await authClient.signOut({ fetchOptions: { throw: true } })
+    },
+    onError: () => toast.error('Could not sign out. Please try again.'),
+  })
   const {
     data: { owner, inboxCount, contactUrl },
   } = useSuspenseQuery(bootstrapQuery())
@@ -65,6 +72,7 @@ function RootLayout() {
       <SiteHeader
         authError={owner ? null : authError}
         inboxCount={inboxCount}
+        isSigningOut={signOut.isPending}
         onSignIn={() =>
           authClient.signIn.social({
             callbackURL: '/',
@@ -72,15 +80,9 @@ function RootLayout() {
             provider: 'google',
           })
         }
-        onSignOut={async () => {
-          resetSession(queryClient)
-          router.clearCache()
-          router.invalidate()
-          try {
-            await authClient.signOut()
-          } finally {
-            await queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
-            await router.invalidate()
+        onSignOut={() => {
+          if (!queryClient.isMutating({ mutationKey })) {
+            signOut.mutate()
           }
         }}
         owner={owner}

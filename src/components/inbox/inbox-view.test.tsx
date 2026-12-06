@@ -6,7 +6,12 @@ import {
   within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  deleteInbox,
+  discardInbox,
+  publishInbox,
+} from '@/lib/items/inbox-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { renderWithRouter } from '@/test/router'
 import { InboxView } from './inbox-view'
@@ -17,6 +22,12 @@ vi.mock('@/lib/items/inbox-server', () => ({
   publishInbox: vi.fn(),
 }))
 
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(publishInbox).mockResolvedValue(1)
+  vi.mocked(discardInbox).mockResolvedValue(1)
+  vi.mocked(deleteInbox).mockResolvedValue(1)
+})
 afterEach(cleanup)
 
 const EMPTY_INBOX = /Your inbox is empty/u
@@ -58,21 +69,14 @@ const items = [
 ]
 
 async function open(overrides: Partial<Parameters<typeof InboxView>[0]> = {}) {
-  const changed = (ids: string[]) => Promise.resolve(ids.length)
-  const onPublish = vi.fn(changed)
-  const onDiscard = vi.fn(changed)
-  const onDelete = vi.fn(changed)
   await renderWithRouter(
-    <InboxView
-      count={items.length}
-      items={items}
-      onDelete={onDelete}
-      onDiscard={onDiscard}
-      onPublish={onPublish}
-      {...overrides}
-    />,
+    <InboxView count={items.length} items={items} {...overrides} />,
   )
-  return { onDelete, onDiscard, onPublish }
+  return {
+    onDelete: deleteInbox,
+    onDiscard: discardInbox,
+    onPublish: publishInbox,
+  }
 }
 
 function row(name: string) {
@@ -103,7 +107,9 @@ it('shows each item with its origin, description, tags and an edit link', async 
 it('publishes one item', async () => {
   const { onPublish } = await open()
   fireEvent.click(row('Poster').getByRole('button', { name: 'Publish' }))
-  await waitFor(() => expect(onPublish).toHaveBeenCalledWith(['poster']))
+  await waitFor(() =>
+    expect(onPublish).toHaveBeenCalledWith({ data: { ids: ['poster'] } }),
+  )
 })
 
 it('bulk publishes the selected items', async () => {
@@ -114,7 +120,9 @@ it('bulk publishes the selected items', async () => {
   expect(screen.getByText('2 selected')).toBeTruthy()
   fireEvent.click(publish)
   await waitFor(() =>
-    expect(onPublish).toHaveBeenCalledWith(['poster', 'note']),
+    expect(onPublish).toHaveBeenCalledWith({
+      data: { ids: ['poster', 'note'] },
+    }),
   )
 })
 
@@ -127,13 +135,16 @@ it('bulk discards the selected items only after confirmation', async () => {
   expect(within(dialog).getByText(REMEMBERS_SOURCE)).toBeTruthy()
   expect(onDiscard).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
-  await waitFor(() => expect(onDiscard).toHaveBeenCalledWith(['note']))
+  await waitFor(() =>
+    expect(onDiscard).toHaveBeenCalledWith({ data: { ids: ['note'] } }),
+  )
 })
 
 it('reports how many items the server changed', async () => {
   const success = vi.spyOn(toast, 'success')
   // The note was published elsewhere meanwhile, so only one item changed.
-  await open({ onPublish: () => Promise.resolve(1) })
+  vi.mocked(publishInbox).mockResolvedValueOnce(1)
+  await open()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
   fireEvent.click(screen.getByRole('button', { name: 'Publish selected' }))
   await waitFor(() =>
@@ -142,7 +153,8 @@ it('reports how many items the server changed', async () => {
 })
 
 it('reports a failed action and keeps the items', async () => {
-  await open({ onPublish: () => Promise.reject(new Error('offline')) })
+  vi.mocked(publishInbox).mockRejectedValueOnce(new Error('offline'))
+  await open()
   fireEvent.click(row('Poster').getByRole('button', { name: 'Publish' }))
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Could not publish. Please try again.',
@@ -173,7 +185,9 @@ it('deletes one item without discarding it, after confirmation', async () => {
   fireEvent.click(
     within(dialog).getByRole('button', { name: 'Delete permanently' }),
   )
-  await waitFor(() => expect(onDelete).toHaveBeenCalledWith(['poster']))
+  await waitFor(() =>
+    expect(onDelete).toHaveBeenCalledWith({ data: { ids: ['poster'] } }),
+  )
   expect(onDiscard).not.toHaveBeenCalled()
 })
 
@@ -186,5 +200,49 @@ it('bulk deletes the selected items', async () => {
   fireEvent.click(
     within(dialog).getByRole('button', { name: 'Delete permanently' }),
   )
-  await waitFor(() => expect(onDelete).toHaveBeenCalledWith(['poster', 'note']))
+  await waitFor(() =>
+    expect(onDelete).toHaveBeenCalledWith({
+      data: { ids: ['poster', 'note'] },
+    }),
+  )
+})
+
+it('keeps the selection and offers a retry after a failed confirmed removal', async () => {
+  vi.mocked(discardInbox).mockRejectedValueOnce(new Error('offline'))
+  await open()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Hidden note' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Discard selected' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'Could not discard. Please try again.',
+  )
+  expect(screen.getByText('1 selected')).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(discardInbox).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('1 selected')).toBeNull()
+})
+
+it('disables inbox actions and prevents a second publish while a request is pending', async () => {
+  let finish!: (count: number) => void
+  vi.mocked(publishInbox).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve
+      }),
+  )
+  await open()
+  const publish = row('Poster').getByRole('button', { name: 'Publish' })
+  fireEvent.click(publish)
+  fireEvent.click(publish)
+  await waitFor(() => expect(publish.hasAttribute('disabled')).toBe(true))
+  expect(
+    screen
+      .getByRole('checkbox', { name: 'Select all' })
+      .getAttribute('aria-disabled'),
+  ).toBe('true')
+  expect(publishInbox).toHaveBeenCalledOnce()
+  finish(1)
+  await waitFor(() => expect(publish.hasAttribute('disabled')).toBe(false))
 })
