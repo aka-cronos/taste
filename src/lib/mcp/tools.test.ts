@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
+import { fakeBucket } from '@/test/items'
 
 vi.mock('@/lib/items/link-metadata', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
@@ -18,32 +19,18 @@ const ORIGIN = 'https://taste.example.com'
 const PROTOCOL = '2026-07-28'
 
 let db: D1Database
-let objects: Map<string, unknown>
-const bucket = {
-  delete: vi.fn((keys: string | string[]) => {
-    for (const key of [keys].flat()) {
-      objects.delete(key)
-    }
-    return Promise.resolve()
-  }),
-  put: vi.fn((key: string, bytes: unknown) => {
-    objects.set(key, bytes)
-    return Promise.resolve({})
-  }),
-}
+let bucket: ReturnType<typeof fakeBucket>
 
 beforeEach(() => {
   ;({ db } = createTestD1())
-  objects = new Map()
+  bucket = fakeBucket()
   vi.clearAllMocks()
 })
 
 async function tool<T>(name: string, args: object = {}): Promise<T> {
-  const response = await createTools(
-    { bucket: bucket as unknown as R2Bucket, db },
-    ORIGIN,
-    { writes: true },
-  ).fetch(
+  const response = await createTools({ bucket, db }, ORIGIN, {
+    writes: true,
+  }).fetch(
     new Request(`${ORIGIN}/mcp`, {
       body: JSON.stringify({
         id: 1,
@@ -109,7 +96,7 @@ describe('MCP item tools', () => {
         type: 'image',
       },
     })
-    expect([...objects.keys()]).toEqual([`items/${saved.item.id}`])
+    expect([...bucket.objects.keys()]).toEqual([`items/${saved.item.id}`])
     const again = await tool<Saved>('save_item', {
       description: 'Same post',
       imageBase64: PNG_BASE64,
@@ -122,7 +109,7 @@ describe('MCP item tools', () => {
       duplicate: true,
       item: { id: saved.item.id, tags: ['grain', 'poster', 'warm'] },
     })
-    expect([...objects.keys()]).toEqual([`items/${saved.item.id}`])
+    expect([...bucket.objects.keys()]).toEqual([`items/${saved.item.id}`])
   })
 
   it('get_item returns inbox items with status and origin, or null', async () => {

@@ -27,10 +27,11 @@ import {
 } from '@/lib/items/server'
 import { saveItemSchema, saveMcpItem } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
+import { fakeBucket } from '@/test/items'
 
 const { storage, ownerFromHeaders } = vi.hoisted(() => ({
   ownerFromHeaders: vi.fn(),
-  storage: {} as { bucket: FakeBucket; db: D1Database },
+  storage: {} as { bucket: ReturnType<typeof fakeBucket>; db: D1Database },
 }))
 vi.mock('cloudflare:workers', () => ({
   env: {
@@ -81,29 +82,6 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }))
 
-interface FakeBucket {
-  delete: (keys: string | string[]) => Promise<void>
-  objects: Map<string, Uint8Array>
-  put: (key: string, bytes: Uint8Array) => Promise<object>
-}
-
-function fakeBucket(): FakeBucket {
-  const objects = new Map<string, Uint8Array>()
-  return {
-    delete: keys => {
-      for (const key of [keys].flat()) {
-        objects.delete(key)
-      }
-      return Promise.resolve()
-    },
-    objects,
-    put: (key, bytes) => {
-      objects.set(key, bytes)
-      return Promise.resolve({})
-    },
-  }
-}
-
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 1]
 const OWNER = { email: 'owner@example.com' }
 
@@ -140,7 +118,7 @@ const pngFile = (byte = 1) =>
 /** Saves an inbox item the way an agent does over MCP. */
 async function agentSave(fields: Record<string, unknown>) {
   const saved = await saveMcpItem(
-    { bucket: storage.bucket as unknown as R2Bucket, db: storage.db },
+    { bucket: storage.bucket, db: storage.db },
     saveItemSchema.parse({ description: 'Agent find', ...fields }),
   )
   return saved.item.id
