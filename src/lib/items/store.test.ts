@@ -398,20 +398,42 @@ describe('ownerItems writes on existing items', () => {
     expect(await store.findDiscard({ contentHash: null, sourceUrl })).toBeNull()
   })
 
-  it('keeps rows for retry when R2 fails', async () => {
+  it('keeps the file of an item published while discard runs', async () => {
+    const item = await add({
+      contentHash: 'hash',
+      sourceUrl: 'https://example.com/post',
+      status: 'inbox',
+      type: 'image',
+    })
+    const batch = test.db.batch.bind(test.db)
+    // The item is published after discard reads it and before its batch.
+    vi.spyOn(test.db, 'batch').mockImplementationOnce(async statements => {
+      await store.setStatus([item.id], 'published')
+      return batch(statements)
+    })
+    expect(await store.discard([item.id])).toBe(0)
+    expect(await store.get(item.id)).toMatchObject({ status: 'published' })
+    expect((await store.discards()).count).toBe(0)
+    expect(test.bucket.delete).not.toHaveBeenCalled()
+    expect([...test.bucket.objects.keys()]).toEqual([keyOf(item)])
+  })
+
+  it('keeps rows and files when the batch fails', async () => {
     const item = await add({
       contentHash: 'hash',
       status: 'inbox',
       type: 'image',
     })
-    test.bucket.delete.mockRejectedValueOnce(new Error('R2 unavailable'))
-    await expect(store.discard([item.id])).rejects.toThrow('R2 unavailable')
-    test.bucket.delete.mockRejectedValueOnce(new Error('R2 unavailable'))
-    await expect(store.remove([item.id])).rejects.toThrow('R2 unavailable')
+    vi.spyOn(test.db, 'batch').mockRejectedValue(new Error('D1 unavailable'))
+    await expect(store.discard([item.id])).rejects.toThrow('D1 unavailable')
+    await expect(store.remove([item.id])).rejects.toThrow('D1 unavailable')
+    vi.restoreAllMocks()
+    expect(test.bucket.delete).not.toHaveBeenCalled()
+    expect(test.bucket.objects.size).toBe(1)
     expect(await store.count('inbox')).toBe(1)
     expect((await store.discards()).count).toBe(0)
     expect(await store.discard([item.id])).toBe(1)
-    expect((await store.discards()).count).toBe(1)
+    expect(test.bucket.objects.size).toBe(0)
   })
 
   it('handles a full selection within the D1 parameter cap', async () => {

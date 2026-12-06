@@ -388,8 +388,10 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   }
 
   /**
-   * Deletes stored files before their rows, so a failure in R2 keeps the
-   * rows and their keys and the operation can be retried.
+   * Deletes stored files after their rows are gone, and only the files of
+   * rows a batch did delete, so a failed batch or an item published in the
+   * meantime keeps its file. A failure in R2 leaves orphaned files, never a
+   * row without its file.
    */
   async function deleteObjects(keys: (string | null)[]) {
     const present = [
@@ -609,22 +611,17 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       if (ids.length === 0) {
         return 0
       }
-      const selection = JSON.stringify(ids)
-      const { results } = await db
-        .prepare(`SELECT image_key FROM items WHERE id ${IN_JSON}`)
-        .bind(selection)
-        .all<{ image_key: string | null }>()
-      if (results.length === 0) {
-        return 0
-      }
-      await deleteObjects(results.map(row => row.image_key))
-      const [deleted] = await db.batch([
+      const [deleted] = await db.batch<{ image_key: string | null }>([
         db
-          .prepare(`DELETE FROM items WHERE id ${IN_JSON} RETURNING id`)
-          .bind(selection),
+          .prepare(
+            `DELETE FROM items WHERE id ${IN_JSON} RETURNING id, image_key`,
+          )
+          .bind(JSON.stringify(ids)),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      return deleted?.results.length ?? 0
+      const rows = deleted?.results ?? []
+      await deleteObjects(rows.map(row => row.image_key))
+      return rows.length
     },
 
     /**
@@ -637,20 +634,18 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         return 0
       }
       const { results } = await db
-        .prepare(`SELECT id, image_key, source_url, title, description
+        .prepare(`SELECT id, source_url, title, description
           FROM items WHERE status = 'inbox' AND id ${IN_JSON}`)
         .bind(JSON.stringify(ids))
         .all<{
           description: string
           id: string
-          image_key: string | null
           source_url: string | null
           title: string | null
         }>()
       if (results.length === 0) {
         return 0
       }
-      await deleteObjects(results.map(row => row.image_key))
       const labels = JSON.stringify(
         results.map(row => {
           const label = (row.title || row.description).trim()
@@ -663,8 +658,8 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       )
       const selected = `SELECT json_extract(value, '$.id') FROM json_each(?1)`
       // Rows are read again inside the batch, so an item published in the
-      // meantime is neither recorded nor deleted.
-      const [, deleted] = await db.batch([
+      // meantime is neither recorded nor deleted, and keeps its file.
+      const [, deleted] = await db.batch<{ image_key: string | null }>([
         db
           .prepare(`INSERT INTO discards (source_url, content_hash, title,
             source_host, discarded_at)
@@ -676,11 +671,13 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .bind(labels, Date.now()),
         db
           .prepare(`DELETE FROM items WHERE status = 'inbox'
-            AND id IN (${selected}) RETURNING id`)
+            AND id IN (${selected}) RETURNING id, image_key`)
           .bind(labels),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      return deleted?.results.length ?? 0
+      const rows = deleted?.results ?? []
+      await deleteObjects(rows.map(row => row.image_key))
+      return rows.length
     },
 
     /** The discard entry matching a source URL or image hash, if any. */
