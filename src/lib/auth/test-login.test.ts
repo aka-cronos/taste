@@ -1,12 +1,10 @@
 // @vitest-environment node
-import { DatabaseSync } from 'node:sqlite'
-import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'
 import { ownerFromSession } from '@/lib/auth/owner'
 import { testLoginPassword } from '@/lib/auth/test-login'
+import { cookieHeader, createTestAuth } from '@/test/auth'
 
 const OWNER = 'owner@example.com'
 const PASSWORD = 'a-test-login-password-of-32-chars'
@@ -22,25 +20,9 @@ const localEnv = {
 }
 
 async function setup(overrides: Partial<AuthEnv> = {}) {
-  const database = new DatabaseSync(':memory:')
-  const env = {
-    ...localEnv,
-    ...overrides,
-    DB: database as unknown as D1Database,
-  } satisfies AuthEnv
-  const base = createAuthOptions(env)
-  const options = {
-    ...base,
-    database,
-    logger: { disabled: true },
-    // The TanStack cookie plugin needs a Start request; tests call the API directly.
-    plugins: base.plugins.filter(
-      plugin => plugin.id !== 'tanstack-start-cookies',
-    ),
-  }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
-  const auth = betterAuth(options)
+  const { auth, count, env } = await createTestAuth({
+    env: { ...localEnv, ...overrides },
+  })
   const { origin } = new URL(env.BETTER_AUTH_URL)
   const signIn = (password: string, headers: Record<string, string> = {}) =>
     auth.handler(
@@ -50,20 +32,7 @@ async function setup(overrides: Partial<AuthEnv> = {}) {
         method: 'POST',
       }),
     )
-  const count = (table: 'user' | 'session') =>
-    (
-      database.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-        n: number
-      }
-    ).n
-  return { auth, count, database, env, signIn }
-}
-
-function cookies(response: Response) {
-  return response.headers
-    .getSetCookie()
-    .map(cookie => cookie.split(';')[0])
-    .join('; ')
+  return { auth, count, env, signIn }
 }
 
 describe('testLoginPassword', () => {
@@ -111,7 +80,7 @@ describe('test login endpoint', () => {
     const response = await signIn(PASSWORD)
     expect(response.status).toBe(200)
     const session = await auth.api.getSession({
-      headers: new Headers({ cookie: cookies(response) }),
+      headers: new Headers({ cookie: cookieHeader(response) }),
     })
     expect(ownerFromSession(session, env.OWNER_EMAIL)).toMatchObject({
       email: OWNER,

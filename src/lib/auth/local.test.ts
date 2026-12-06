@@ -1,10 +1,8 @@
 // @vitest-environment node
-import { DatabaseSync } from 'node:sqlite'
-import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { bindsAuthToRequest, createAuthOptions } from '@/lib/auth/options'
+import { cookieHeader, createTestAuth } from '@/test/auth'
 
 const AUTH_URL = 'http://localhost:3000'
 const OWNER = 'owner@example.com'
@@ -24,50 +22,13 @@ function optionsFor(origin: string, env: Partial<AuthEnv> = {}) {
   )
 }
 
-function idToken(email: string) {
-  const part = (value: object) =>
-    Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${part({ alg: 'none' })}.${part({ email, email_verified: true, name: 'Owner', sub: 'google-owner' })}.signature`
-}
-
-// Better Auth skips the origin check under test unless it is turned on.
 async function setup(origin: string) {
-  const database = new DatabaseSync(':memory:')
-  const base = createAuthOptions(
-    { ...localEnv, DB: database as unknown as D1Database },
-    new Request(`${origin}/api/auth/get-session`),
-  )
-  const options = {
-    ...base,
-    advanced: {
-      ...base.advanced,
-      disableCSRFCheck: false,
-      disableOriginCheck: false,
-    },
-    database,
-    logger: { disabled: true },
-    plugins: base.plugins.filter(
-      plugin => plugin.id !== 'tanstack-start-cookies',
-    ),
-    socialProviders: {
-      google: {
-        ...base.socialProviders.google,
-        verifyIdToken: async () => true,
-      },
-    },
-  }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
-  const auth = betterAuth(options)
-  const signedIn = await auth.api.signInSocial({
-    asResponse: true,
-    body: { idToken: { token: idToken(OWNER) }, provider: 'google' },
+  const { auth, signInWithGoogle } = await createTestAuth({
+    checkOrigin: true,
+    env: localEnv,
+    origin,
   })
-  const cookie = signedIn.headers
-    .getSetCookie()
-    .map(value => value.split(';')[0])
-    .join('; ')
-  return { auth, cookie }
+  return { auth, cookie: cookieHeader(await signInWithGoogle(OWNER)) }
 }
 
 describe('local sign-in origin', () => {

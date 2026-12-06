@@ -1,32 +1,13 @@
 // @vitest-environment node
-import { DatabaseSync } from 'node:sqlite'
-import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it, vi } from 'vitest'
-import { createAuthOptions } from '@/lib/auth/options'
+import { createTestAuth } from '@/test/auth'
 
 const ORIGIN = 'https://taste.example.com'
 
 async function setup() {
-  const database = new DatabaseSync(':memory:')
-  const base = createAuthOptions({
-    BETTER_AUTH_SECRET: 'test-secret-with-at-least-32-characters',
-    BETTER_AUTH_URL: ORIGIN,
-    DB: database as unknown as D1Database,
-    GOOGLE_CLIENT_ID: 'test-client',
-    GOOGLE_CLIENT_SECRET: 'test-secret',
-    OWNER_EMAIL: 'owner@example.com',
+  const { createAuth, sqlite: database } = await createTestAuth({
+    env: { BETTER_AUTH_URL: ORIGIN },
   })
-  const options = {
-    ...base,
-    database,
-    plugins: base.plugins.filter(
-      plugin => plugin.id !== 'tanstack-start-cookies',
-    ),
-  }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
-  const createAuth = () => betterAuth(options)
   const register = (
     auth: ReturnType<typeof createAuth>,
     ip: string,

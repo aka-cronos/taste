@@ -1,13 +1,10 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
-import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it, vi } from 'vitest'
 import { toIssuerDiscovery } from '@/lib/auth/discovery'
-import { createAuthOptions } from '@/lib/auth/options'
 import { ownerItems } from '@/lib/items/store'
 import { protectedMcp } from '@/lib/mcp/handler'
-import { createTestD1 } from '@/test/d1'
+import { cookieHeader, createTestAuth } from '@/test/auth'
 import { addItem } from '@/test/items'
 
 const ORIGIN = 'https://taste.example.com'
@@ -24,7 +21,6 @@ const AUTH_URLS: Record<Mode, string> = {
 
 async function setup(origin = ORIGIN, mode: Mode = 'direct', write = false) {
   const preview = mode === 'preview'
-  const { db, sqlite } = createTestD1()
   const scope = write
     ? 'mcp:read mcp:write offline_access'
     : 'mcp:read offline_access'
@@ -32,60 +28,20 @@ async function setup(origin = ORIGIN, mode: Mode = 'direct', write = false) {
     delete: vi.fn().mockResolvedValue(undefined),
     put: vi.fn().mockResolvedValue({}),
   }
-  const base = createAuthOptions(
-    {
+  const { auth, db, signInWithGoogle, sqlite } = await createTestAuth({
+    checkOrigin: true,
+    env: {
       ...(preview
         ? {
             AUTH_PREVIEW_HOST: '*-taste.example.workers.dev',
             OAUTH_PROXY_URL: 'https://auth-taste.example.workers.dev',
           }
         : {}),
-      BETTER_AUTH_SECRET: 'test-secret-with-at-least-32-characters',
       BETTER_AUTH_URL: AUTH_URLS[mode],
-      DB: db,
-      GOOGLE_CLIENT_ID: 'client',
-      GOOGLE_CLIENT_SECRET: 'secret',
-      OWNER_EMAIL: OWNER,
     },
-    new Request(`${origin}/api/auth/get-session`),
-  )
-  const options = {
-    ...base,
-    // Better Auth skips the origin check under test unless it is turned on.
-    advanced: {
-      ...base.advanced,
-      disableCSRFCheck: false,
-      disableOriginCheck: false,
-    },
-    database: sqlite,
-    plugins: base.plugins.filter(
-      plugin => plugin.id !== 'tanstack-start-cookies',
-    ),
-    socialProviders: {
-      google: {
-        ...base.socialProviders.google,
-        verifyIdToken: async () => true,
-      },
-    },
-  }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
-  const auth = betterAuth(options)
-  const part = (value: object) =>
-    Buffer.from(JSON.stringify(value)).toString('base64url')
-  const signedIn = await auth.api.signInSocial({
-    asResponse: true,
-    body: {
-      idToken: {
-        token: `${part({ alg: 'none' })}.${part({ email: OWNER, email_verified: true, name: 'Owner', sub: 'google-owner' })}.signature`,
-      },
-      provider: 'google',
-    },
+    origin,
   })
-  const cookie = signedIn.headers
-    .getSetCookie()
-    .map(value => value.split(';')[0])
-    .join('; ')
+  const cookie = cookieHeader(await signInWithGoogle(OWNER))
   const headers = new Headers({ cookie, origin })
   const registration = await auth.handler(
     new Request(`${origin}/api/auth/oauth2/register`, {
