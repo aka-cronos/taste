@@ -91,6 +91,7 @@ export function ItemEditor({
     mutationKey,
     mutationFn: async () => {
       await permanentlyDeleteItem({ data: { id: initial.id } })
+      // Leave the deleted detail before MutationCache.onSuccess refetches it.
       setConfirmDelete(false)
       toast.success('Item permanently deleted.')
       await (onDeleted ? onDeleted() : router.navigate({ to: '/' }))
@@ -107,17 +108,15 @@ export function ItemEditor({
   const form = useAppForm({
     defaultValues,
     onSubmit: async ({ value }) => {
-      if (queryClient.isMutating({ mutationKey })) {
-        return
-      }
       await save.mutateAsync(value).catch(() => undefined)
     },
     validators: { onBlur: editItemSchema, onSubmit: editItemSchema },
   })
+  const isBusy = () =>
+    queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
   const guard = useDiscardGuard({
     enabled: confirmDiscard,
-    isBusy: () =>
-      form.state.isSubmitting || queryClient.isMutating({ mutationKey }) > 0,
+    isBusy,
     isDirty: () => editing && form.state.isDirty,
   })
   const deleteLabel = remove.isPending ? 'Deleting…' : 'Delete permanently'
@@ -158,10 +157,7 @@ export function ItemEditor({
                 aria-describedby={editing ? 'visibility-help' : undefined}
                 disabled={disabled || editing}
                 onClick={() => {
-                  if (
-                    queryClient.isMutating({ mutationKey }) ||
-                    form.state.isSubmitting
-                  ) {
+                  if (isBusy()) {
                     return
                   }
                   visibility.mutate(
@@ -184,10 +180,7 @@ export function ItemEditor({
                 noValidate
                 onSubmit={async event => {
                   event.preventDefault()
-                  if (
-                    queryClient.isMutating({ mutationKey }) ||
-                    form.state.isSubmitting
-                  ) {
+                  if (isBusy()) {
                     return
                   }
                   await form.handleSubmit()
@@ -227,12 +220,7 @@ export function ItemEditor({
             ) : null}
             <AlertDialog
               onOpenChange={open => {
-                if (
-                  !(
-                    queryClient.isMutating({ mutationKey }) ||
-                    form.state.isSubmitting
-                  )
-                ) {
+                if (!isBusy()) {
                   remove.reset()
                   setConfirmDelete(open)
                 }
@@ -263,10 +251,7 @@ export function ItemEditor({
                   <AlertDialogAction
                     disabled={disabled}
                     onClick={() => {
-                      if (
-                        queryClient.isMutating({ mutationKey }) ||
-                        form.state.isSubmitting
-                      ) {
+                      if (isBusy()) {
                         return
                       }
                       remove.mutate()
@@ -281,10 +266,7 @@ export function ItemEditor({
             {message && !confirmDelete ? <p role='alert'>{message}</p> : null}
             <DiscardChangesDialog
               onDiscard={() => {
-                if (
-                  queryClient.isMutating({ mutationKey }) ||
-                  form.state.isSubmitting
-                ) {
+                if (isBusy()) {
                   return
                 }
                 form.reset(defaultValues)
