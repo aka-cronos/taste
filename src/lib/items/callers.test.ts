@@ -51,35 +51,9 @@ vi.mock('@/lib/items/link-metadata', async importOriginal => ({
   fetchLinkMetadata: vi.fn(),
 }))
 // Run the declared server middleware before validation and the handler.
-vi.mock('@tanstack/react-start', () => ({
-  createMiddleware: () => ({ server: (middleware: unknown) => middleware }),
-  createServerFn: () => {
-    let middleware: ((args: {
-      next: () => Promise<unknown>
-    }) => Promise<unknown>)[] = []
-    let validate = (value: unknown): unknown => value
-    const builder = {
-      handler:
-        (handler: (args: { data: unknown }) => unknown) =>
-        (args?: { data: unknown }) => {
-          const invoke = async (index: number): Promise<unknown> =>
-            index < middleware.length
-              ? middleware[index]?.({ next: () => invoke(index + 1) })
-              : handler({ data: validate(args?.data) })
-          return invoke(0)
-        },
-      middleware: (value: typeof middleware) => {
-        middleware = value
-        return builder
-      },
-      validator: (value: typeof validate) => {
-        validate = value
-        return builder
-      },
-    }
-    return builder
-  },
-}))
+vi.mock('@tanstack/react-start', async () =>
+  (await import('@/test/server-functions')).createServerFunctionFake(),
+)
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 1]
 const OWNER = { email: 'owner@example.com' }
