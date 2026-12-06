@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { InboxNav, type InboxSection } from '@/components/inbox/inbox-nav'
+import type { InboxSection } from '@/components/inbox/inbox-nav'
+import { InboxNav } from '@/components/inbox/inbox-nav'
 import {
   Empty,
   EmptyDescription,

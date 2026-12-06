@@ -16,7 +16,8 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { NOT_AUTHORIZED_MESSAGE, type Owner } from '@/lib/auth/owner'
+import type { Owner } from '@/lib/auth/owner'
+import { NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'

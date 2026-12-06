@@ -1,4 +1,5 @@
-import { type ParsedLocation, useRouter } from '@tanstack/react-router'
+import type { ParsedLocation } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
   AlertDialog,

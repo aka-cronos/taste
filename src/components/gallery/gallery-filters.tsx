@@ -4,10 +4,8 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ITEM_TYPES } from '@/lib/items/model'
-import {
-  type GalleryFilters as Filters,
-  normalizeGalleryFilters,
-} from '@/lib/items/search'
+import type { GalleryFilters as Filters } from '@/lib/items/search'
+import { normalizeGalleryFilters } from '@/lib/items/search'
 
 interface GalleryFiltersProps {
   filters: Filters

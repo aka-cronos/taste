@@ -1,7 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query'
 import {
   CancelledError,
   infiniteQueryOptions,
-  type QueryClient,
   queryOptions,
 } from '@tanstack/react-query'
 import { getBootstrap } from '@/lib/bootstrap'

@@ -1,4 +1,5 @@
-import { type GalleryItem, itemLabel } from '@/lib/items/model'
+import type { GalleryItem } from '@/lib/items/model'
+import { itemLabel } from '@/lib/items/model'
 
 /** Path of an item's page: the canonical link to share. */
 export function itemPath(id: string) {

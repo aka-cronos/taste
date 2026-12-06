@@ -5,7 +5,8 @@ import {
   listPublishedItems,
   listPublishedTags,
 } from '@/lib/items/repository'
-import { type GalleryFilters, galleryFiltersSchema } from '@/lib/items/search'
+import type { GalleryFilters } from '@/lib/items/search'
+import { galleryFiltersSchema } from '@/lib/items/search'
 
 /** A page of the public gallery: published items only. */
 export const listGallery = createServerFn({ method: 'GET' })

@@ -21,7 +21,8 @@ import {
   discardInbox,
   publishInbox,
 } from '@/lib/items/inbox-server'
-import { hostnameOf, type InboxItem, itemLabel } from '@/lib/items/model'
+import type { InboxItem } from '@/lib/items/model'
+import { hostnameOf, itemLabel } from '@/lib/items/model'
 import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
 
 interface InboxViewProps {

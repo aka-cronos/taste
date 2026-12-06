@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
-import { type Owner, ownerFromSession } from '@/lib/auth/owner'
+import type { Owner } from '@/lib/auth/owner'
+import { ownerFromSession } from '@/lib/auth/owner'
 import { ensureAuthSchema, getAuth } from '@/lib/auth/server'
 
 /** The owner behind a request's session cookie, or null. Server only. */

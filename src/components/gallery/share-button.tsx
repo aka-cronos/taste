@@ -2,7 +2,8 @@ import { Share2Icon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { type GalleryItem, itemLabel } from '@/lib/items/model'
+import type { GalleryItem } from '@/lib/items/model'
+import { itemLabel } from '@/lib/items/model'
 import { itemUrl } from '@/lib/items/share'
 
 function isAbort(error: unknown) {

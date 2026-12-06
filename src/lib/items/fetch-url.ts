@@ -70,17 +70,15 @@ export async function readLimited(response: Response, limit: number) {
   const chunks: Uint8Array[] = []
   let length = 0
   try {
-    for (;;) {
-      // biome-ignore lint/performance/noAwaitInLoops: read the bounded stream sequentially
-      const { done, value } = await reader.read()
-      if (done) {
-        break
-      }
-      length += value.byteLength
+    let read = await reader.read()
+    while (!read.done) {
+      length += read.value.byteLength
       if (length > limit) {
         throw new Error('The file or page is too large.')
       }
-      chunks.push(value)
+      chunks.push(read.value)
+      // biome-ignore lint/performance/noAwaitInLoops: read the bounded stream sequentially
+      read = await reader.read()
     }
   } finally {
     await reader.cancel()

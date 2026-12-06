@@ -10,12 +10,8 @@ import { GalleryDrawer } from '@/components/gallery/gallery-drawer'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
 import { addManualItem } from '@/lib/items/add'
-import {
-  IMAGE_TYPES,
-  type ItemFormValues,
-  imageSchema,
-  itemFormSchema,
-} from '@/lib/items/input'
+import type { ItemFormValues } from '@/lib/items/input'
+import { IMAGE_TYPES, imageSchema, itemFormSchema } from '@/lib/items/input'
 import { safeHttpUrl } from '@/lib/items/model'
 import { handleSessionError } from '@/lib/refresh-queries'
 

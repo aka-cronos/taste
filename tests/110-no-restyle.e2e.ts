@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { type Browser, describe, test } from '@e2e-dev/web'
+import type { Browser } from '@e2e-dev/web'
+import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 
 const referenceTest = test.extend<{ label: string }>({

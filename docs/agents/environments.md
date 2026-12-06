@@ -2,11 +2,11 @@
 
 The app is one Cloudflare Worker (`taste`) with a D1 database (`DB`) and an R2 bucket (`BUCKET`). Setup of the Git connection, Previews and the ruleset is in [docs/deployment.md](../deployment.md).
 
-| Environment | URL | Data | Deploys |
-| --- | --- | --- | --- |
-| Local | `http://localhost:<port>` | Each worktree's own D1 and R2 in `.wrangler/state/` | `pnpm dev`; see `worktree.md` |
-| Preview | Posted by Cloudflare on each PR | Shared `taste-preview` D1 and `taste-images-preview` R2; synthetic data only | Automatically on every push to a PR branch |
-| Production | `https://taste.akacronos.com` | `taste` D1 and `taste-images` R2 | Manually, by the owner, with the **Deploy production** workflow |
+| Environment | URL                             | Data                                                                         | Deploys                                                         |
+| ----------- | ------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Local       | `http://localhost:<port>`       | Each worktree's own D1 and R2 in `.wrangler/state/`                          | `pnpm dev`; see `worktree.md`                                   |
+| Preview     | Posted by Cloudflare on each PR | Shared `taste-preview` D1 and `taste-images-preview` R2; synthetic data only | Automatically on every push to a PR branch                      |
+| Production  | `https://taste.akacronos.com`   | `taste` D1 and `taste-images` R2                                             | Manually, by the owner, with the **Deploy production** workflow |
 
 There is no staging. The check after a merge runs in production, after the owner's go.
 
