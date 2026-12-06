@@ -1,4 +1,4 @@
-import { getMediaStatus } from '@/lib/items/repository'
+import { publicItems } from '@/lib/items/store'
 
 const PRIVATE_CACHE = 'private, no-store'
 
@@ -30,8 +30,13 @@ export async function serveMedia({
   key,
   request,
 }: ServeMediaOptions) {
-  const status = key ? await getMediaStatus(db, key) : null
-  if (!status || (status === 'inbox' && !(await isOwner()))) {
+  const visibility = key
+    ? await publicItems(db).mediaVisibility(key)
+    : 'missing'
+  if (
+    visibility === 'missing' ||
+    (visibility === 'private' && !(await isOwner()))
+  ) {
     return notFound()
   }
   const object = await bucket.get(key, { onlyIf: request.headers })

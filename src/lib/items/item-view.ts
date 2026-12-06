@@ -1,5 +1,6 @@
 import type { ItemEditorData } from '@/lib/items/edit-input'
-import { getOwnerItem } from '@/lib/items/manage-server'
+import { editorValues } from '@/lib/items/edit-input'
+import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
 
@@ -10,7 +11,7 @@ export interface ItemView {
   item: GalleryItem
   /** True when the item is in the public gallery and can be shared. */
   published: boolean
-  /** Tag suggestions for the editor. */
+  /** Tag suggestions for the editor: every tag in use. */
   tags: string[]
 }
 
@@ -28,8 +29,16 @@ export async function loadItemView(
     const item = await getGalleryItem({ data: { id }, signal })
     return item ? { editor: null, item, published: true, tags: [] } : null
   }
-  const { editor, item, tags } = await getOwnerItem({ data: { id }, signal })
+  const [item, tags] = await Promise.all([
+    getOwnerItem({ data: { id }, signal }),
+    getOwnerTags({ signal }),
+  ])
   return item
-    ? { editor, item, published: editor?.status === 'published', tags }
+    ? {
+        editor: editorValues(item),
+        item,
+        published: item.status === 'published',
+        tags,
+      }
     : null
 }

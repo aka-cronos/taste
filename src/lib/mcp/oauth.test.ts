@@ -5,9 +5,10 @@ import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it, vi } from 'vitest'
 import { toIssuerDiscovery } from '@/lib/auth/discovery'
 import { createAuthOptions } from '@/lib/auth/options'
+import { ownerItems } from '@/lib/items/store'
 import { protectedMcp } from '@/lib/mcp/handler'
 import { createTestD1 } from '@/test/d1'
-import { insertItem } from '@/test/items'
+import { addItem } from '@/test/items'
 
 const ORIGIN = 'https://taste.example.com'
 const OWNER = 'owner@example.com'
@@ -290,14 +291,14 @@ describe('private MCP OAuth', () => {
   })
   it('completes PKCE consent and calls all three tools with private search and absolute images', async () => {
     const state = await setup()
-    insertItem(state.sqlite, {
+    const store = ownerItems(state)
+    const hidden = await addItem(store, {
       description: 'Brutalist poster',
-      id: 'private',
       status: 'inbox',
       tags: ['warm', 'poster'],
       type: 'image',
     })
-    insertItem(state.sqlite, { id: 'public', tags: ['warm'] })
+    await addItem(store, { tags: ['warm'] })
     const tokens = await tokenFor(state)
     const list = await state.handle(rpc(tokens.access_token, 'tools/list'))
     expect(list.status, await list.clone().text()).toBe(200)
@@ -318,7 +319,7 @@ describe('private MCP OAuth', () => {
           type: 'image',
         },
       ],
-      ['get_item', { id: 'private' }],
+      ['get_item', { id: hidden.id }],
       ['list_tags', {}],
     ] as const) {
       // biome-ignore lint/performance/noAwaitInLoops: verify each tool response
@@ -344,8 +345,7 @@ describe('private MCP OAuth', () => {
   })
   it('serves the legacy handshake and all read tools behind the same OAuth boundary', async () => {
     const state = await setup()
-    insertItem(state.sqlite, {
-      id: 'legacy-inbox',
+    const inbox = await addItem(ownerItems(state), {
       status: 'inbox',
       tags: ['warm'],
       type: 'image',
@@ -419,7 +419,7 @@ describe('private MCP OAuth', () => {
     for (const [name, args] of [
       ['list_tags', {}],
       ['search_items', { status: 'inbox' }],
-      ['get_item', { id: 'legacy-inbox' }],
+      ['get_item', { id: inbox.id }],
     ] as const) {
       // biome-ignore lint/performance/noAwaitInLoops: exercise each legacy tool request separately
       const response = await state.handle(
@@ -565,6 +565,7 @@ describe('private MCP OAuth', () => {
             state.db,
             OWNER,
             'https://foreign-taste.example.workers.dev',
+            state.bucket,
           )(rpc(tokens.access_token, 'tools/list', {}, origin))
         ).status,
       ).toBe(401)

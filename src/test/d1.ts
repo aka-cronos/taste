@@ -5,6 +5,9 @@ import { DatabaseSync } from 'node:sqlite'
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../migrations')
 
+/** D1 rejects a statement with more bound parameters than this. */
+export const D1_MAX_BOUND_PARAMETERS = 100
+
 type Row = Record<string, unknown>
 
 class Statement {
@@ -19,12 +22,16 @@ class Statement {
   }
 
   bind(...params: unknown[]) {
+    if (params.length > D1_MAX_BOUND_PARAMETERS) {
+      throw new Error(
+        `D1_ERROR: too many SQL variables (${params.length} > ${D1_MAX_BOUND_PARAMETERS})`,
+      )
+    }
     return new Statement(this.db, this.sql, params as SQLInputValue[])
   }
 
   all<T = Row>() {
-    const results = this.db.prepare(this.sql).all(...this.params) as T[]
-    return Promise.resolve({ meta: {}, results, success: true })
+    return Promise.resolve(this.execute<T>())
   }
 
   first<T = Row>(column?: string) {
@@ -36,15 +43,30 @@ class Statement {
   }
 
   run() {
-    const result = this.db.prepare(this.sql).run(...this.params)
-    return Promise.resolve({ meta: result, results: [], success: true })
+    return Promise.resolve(this.execute())
+  }
+
+  /** Runs the statement, returning its rows (if any) and its changes. */
+  execute<T = Row>() {
+    const statement = this.db.prepare(this.sql)
+    if (statement.columns().length > 0) {
+      const results = statement.all(...this.params) as T[]
+      return { meta: { changes: 0 }, results, success: true }
+    }
+    const { changes } = statement.run(...this.params)
+    return {
+      meta: { changes: Number(changes) },
+      results: [] as T[],
+      success: true,
+    }
   }
 }
 
 /**
  * An in-memory SQLite database with this repo's migrations applied, behind
- * the subset of the D1 API the app uses. D1 runs SQLite with foreign keys on,
- * and so does this.
+ * the subset of the D1 API the app uses. Like D1, it runs with foreign keys
+ * on, runs a batch as one transaction (all or nothing) and rejects a
+ * statement with more than 100 bound parameters.
  */
 export function createTestD1() {
   const sqlite = new DatabaseSync(':memory:')
@@ -55,9 +77,18 @@ export function createTestD1() {
     }
   }
   const db = {
-    // node:sqlite is synchronous, so the statements still run in order.
-    batch: (statements: Statement[]) =>
-      Promise.all(statements.map(statement => statement.all())),
+    batch: (statements: Statement[]) => {
+      // node:sqlite is synchronous, so no other statement runs in between.
+      sqlite.exec('BEGIN')
+      try {
+        const results = statements.map(statement => statement.execute())
+        sqlite.exec('COMMIT')
+        return Promise.resolve(results)
+      } catch (error) {
+        sqlite.exec('ROLLBACK')
+        return Promise.reject(error)
+      }
+    },
     exec: (sql: string) => {
       sqlite.exec(sql)
       return Promise.resolve({ count: 0, duration: 0 })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { OwnerItem } from '@/lib/items/model'
 import { normalizeTagName, safeHttpUrl } from '@/lib/items/model'
 
 const text = z.string().trim().max(10_000)
@@ -23,8 +24,23 @@ export const visibilitySchema = itemIdSchema.extend({
   status: z.enum(['inbox', 'published']),
 })
 export type EditItemInput = z.infer<typeof editItemSchema>
+/** The item editor's form values. */
 export interface ItemEditorData extends EditItemInput {
   status: 'inbox' | 'published'
+}
+
+/** The editor's starting values for an item; empty text stands for none. */
+export function editorValues(item: OwnerItem): ItemEditorData {
+  return {
+    creditAuthor: item.creditAuthor ?? '',
+    creditUrl: item.creditUrl ?? '',
+    description: item.description,
+    id: item.id,
+    note: item.note ?? '',
+    status: item.status,
+    tags: item.tags,
+    title: item.title ?? '',
+  }
 }
 
 /** Inbox items to publish or discard at once. */

@@ -37,11 +37,9 @@ function rpc(method: string, params: object = {}) {
 async function call<T>(writes: boolean, method: string, params?: object) {
   const { db } = createTestD1()
   const bucket = { delete: vi.fn(), put: vi.fn() }
-  const response = await createTools(
-    db,
-    ORIGIN,
-    writes ? { bucket, db } : undefined,
-  ).fetch(rpc(method, params))
+  const response = await createTools({ bucket, db }, ORIGIN, {
+    writes,
+  }).fetch(rpc(method, params))
   expect(response.status, await response.clone().text()).toBe(200)
   return ((await response.json()) as { result: T }).result
 }
@@ -49,7 +47,11 @@ async function call<T>(writes: boolean, method: string, params?: object) {
 describe('MCP agent guidance', () => {
   it('teaches curation in the server instructions', async () => {
     const { db } = createTestD1()
-    const response = await createTools(db, ORIGIN).fetch(
+    const response = await createTools(
+      { bucket: { delete: vi.fn(), put: vi.fn() }, db },
+      ORIGIN,
+      { writes: false },
+    ).fetch(
       new Request(`${ORIGIN}/mcp`, {
         body: JSON.stringify({
           id: 1,

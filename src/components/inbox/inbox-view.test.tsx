@@ -5,8 +5,9 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { InboxItem } from '@/lib/items/model'
+import type { OwnerItem } from '@/lib/items/model'
 import { renderWithRouter } from '@/test/router'
 import { InboxView } from './inbox-view'
 
@@ -25,15 +26,18 @@ const REMEMBERS_NOTHING =
   /Permanently deletes the item and its image\. Taste does not remember it, so agents may save it again\./u
 const HELP_LINE = /Discard what doesn't, and agents won't save it again/u
 
-function item(fields: Partial<InboxItem> & { id: string }): InboxItem {
+function item(fields: Partial<OwnerItem> & { id: string }): OwnerItem {
   return {
     credit: null,
+    creditAuthor: null,
+    creditUrl: null,
     description: '',
     image: null,
     note: null,
     origin: 'agent',
     publishedAt: 1,
     sourceUrl: null,
+    status: 'inbox',
     tags: [],
     title: null,
     type: 'note',
@@ -54,9 +58,10 @@ const items = [
 ]
 
 async function open(overrides: Partial<Parameters<typeof InboxView>[0]> = {}) {
-  const onPublish = vi.fn(() => Promise.resolve())
-  const onDiscard = vi.fn(() => Promise.resolve())
-  const onDelete = vi.fn(() => Promise.resolve())
+  const changed = (ids: string[]) => Promise.resolve(ids.length)
+  const onPublish = vi.fn(changed)
+  const onDiscard = vi.fn(changed)
+  const onDelete = vi.fn(changed)
   await renderWithRouter(
     <InboxView
       count={items.length}
@@ -123,6 +128,17 @@ it('bulk discards the selected items only after confirmation', async () => {
   expect(onDiscard).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(onDiscard).toHaveBeenCalledWith(['note']))
+})
+
+it('reports how many items the server changed', async () => {
+  const success = vi.spyOn(toast, 'success')
+  // The note was published elsewhere meanwhile, so only one item changed.
+  await open({ onPublish: () => Promise.resolve(1) })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Publish selected' }))
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledWith('Published 1 item to your gallery.'),
+  )
 })
 
 it('reports a failed action and keeps the items', async () => {

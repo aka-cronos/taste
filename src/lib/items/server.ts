@@ -1,12 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { createServerFn } from '@tanstack/react-start'
-import {
-  getPublishedItem,
-  listPublishedItems,
-  listPublishedTags,
-} from '@/lib/items/repository'
 import type { GalleryFilters } from '@/lib/items/search'
 import { galleryFiltersSchema } from '@/lib/items/search'
+import { publicItems } from '@/lib/items/store'
 
 /** A page of the public gallery: published items only. */
 export const listGallery = createServerFn({ method: 'GET' })
@@ -14,7 +10,7 @@ export const listGallery = createServerFn({ method: 'GET' })
     ...galleryFiltersSchema.parse(input),
     cursor: typeof input?.cursor === 'string' ? input.cursor : undefined,
   }))
-  .handler(({ data }) => listPublishedItems(env.DB, data))
+  .handler(({ data }) => publicItems(env.DB).list(data))
 
 /** One published item, or null when it does not exist or is in the inbox. */
 export const getGalleryItem = createServerFn({ method: 'GET' })
@@ -26,8 +22,8 @@ export const getGalleryItem = createServerFn({ method: 'GET' })
     }
     return { id }
   })
-  .handler(({ data }) => getPublishedItem(env.DB, data.id))
+  .handler(({ data }) => publicItems(env.DB).get(data.id))
 
 export const listGalleryTags = createServerFn({ method: 'GET' }).handler(() =>
-  listPublishedTags(env.DB),
+  publicItems(env.DB).tags(),
 )

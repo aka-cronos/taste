@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AddItem } from '@/components/gallery/add-item'
@@ -8,7 +8,12 @@ import { itemMask } from '@/components/gallery/item-card'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
 import { useOwner } from '@/lib/auth/use-owner'
 import { galleryFiltersSchema } from '@/lib/items/search'
-import { galleryQuery, itemQuery, tagsQuery } from '@/lib/queries'
+import {
+  galleryQuery,
+  itemQuery,
+  ownerTagsQuery,
+  tagsQuery,
+} from '@/lib/queries'
 import { refreshQueries } from '@/lib/refresh-queries'
 
 const gallerySearchSchema = galleryFiltersSchema.and(
@@ -88,6 +93,11 @@ function GalleryPage() {
   const router = useRouter()
   const { add, item, ...filters } = Route.useSearch()
   const { data: tags } = useSuspenseQuery(tagsQuery())
+  // The add form suggests every tag in use, inbox-only ones included.
+  const { data: ownerTags = [] } = useQuery({
+    ...ownerTagsQuery(owner?.email ?? ''),
+    enabled: Boolean(owner),
+  })
   const navigate = Route.useNavigate()
   const showPanel = (panel: Panel, options?: { ignoreBlocker?: boolean }) =>
     navigate({
@@ -105,7 +115,7 @@ function GalleryPage() {
           }
           onSaved={() => refreshQueries(router)}
           open={Boolean(add)}
-          tags={tags}
+          tags={ownerTags}
         />
       ) : null}
       <GalleryFilters

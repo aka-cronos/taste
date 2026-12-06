@@ -1,0 +1,213 @@
+// @vitest-environment node
+// Pins what MCP clients get from the item tools, through the MCP handler and
+// a real (in-memory) D1 database.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTools } from '@/lib/mcp/tools'
+import { createTestD1 } from '@/test/d1'
+import { fakeBucket } from '@/test/items'
+
+vi.mock('@/lib/items/link-metadata', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
+  fetchLinkMetadata: vi.fn().mockResolvedValue({
+    description: 'Fetched',
+    image: undefined,
+    title: 'Fetched title',
+  }),
+}))
+
+const ORIGIN = 'https://taste.example.com'
+const PROTOCOL = '2026-07-28'
+
+let db: D1Database
+let bucket: ReturnType<typeof fakeBucket>
+
+beforeEach(() => {
+  ;({ db } = createTestD1())
+  bucket = fakeBucket()
+  vi.clearAllMocks()
+})
+
+async function tool<T>(name: string, args: object = {}): Promise<T> {
+  const response = await createTools({ bucket, db }, ORIGIN, {
+    writes: true,
+  }).fetch(
+    new Request(`${ORIGIN}/mcp`, {
+      body: JSON.stringify({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/clientCapabilities': {},
+            'io.modelcontextprotocol/protocolVersion': PROTOCOL,
+          },
+          arguments: args,
+          name,
+        },
+      }),
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'MCP-Protocol-Version': PROTOCOL,
+        'Mcp-Method': 'tools/call',
+        'Mcp-Name': name,
+      },
+      method: 'POST',
+    }),
+  )
+  const { result } = (await response.json()) as {
+    result: { content: { text: string }[]; isError?: boolean }
+  }
+  const text = result.content[0]?.text ?? ''
+  if (result.isError) {
+    throw new Error(text)
+  }
+  return JSON.parse(text) as T
+}
+
+interface Saved {
+  duplicate: boolean
+  item: { id: string; tags: string[] } & Record<string, unknown>
+}
+
+const PNG_BASE64 = btoa(String.fromCharCode(137, 80, 78, 71, 13, 10, 26, 10, 1))
+
+describe('MCP item tools', () => {
+  it('save_item saves to the inbox and returns the item with absolute image URLs', async () => {
+    const saved = await tool<Saved>('save_item', {
+      creditAuthor: 'Artist',
+      description: 'Warm poster',
+      imageBase64: PNG_BASE64,
+      imageContentType: 'image/png',
+      sourceUrl: 'https://example.com/post',
+      tags: ['Poster', 'warm'],
+      type: 'image',
+    })
+    expect(saved).toMatchObject({
+      duplicate: false,
+      item: {
+        credit: { label: 'Artist', url: 'https://example.com/post' },
+        description: 'Warm poster',
+        image: { url: `${ORIGIN}/media/items/${saved.item.id}` },
+        origin: 'agent',
+        sourceUrl: 'https://example.com/post',
+        status: 'inbox',
+        tags: ['poster', 'warm'],
+        type: 'image',
+      },
+    })
+    expect([...bucket.objects.keys()]).toEqual([`items/${saved.item.id}`])
+    const again = await tool<Saved>('save_item', {
+      description: 'Same post',
+      imageBase64: PNG_BASE64,
+      imageContentType: 'image/png',
+      sourceUrl: 'https://example.com/post',
+      tags: ['grain'],
+      type: 'image',
+    })
+    expect(again).toMatchObject({
+      duplicate: true,
+      item: { id: saved.item.id, tags: ['grain', 'poster', 'warm'] },
+    })
+    expect([...bucket.objects.keys()]).toEqual([`items/${saved.item.id}`])
+  })
+
+  it('get_item returns inbox items with status and origin, or null', async () => {
+    const { item } = await tool<Saved>('save_item', {
+      description: 'A post',
+      sourceUrl: 'https://example.com/a',
+      type: 'link',
+    })
+    expect(await tool('get_item', { id: item.id })).toMatchObject({
+      description: 'A post',
+      id: item.id,
+      origin: 'agent',
+      status: 'inbox',
+      title: 'Fetched title',
+    })
+    expect(await tool('get_item', { id: 'missing' })).toBeNull()
+  })
+
+  it('search_items pages through both statuses and filters', async () => {
+    const now = vi.spyOn(Date, 'now')
+    const saved: string[] = []
+    for (const [i, tags] of [
+      ['warm'],
+      ['warm', 'poster'],
+      ['cold'],
+    ].entries()) {
+      now.mockReturnValue(1000 + i)
+      // biome-ignore lint/performance/noAwaitInLoops: items need distinct times
+      const { item } = await tool<Saved>('save_item', {
+        description: `Brutalist ${i}`,
+        note: `Note ${i}`,
+        tags,
+        type: 'note',
+      })
+      saved.push(item.id)
+    }
+    now.mockRestore()
+    const first = await tool<{
+      items: { id: string; status: string }[]
+      nextCursor: string | null
+    }>('search_items', { limit: 2 })
+    expect(first.items.map(item => item.id)).toEqual([saved[2], saved[1]])
+    expect(first.items.map(item => item.status)).toEqual(['inbox', 'inbox'])
+    const second = await tool<typeof first>('search_items', {
+      cursor: first.nextCursor,
+      limit: 2,
+    })
+    expect(second.items.map(item => item.id)).toEqual([saved[0]])
+    expect(second.nextCursor).toBeNull()
+    const filtered = await tool<typeof first>('search_items', {
+      q: 'brutalist',
+      status: 'inbox',
+      tags: ['WARM', 'poster'],
+      type: 'note',
+    })
+    expect(filtered.items.map(item => item.id)).toEqual([saved[1]])
+    expect(
+      (await tool<typeof first>('search_items', { status: 'published' })).items,
+    ).toEqual([])
+  })
+
+  it('list_tags counts every tag in use, and update_item edits only supplied fields', async () => {
+    const { item } = await tool<Saved>('save_item', {
+      creditAuthor: 'Studio',
+      description: 'Original',
+      note: 'A note',
+      tags: ['old', 'shared'],
+      type: 'note',
+    })
+    await tool<Saved>('save_item', {
+      description: 'Other',
+      note: 'Another note',
+      tags: ['shared'],
+      type: 'note',
+    })
+    expect(await tool('list_tags')).toEqual([
+      { count: 1, name: 'old' },
+      { count: 2, name: 'shared' },
+    ])
+    const updated = await tool('update_item', {
+      id: item.id,
+      tags: ['New', 'shared'],
+      title: 'Titled',
+    })
+    expect(updated).toMatchObject({
+      credit: { label: 'Studio' },
+      description: 'Original',
+      note: 'A note',
+      status: 'inbox',
+      tags: ['new', 'shared'],
+      title: 'Titled',
+    })
+    expect(await tool('list_tags')).toEqual([
+      { count: 1, name: 'new' },
+      { count: 2, name: 'shared' },
+    ])
+    await expect(
+      tool('update_item', { id: 'missing', title: 'x' }),
+    ).rejects.toThrow('Item not found')
+  })
+})

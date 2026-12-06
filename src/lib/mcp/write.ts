@@ -4,8 +4,7 @@ import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { ingestItem } from '@/lib/items/ingest'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from '@/lib/items/input'
 import type { StoredImage } from '@/lib/items/link-metadata'
-import { getItemEditor, updateItem } from '@/lib/items/manage'
-import { getMcpItem } from '@/lib/items/repository'
+import type { OwnerItems, OwnerStorage } from '@/lib/items/store'
 
 const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_IMAGE_BYTES / 3)
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u
@@ -86,13 +85,8 @@ export const updateItemSchema = editItemSchema
   .required({ id: true })
   .strict()
 
-export interface McpStorage {
-  bucket: Pick<R2Bucket, 'put' | 'delete'>
-  db: D1Database
-}
-
 export async function saveMcpItem(
-  storage: McpStorage,
+  storage: OwnerStorage,
   input: z.output<typeof saveItemSchema>,
 ) {
   let image: StoredImage | undefined
@@ -106,27 +100,23 @@ export async function saveMcpItem(
           contentType: input.imageContentType as string,
         }
   }
-  const saved = await ingestItem(storage, {
+  return await ingestItem(storage, {
     ...input,
     image,
     origin: 'agent',
     sourceUrl: input.sourceUrl ?? input.imageUrl,
     status: 'inbox',
   })
-  return {
-    duplicate: saved.duplicate,
-    item: await getMcpItem(storage.db, saved.item.id),
-  }
 }
 
+/** Changes only the supplied fields; tags replace the complete list. */
 export async function updateMcpItem(
-  db: D1Database,
-  input: z.output<typeof updateItemSchema>,
+  items: OwnerItems,
+  { id, ...changes }: z.output<typeof updateItemSchema>,
 ) {
-  const current = await getItemEditor(db, input.id)
-  if (!current) {
+  const item = await items.update(id, changes)
+  if (!item) {
     throw new Error('Item not found.')
   }
-  await updateItem(db, editItemSchema.parse({ ...current, ...input }))
-  return getMcpItem(db, input.id)
+  return item
 }

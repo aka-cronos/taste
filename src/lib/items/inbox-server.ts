@@ -1,68 +1,56 @@
 import { env } from 'cloudflare:workers'
 import { createServerFn } from '@tanstack/react-start'
 import { requireOwner } from '@/lib/auth/session'
-import {
-  countDiscards,
-  forgetDiscard,
-  listDiscards,
-} from '@/lib/items/discards'
 import { discardIdSchema, inboxSelectionSchema } from '@/lib/items/edit-input'
-import {
-  deleteInboxItems,
-  discardInboxItems,
-  publishInboxItems,
-} from '@/lib/items/manage'
-import { countInboxItems, listInboxItems } from '@/lib/items/repository'
+import { INBOX_PAGE_SIZE, ownerItems } from '@/lib/items/store'
+
+const store = () => ownerItems({ bucket: env.BUCKET, db: env.DB })
 
 /** The inbox items to review and how many wait in total. */
 export const getInbox = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
   .handler(async () => {
-    const [items, count] = await Promise.all([
-      listInboxItems(env.DB),
-      countInboxItems(env.DB),
+    const items = store()
+    const [page, count] = await Promise.all([
+      items.list({ limit: INBOX_PAGE_SIZE, order: 'saved', status: 'inbox' }),
+      items.count('inbox'),
     ])
-    return { count, items }
+    return { count, items: page.items }
   })
 
 /** How many items wait in the inbox, for the header badge. */
 export const getInboxCount = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .handler(() => countInboxItems(env.DB))
+  .handler(() => store().count('inbox'))
 
+/** Publishes inbox items. Returns how many were published. */
 export const publishInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => inboxSelectionSchema.parse(input))
-  .handler(({ data }) => publishInboxItems(env.DB, data.ids))
+  .handler(({ data }) => store().setStatus(data.ids, 'published'))
 
+/** Discards inbox items. Returns how many were discarded. */
 export const discardInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => inboxSelectionSchema.parse(input))
-  .handler(({ data }) =>
-    discardInboxItems({ bucket: env.BUCKET, db: env.DB }, data.ids),
-  )
+  .handler(({ data }) => store().discard(data.ids))
 
-/** Deletes inbox items without remembering them, unlike discarding. */
+/**
+ * Deletes items without remembering them, unlike discarding. Returns how
+ * many were deleted.
+ */
 export const deleteInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => inboxSelectionSchema.parse(input))
-  .handler(({ data }) =>
-    deleteInboxItems({ bucket: env.BUCKET, db: env.DB }, data.ids),
-  )
+  .handler(({ data }) => store().remove(data.ids))
 
 /** What the owner discarded, newest first, and how many entries in total. */
 export const getDiscarded = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .handler(async () => {
-    const [entries, count] = await Promise.all([
-      listDiscards(env.DB),
-      countDiscards(env.DB),
-    ])
-    return { count, entries }
-  })
+  .handler(() => store().discards())
 
 /** Forgets a discard entry, so agents can save that source again. */
 export const forgetDiscarded = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => discardIdSchema.parse(input))
-  .handler(({ data }) => forgetDiscard(env.DB, data.id))
+  .handler(({ data }) => store().forget(data.id))

@@ -49,6 +49,8 @@ beforeEach(() => {
     items: [
       {
         credit: null,
+        creditAuthor: null,
+        creditUrl: null,
         description: 'From an agent',
         id: 'saved',
         image: null,
@@ -56,6 +58,7 @@ beforeEach(() => {
         origin: 'agent',
         publishedAt: 1,
         sourceUrl: null,
+        status: 'inbox',
         tags: [],
         title: 'Saved by Grok',
         type: 'note',

@@ -1,18 +1,13 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { ITEM_TYPES } from '@/lib/items/model'
-import {
-  getMcpItem,
-  listOwnerTagCounts,
-  searchOwnerItems,
-} from '@/lib/items/repository'
-
+import type { OwnerStorage } from '@/lib/items/store'
+import { ownerItems } from '@/lib/items/store'
 import {
   registerReadPrompts,
   registerWritePrompts,
   SERVER_INSTRUCTIONS,
 } from '@/lib/mcp/guidance'
-import type { McpStorage } from '@/lib/mcp/write'
 import {
   saveItemSchema,
   saveMcpItem,
@@ -29,11 +24,16 @@ function result(value: unknown, origin: string) {
   return { content: [{ text, type: 'text' as const }] }
 }
 
+/**
+ * The MCP server for the owner's items. Write tools are offered only when
+ * the access token grants writes.
+ */
 export function createTools(
-  db: D1Database,
+  storage: OwnerStorage,
   origin: string,
-  writes?: McpStorage,
+  { writes }: { writes: boolean },
 ) {
+  const items = ownerItems(storage)
   return createMcpHandler(
     () => {
       const server = new McpServer(
@@ -85,7 +85,7 @@ export function createTools(
             type: z.enum(ITEM_TYPES).optional(),
           }),
         },
-        async input => result(await searchOwnerItems(db, input), origin),
+        async input => result(await items.list(input), origin),
       )
       server.registerTool(
         'get_item',
@@ -95,7 +95,7 @@ export function createTools(
             'Get a reference by its id, including inbox items. Returns null if it does not exist.',
           inputSchema: z.object({ id: z.string().min(1).max(500) }),
         },
-        async ({ id }) => result(await getMcpItem(db, id), origin),
+        async ({ id }) => result(await items.get(id), origin),
       )
       server.registerTool(
         'list_tags',
@@ -105,7 +105,7 @@ export function createTools(
             'List every tag with the number of items using it, including inbox items. Call this before saving or tagging so you reuse the owner’s vocabulary instead of inventing synonyms.',
           inputSchema: z.object({}),
         },
-        async () => result(await listOwnerTagCounts(db), origin),
+        async () => result(await items.tags(), origin),
       )
       registerReadPrompts(server)
       if (writes) {
@@ -121,7 +121,7 @@ export function createTools(
               'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Images: type "image" with imageUrl (or raw imageBase64 plus imageContentType) and sourceUrl for the post it came from; only the first image from a post gets sourceUrl, extra images from that post omit it and set creditUrl to the post. Pages: type "link" with sourceUrl. Notes: type "note" with note. Duplicates (same sourceUrl or image) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
             inputSchema: saveItemSchema,
           },
-          async input => result(await saveMcpItem(writes, input), origin),
+          async input => result(await saveMcpItem(storage, input), origin),
         )
         registerWritePrompts(server)
         server.registerTool(
@@ -136,7 +136,7 @@ export function createTools(
               'Edit an item’s title, description, note, tags or credit, e.g. to re-tag with the owner’s vocabulary or enrich a thin description. Only supplied fields change; tags replace the complete list, so send existing tags you want to keep; empty strings clear optional text. Cannot change status, origin or source, publish, or delete.',
             inputSchema: updateItemSchema,
           },
-          async input => result(await updateMcpItem(db, input), origin),
+          async input => result(await updateMcpItem(items, input), origin),
         )
       }
       return server

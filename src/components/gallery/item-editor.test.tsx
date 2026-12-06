@@ -22,6 +22,7 @@ import type { ItemEditorData } from '@/lib/items/edit-input'
 import {
   changeItemVisibility,
   getOwnerItem,
+  getOwnerTags,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
@@ -34,6 +35,7 @@ import { Route } from '@/routes/items/$id'
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
@@ -43,6 +45,8 @@ vi.mock('@/lib/request-origin', () => ({
 }))
 const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 let editor: ItemEditorData
+/** The store keeps empty optional text as null. */
+const orNull = (value: string) => (value === '' ? null : value)
 let item: GalleryItem
 beforeEach(() => {
   vi.resetAllMocks()
@@ -68,13 +72,21 @@ beforeEach(() => {
     title: editor.title,
     type: 'note',
   }
+  // The owner's item, as the store returns it after the edits so far.
   vi.mocked(getOwnerItem).mockImplementation(() =>
     Promise.resolve({
-      editor: { ...editor },
-      item: { ...item },
-      tags: ['warm', 'poster'],
+      ...item,
+      creditAuthor: orNull(editor.creditAuthor),
+      creditUrl: orNull(editor.creditUrl),
+      description: editor.description,
+      note: orNull(editor.note),
+      origin: 'manual',
+      status: editor.status,
+      tags: editor.tags,
+      title: orNull(editor.title),
     }),
   )
+  vi.mocked(getOwnerTags).mockResolvedValue(['warm', 'poster'])
   vi.mocked(getGalleryItem).mockResolvedValue(item)
 })
 afterEach(cleanup)

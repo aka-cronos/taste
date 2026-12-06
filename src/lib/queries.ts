@@ -82,3 +82,12 @@ export const discardedQuery = (email: string) =>
       ),
     queryKey: ['owner', email, 'discarded'],
   })
+/** Every tag in use, for the owner's add form and editor. */
+export const ownerTagsQuery = (email: string) =>
+  queryOptions({
+    queryFn: ({ signal, client }) =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/items/manage-server')).getOwnerTags({ signal }),
+      ),
+    queryKey: ['owner', email, 'tags'],
+  })

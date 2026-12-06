@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { discardInboxItems } from '@/lib/items/manage'
-import { listInboxItems } from '@/lib/items/repository'
+import { ownerItems } from '@/lib/items/store'
 import {
   saveItemSchema,
   saveMcpItem,
@@ -9,7 +8,7 @@ import {
   updateMcpItem,
 } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
-import { insertItem } from '@/test/items'
+import { addItem } from '@/test/items'
 
 vi.mock('@/lib/items/link-metadata', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
@@ -44,19 +43,21 @@ describe('MCP writes', () => {
       title: 'Post',
       type: 'link',
     })
-    expect(await listInboxItems(db)).toHaveLength(1)
-    await discardInboxItems({ bucket, db }, [saved.item?.id ?? ''])
+    const store = ownerItems({ bucket, db })
+    expect(await store.count('inbox')).toBe(1)
+    await store.discard([saved.item.id])
     await expect(saveMcpItem({ bucket, db }, input)).rejects.toThrow()
-    expect(await listInboxItems(db)).toHaveLength(0)
+    expect(await store.count('inbox')).toBe(0)
   })
 
   it('keeps published duplicates published and preserves metadata until explicitly edited', async () => {
-    const { db, sqlite } = createTestD1()
-    insertItem(sqlite, {
-      id: 'published',
+    const { db } = createTestD1()
+    const store = ownerItems({ bucket, db })
+    const { id } = await addItem(store, {
       sourceUrl: 'https://example.com/post',
       tags: ['original'],
       title: 'Original',
+      type: 'link',
     })
     const input = saveItemSchema.parse({
       description: 'New',
@@ -68,7 +69,7 @@ describe('MCP writes', () => {
     expect(saved).toMatchObject({
       duplicate: true,
       item: {
-        id: 'published',
+        id,
         origin: 'manual',
         status: 'published',
         tags: ['new', 'original'],
@@ -76,8 +77,8 @@ describe('MCP writes', () => {
       },
     })
     const updated = await updateMcpItem(
-      db,
-      updateItemSchema.parse({ id: 'published', note: 'Updated' }),
+      store,
+      updateItemSchema.parse({ id, note: 'Updated' }),
     )
     expect(updated).toMatchObject({
       note: 'Updated',
@@ -86,13 +87,17 @@ describe('MCP writes', () => {
       tags: ['new', 'original'],
       title: 'Original',
     })
-    expect(await listInboxItems(db)).toHaveLength(0)
+    expect(await store.count('inbox')).toBe(0)
   })
 
   it('keeps note citations separate from URL-based ingest identity', async () => {
-    const { db, sqlite } = createTestD1()
+    const { db } = createTestD1()
     const sourceUrl = 'https://example.com/post'
-    insertItem(sqlite, { id: 'published', sourceUrl, tags: ['original'] })
+    const { id } = await addItem(ownerItems({ bucket, db }), {
+      sourceUrl,
+      tags: ['original'],
+      type: 'link',
+    })
     const note = {
       description: 'A note',
       note: 'My own observation',
@@ -123,7 +128,7 @@ describe('MCP writes', () => {
     )
     expect(link).toMatchObject({
       duplicate: true,
-      item: { id: 'published', tags: ['original'] },
+      item: { id, tags: ['original'] },
     })
     const otherUrl = 'https://example.com/other'
     await saveMcpItem(
