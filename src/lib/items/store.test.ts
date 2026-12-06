@@ -1,0 +1,436 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OwnerItem } from '@/lib/items/model'
+import type { NewItem, OwnerItems } from '@/lib/items/store'
+import { publicItems } from '@/lib/items/store'
+import type { ItemFixture } from '@/test/items'
+import { addItem, createTestStore, pngImage } from '@/test/items'
+
+let test: ReturnType<typeof createTestStore>
+let store: OwnerItems
+
+beforeEach(() => {
+  test = createTestStore()
+  ;({ store } = test)
+})
+
+const add = (fixture: ItemFixture = {}) => addItem(store, fixture)
+const ids = (items: { id: string }[]) => items.map(item => item.id)
+const count = (table: string) =>
+  (
+    test.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
+      n: number
+    }
+  ).n
+const keyOf = (item: OwnerItem) =>
+  decodeURIComponent(item.image?.url.replace('/media/', '') ?? '')
+
+const newItem = (fields: Partial<NewItem> = {}): NewItem => ({
+  contentHash: null,
+  creditAuthor: null,
+  creditUrl: null,
+  description: '',
+  note: 'A note',
+  origin: 'manual',
+  sourceUrl: null,
+  status: 'published',
+  tags: [],
+  title: null,
+  type: 'note',
+  ...fields,
+})
+
+describe('publicItems', () => {
+  it('cannot reach inbox items through list, get, tags or media visibility', async () => {
+    const published = await add({ tags: ['shared'], type: 'image' })
+    const inbox = await add({
+      description: 'secret',
+      status: 'inbox',
+      tags: ['private', 'shared'],
+      type: 'image',
+    })
+    const visitor = publicItems(test.db)
+    expect(ids((await visitor.list()).items)).toEqual([published.id])
+    expect(ids((await visitor.list({ q: 'secret' })).items)).toEqual([])
+    expect(ids((await visitor.list({ tags: ['private'] })).items)).toEqual([])
+    expect(await visitor.get(inbox.id)).toBeNull()
+    expect(await visitor.get(published.id)).toMatchObject({
+      id: published.id,
+    })
+    expect(await visitor.tags()).toEqual(['shared'])
+    expect(await visitor.mediaVisibility(keyOf(published))).toBe('public')
+    expect(await visitor.mediaVisibility(keyOf(inbox))).toBe('private')
+    expect(await visitor.mediaVisibility('items/unknown')).toBe('missing')
+  })
+
+  it('returns gallery items only, without owner fields', async () => {
+    const item = await add({ creditAuthor: 'Studio', tags: ['b', 'a'] })
+    const read = await publicItems(test.db).get(item.id)
+    expect(read).toMatchObject({
+      credit: { label: 'Studio' },
+      tags: ['a', 'b'],
+    })
+    for (const field of ['status', 'origin', 'creditAuthor', 'creditUrl']) {
+      expect(read).not.toHaveProperty(field)
+    }
+  })
+})
+
+describe('ownerItems reads', () => {
+  it('opens an item in one query as an OwnerItem with the stored credit', async () => {
+    const saved = await add({
+      creditAuthor: 'Studio',
+      origin: 'agent',
+      sourceUrl: 'https://example.com/post',
+      status: 'inbox',
+      tags: ['Poster'],
+      type: 'link',
+    })
+    const prepare = vi.spyOn(test.db, 'prepare')
+    const item = await store.get(saved.id)
+    expect(prepare).toHaveBeenCalledOnce()
+    expect(item).toEqual({
+      credit: { label: 'Studio', url: 'https://example.com/post' },
+      creditAuthor: 'Studio',
+      creditUrl: null,
+      description: '',
+      id: saved.id,
+      image: null,
+      note: null,
+      origin: 'agent',
+      publishedAt: 1_700_000_000_000,
+      sourceUrl: 'https://example.com/post',
+      status: 'inbox',
+      tags: ['poster'],
+      title: null,
+      type: 'link',
+    })
+    expect(await store.get('missing')).toBeNull()
+  })
+
+  it('pages through both statuses at equal timestamps', async () => {
+    const a = await add({ status: 'inbox' })
+    const b = await add({})
+    const c = await add({ status: 'inbox' })
+    const expected = ids([a, b, c]).sort().reverse()
+    const first = await store.list({ limit: 2 })
+    const second = await store.list({
+      cursor: first.nextCursor ?? '',
+      limit: 2,
+    })
+    expect([...ids(first.items), ...ids(second.items)]).toEqual(expected)
+    expect(second.nextCursor).toBeNull()
+    expect(ids((await store.list({ status: 'published' })).items)).toEqual([
+      b.id,
+    ])
+  })
+
+  it('orders the inbox by when items were saved', async () => {
+    const hidden = await add({ createdAt: 1 })
+    const newer = await add({ createdAt: 2, status: 'inbox' })
+    // Hidden again after publishing: it keeps its publication date.
+    await store.setStatus([hidden.id], 'inbox')
+    const inbox = await store.list({ order: 'saved', status: 'inbox' })
+    expect(ids(inbox.items)).toEqual([newer.id, hidden.id])
+    expect(await store.count('inbox')).toBe(2)
+    expect(await store.count()).toBe(2)
+  })
+
+  it('lists every tag in use with its count, in any status', async () => {
+    await add({ status: 'inbox', tags: ['private', 'Shared'] })
+    await add({ tags: ['shared'] })
+    expect(await store.tags()).toEqual([
+      { count: 1, name: 'private' },
+      { count: 2, name: 'shared' },
+    ])
+  })
+
+  it('finds the item with a source', async () => {
+    const link = await add({ sourceUrl: 'https://example.com/a', type: 'link' })
+    const image = await add({ contentHash: 'hash', type: 'image' })
+    expect(
+      await store.find({
+        contentHash: null,
+        sourceUrl: 'https://example.com/a',
+      }),
+    ).toMatchObject({ id: link.id })
+    expect(
+      await store.find({ contentHash: 'hash', sourceUrl: null }),
+    ).toMatchObject({ id: image.id })
+    expect(await store.find({ contentHash: null, sourceUrl: null })).toBeNull()
+  })
+})
+
+describe('ownerItems.save', () => {
+  it('stores normalized tags, the image and its dimensions', async () => {
+    const { duplicate, item } = await store.save(
+      newItem({
+        image: pngImage(1, { height: 600, width: 400 }),
+        tags: [' Poster ', 'POSTER', 'Warm  Tones', ''],
+        type: 'image',
+      }),
+    )
+    expect(duplicate).toBe(false)
+    expect(item).toMatchObject({
+      image: { height: 600, url: `/media/items/${item.id}`, width: 400 },
+      tags: ['poster', 'warm tones'],
+    })
+    expect([...test.bucket.objects.keys()]).toEqual([`items/${item.id}`])
+    expect(
+      test.sqlite.prepare('SELECT name FROM tags ORDER BY name').all(),
+    ).toEqual([{ name: 'poster' }, { name: 'warm tones' }])
+  })
+
+  it.each([
+    ['source URL', { sourceUrl: 'https://example.com/post', type: 'link' }],
+    ['original image', { contentHash: 'same-hash', type: 'image' }],
+  ] as const)(
+    'returns the item with the same %s with merged tags, and keeps one image',
+    async (_, source) => {
+      const save = (tags: string[]) =>
+        store.save(newItem({ ...source, image: pngImage(), tags }))
+      const first = await save(['one'])
+      const second = await save(['two'])
+      expect(second).toMatchObject({
+        duplicate: true,
+        item: { id: first.item.id, tags: ['one', 'two'] },
+      })
+      expect(count('items')).toBe(1)
+      expect([...test.bucket.objects.keys()]).toEqual([
+        `items/${first.item.id}`,
+      ])
+    },
+  )
+
+  it('keeps one item when the same source is saved concurrently', async () => {
+    const saves = await Promise.all(
+      ['a', 'b', 'c'].map(tag =>
+        store.save(
+          newItem({
+            image: pngImage(),
+            sourceUrl: 'https://example.com/post',
+            tags: [tag],
+            type: 'link',
+          }),
+        ),
+      ),
+    )
+    expect(saves.filter(saved => !saved.duplicate)).toHaveLength(1)
+    expect(new Set(saves.map(saved => saved.item.id)).size).toBe(1)
+    const [item] = saves
+    expect(await store.get(item?.item.id ?? '')).toMatchObject({
+      tags: ['a', 'b', 'c'],
+    })
+    expect([...test.bucket.objects.keys()]).toEqual([`items/${item?.item.id}`])
+  })
+
+  it('leaves nothing behind when its batch fails midway', async () => {
+    await add({ sourceUrl: 'https://example.com/old', status: 'inbox' })
+    await store.discard((await store.list()).items.map(item => item.id))
+    const prepare = test.db.prepare.bind(test.db)
+    // The tag links fail after the item, the discard removal and the tags.
+    vi.spyOn(test.db, 'prepare').mockImplementation(sql =>
+      prepare(
+        sql.includes('INSERT INTO item_tags')
+          ? 'INSERT INTO item_tags (item_id, tag_id) VALUES (NULL, ?4)'
+          : sql,
+      ),
+    )
+    await expect(
+      store.save(
+        newItem({
+          image: pngImage(),
+          sourceUrl: 'https://example.com/old',
+          tags: ['new'],
+          type: 'link',
+        }),
+      ),
+    ).rejects.toThrow()
+    expect(count('items')).toBe(0)
+    expect(count('tags')).toBe(0)
+    expect(count('discards')).toBe(1)
+    expect(test.bucket.objects.size).toBe(0)
+  })
+})
+
+describe('ownerItems writes on existing items', () => {
+  it('updates only the given fields, storing empty optional text as null', async () => {
+    const item = await add({
+      creditAuthor: 'Studio',
+      description: 'Kept',
+      note: 'Old note',
+      tags: ['old'],
+      title: 'Old',
+    })
+    expect(
+      await store.update(item.id, {
+        creditAuthor: '',
+        note: 'New',
+        title: 'T',
+      }),
+    ).toMatchObject({
+      creditAuthor: null,
+      description: 'Kept',
+      note: 'New',
+      tags: ['old'],
+      title: 'T',
+    })
+    expect(await store.update(item.id, { tags: ['Fresh'] })).toMatchObject({
+      tags: ['fresh'],
+      title: 'T',
+    })
+    expect(await store.update('missing', { tags: ['ghost'] })).toBeNull()
+    expect(await store.tags()).toEqual([{ count: 1, name: 'fresh' }])
+  })
+
+  it('deletes tags no item uses any more on update, remove and discard', async () => {
+    const a = await add({ tags: ['only-a', 'shared'] })
+    const b = await add({ status: 'inbox', tags: ['only-b', 'shared'] })
+    const c = await add({ status: 'inbox', tags: ['only-c'] })
+    const names = async () => (await store.tags()).map(tag => tag.name)
+    await store.update(a.id, { tags: ['shared'] })
+    expect(await names()).toEqual(['only-b', 'only-c', 'shared'])
+    await store.remove([b.id])
+    expect(await names()).toEqual(['only-c', 'shared'])
+    await store.discard([c.id])
+    expect(await names()).toEqual(['shared'])
+    expect(count('tags')).toBe(1)
+  })
+
+  it('setStatus returns how many items changed and keeps the first publication date', async () => {
+    const inbox = await add({ createdAt: 5, status: 'inbox' })
+    const published = await add({ createdAt: 1 })
+    vi.spyOn(Date, 'now').mockReturnValue(10)
+    expect(
+      await store.setStatus([inbox.id, published.id, 'missing'], 'published'),
+    ).toBe(1)
+    expect(await store.setStatus([published.id], 'inbox')).toBe(1)
+    expect(await store.setStatus([published.id], 'published')).toBe(1)
+    vi.restoreAllMocks()
+    expect((await store.get(inbox.id))?.publishedAt).toBe(10)
+    expect((await store.get(published.id))?.publishedAt).toBe(1)
+    expect(await store.setStatus([], 'published')).toBe(0)
+  })
+
+  it('remove deletes items in any status with their images and remembers nothing', async () => {
+    const published = await add({
+      sourceUrl: 'https://example.com/a',
+      type: 'image',
+    })
+    const inbox = await add({ status: 'inbox', type: 'image' })
+    const note = await add({})
+    expect(test.bucket.objects.size).toBe(2)
+    expect(await store.remove([published.id, inbox.id, 'missing'])).toBe(2)
+    expect(test.bucket.objects.size).toBe(0)
+    expect(ids((await store.list()).items)).toEqual([note.id])
+    expect(count('items_fts')).toBe(1)
+    expect((await store.discards()).count).toBe(0)
+    expect(await store.remove(['missing'])).toBe(0)
+  })
+
+  it('discard deletes inbox items only and records an entry for each source', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(5000)
+    const link = await add({
+      origin: 'agent',
+      sourceUrl: 'https://www.example.com/post',
+      status: 'inbox',
+      title: 'A post',
+      type: 'link',
+    })
+    const image = await add({
+      contentHash: 'hash-image',
+      description: 'Warm brutalist poster',
+      status: 'inbox',
+      type: 'image',
+    })
+    const note = await add({ status: 'inbox' })
+    const published = await add({ sourceUrl: 'https://example.com/kept' })
+    vi.spyOn(Date, 'now').mockReturnValue(5000)
+    expect(
+      await store.discard([link.id, image.id, note.id, published.id, 'x']),
+    ).toBe(3)
+    vi.restoreAllMocks()
+    expect(test.bucket.objects.size).toBe(0)
+    expect(ids((await store.list()).items)).toEqual([published.id])
+    // The note has neither a source nor an image, so there is nothing to match.
+    const { count: total, entries } = await store.discards()
+    expect(total).toBe(2)
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        {
+          discardedAt: 5000,
+          id: expect.any(Number),
+          sourceHost: 'example.com',
+          sourceUrl: 'https://www.example.com/post',
+          title: 'A post',
+        },
+        {
+          discardedAt: 5000,
+          id: expect.any(Number),
+          sourceHost: null,
+          sourceUrl: null,
+          title: 'Warm brutalist poster',
+        },
+      ]),
+    )
+    expect(
+      await store.findDiscard({ contentHash: 'hash-image', sourceUrl: null }),
+    ).toMatchObject({ title: 'Warm brutalist poster' })
+    const post = await store.findDiscard({
+      contentHash: null,
+      sourceUrl: 'https://www.example.com/post',
+    })
+    expect(await store.forget(post?.id ?? 0)).toBe(true)
+    expect(await store.forget(post?.id ?? 0)).toBe(false)
+    expect((await store.discards()).count).toBe(1)
+  })
+
+  it('never lets an item and a discard entry share a source', async () => {
+    const sourceUrl = 'https://example.com/post'
+    const item = await add({ sourceUrl, status: 'inbox', type: 'link' })
+    await store.discard([item.id])
+    expect(await store.find({ contentHash: null, sourceUrl })).toBeNull()
+    expect(
+      await store.findDiscard({ contentHash: null, sourceUrl }),
+    ).not.toBeNull()
+    await add({ sourceUrl, type: 'link' })
+    expect(await store.find({ contentHash: null, sourceUrl })).not.toBeNull()
+    expect(await store.findDiscard({ contentHash: null, sourceUrl })).toBeNull()
+  })
+
+  it('keeps rows for retry when R2 fails', async () => {
+    const item = await add({
+      contentHash: 'hash',
+      status: 'inbox',
+      type: 'image',
+    })
+    test.bucket.delete.mockRejectedValueOnce(new Error('R2 unavailable'))
+    await expect(store.discard([item.id])).rejects.toThrow('R2 unavailable')
+    test.bucket.delete.mockRejectedValueOnce(new Error('R2 unavailable'))
+    await expect(store.remove([item.id])).rejects.toThrow('R2 unavailable')
+    expect(await store.count('inbox')).toBe(1)
+    expect((await store.discards()).count).toBe(0)
+    expect(await store.discard([item.id])).toBe(1)
+    expect((await store.discards()).count).toBe(1)
+  })
+
+  it('handles a full selection within the D1 parameter cap', async () => {
+    const items: OwnerItem[] = []
+    for (let i = 0; i < 100; i += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: sequential fixtures
+      const item = await add({
+        sourceUrl: `https://example.com/${i}`,
+        status: 'inbox',
+        tags: [`tag-${i}`],
+        type: i % 2 ? 'image' : 'link',
+      })
+      items.push(item)
+    }
+    const all = ids(items)
+    expect(await store.setStatus(all.slice(0, 50), 'published')).toBe(50)
+    expect(await store.discard(all)).toBe(50)
+    expect(await store.remove(all)).toBe(50)
+    expect((await store.discards()).count).toBe(50)
+    expect(count('tags')).toBe(0)
+  })
+})

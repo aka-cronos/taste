@@ -30,6 +30,18 @@ export interface InboxItem extends GalleryItem {
   origin: ItemOrigin
 }
 
+/**
+ * An item as the owner sees it, in any status: the gallery item plus its
+ * status, where it came from, and the credit as stored (the editor needs the
+ * raw values, not the computed label).
+ */
+export interface OwnerItem extends GalleryItem {
+  creditAuthor: string | null
+  creditUrl: string | null
+  origin: ItemOrigin
+  status: ItemStatus
+}
+
 export interface GalleryImage {
   height: number | null
   url: string
