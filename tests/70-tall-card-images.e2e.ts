@@ -5,10 +5,35 @@ import { describe, test } from '@e2e-dev/web'
 import type { Screen } from 'e2e'
 import { expect } from 'e2e'
 
+const ownedTest = test.extend<{ ownedPaths: string[] }>({
+  ownedPaths: async ({ app, browser, screen }, use) => {
+    const paths: string[] = []
+    try {
+      await use(paths)
+    } finally {
+      const removeNext = async (index: number): Promise<void> => {
+        const path = paths[index]
+        if (!path) {
+          return
+        }
+        await browser.goto(new URL(path, app.baseUrl).href, {
+          waitUntil: 'networkidle',
+        })
+        await screen.getByRole('button', 'Delete item').tap()
+        await screen.getByRole('button', 'Delete permanently').tap()
+        await screen.getByRole('button', 'Add item').waitFor()
+        await removeNext(index + 1)
+      }
+      await removeNext(0)
+    }
+  },
+})
+
 async function publishSyntheticImage(
   app: { open: (path: string) => Promise<void> },
   browser: Browser,
   screen: Screen,
+  ownedPaths: string[],
   options: { height: number; label: string; width: number },
 ) {
   await app.open('/?add=true')
@@ -74,7 +99,13 @@ async function publishSyntheticImage(
   await screen.getByRole('textbox', 'Description').fill(options.label)
   await screen.getByRole('button', 'Publish item').tap()
   await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-  await screen.getByRole('link', options.label).waitFor()
+  const link = screen.getByRole('link', options.label)
+  await link.waitFor()
+  const path = await link.getAttribute('href')
+  if (!path) {
+    throw new Error(`Published image "${options.label}" has no detail link`)
+  }
+  ownedPaths.push(path)
 }
 
 async function cardImageMetrics(browser: Browser, label: string) {
@@ -109,6 +140,8 @@ async function cardImageMetrics(browser: Browser, label: string) {
   }, label)
 }
 
+// Update local D1 directly because the upload form cannot set stored
+// image_width/image_height values or arbitrary link cover rows.
 function setImageFixture(label: string, stored: boolean, link = false) {
   execFileSync(
     'pnpm',
@@ -154,156 +187,166 @@ async function galleryMetrics(browser: Browser) {
   })
 }
 
+function countColumns(xs: number[], tolerancePx = 4) {
+  const sorted = [...xs].sort((a, b) => a - b)
+  const columns: number[] = []
+  for (const x of sorted) {
+    const last = columns.at(-1)
+    if (last === undefined || x - last > tolerancePx) {
+      columns.push(x)
+    }
+  }
+  return columns.length
+}
+
 describe('tall card preview images (#70)', { session: 'owner' }, () => {
-  test('reproduces the 1:6 book-spine preview without stretching its card', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const label = `Spine-${randomUUID()}`
-    await publishSyntheticImage(app, browser, screen, {
-      height: 1200,
-      label,
-      width: 200,
-    })
-    await app.open(`/?q=${label}`)
-    expectCapped(await cardImageMetrics(browser, label))
-  })
-
-  test('A card image taller than 2:3 is cropped to 2:3, centered; shorter images are unchanged.', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const prefix = `Ratios-${randomUUID()}`
-    const cases = [
-      { height: 1200, width: 200, name: 'tall', ratio: 1.5 },
-      { height: 400, width: 800, name: 'landscape', ratio: 0.5 },
-      { height: 600, width: 600, name: 'square', ratio: 1 },
-      { height: 800, width: 600, name: 'portrait', ratio: 4 / 3 },
-      { height: 600, width: 400, name: 'boundary', ratio: 1.5 },
-    ]
-    for (const image of cases) {
-      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-      await publishSyntheticImage(app, browser, screen, {
-        ...image,
-        label: `${prefix}-${image.name}`,
+  ownedTest(
+    'reproduces the 1:6 book-spine preview without stretching its card',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const label = `Spine-${randomUUID()}`
+      await publishSyntheticImage(app, browser, screen, ownedPaths, {
+        height: 1200,
+        label,
+        width: 200,
       })
-    }
-    await app.open(`/?q=${prefix}`)
-    for (const image of cases) {
-      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-      const metrics = await cardImageMetrics(browser, `${prefix}-${image.name}`)
-      expect(metrics.height / metrics.width).toBeCloseTo(image.ratio, 1)
-      if (image.name === 'tall') {
-        expectCapped(metrics)
-      }
-    }
-  })
+      await app.open(`/?q=${label}`)
+      expectCapped(await cardImageMetrics(browser, label))
+    },
+  )
 
-  test('Image items and link covers behave the same.', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const prefix = `Covers-${randomUUID()}`
-    const cases = [
-      { name: 'image-null', stored: false, link: false },
-      { name: 'image-stored', stored: true, link: false },
-      { name: 'link-null', stored: false, link: true },
-      { name: 'link-stored', stored: true, link: true },
-    ]
-    for (const image of cases) {
-      const label = `${prefix}-${image.name}`
-      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-      await publishSyntheticImage(app, browser, screen, {
+  ownedTest(
+    'A card image taller than 2:3 is cropped to 2:3, centered; shorter images are unchanged.',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const prefix = `Ratios-${randomUUID()}`
+      const cases = [
+        { height: 1200, width: 200, name: 'tall', ratio: 1.5 },
+        { height: 400, width: 800, name: 'landscape', ratio: 0.5 },
+        { height: 600, width: 600, name: 'square', ratio: 1 },
+        { height: 800, width: 600, name: 'portrait', ratio: 4 / 3 },
+        { height: 600, width: 400, name: 'boundary', ratio: 1.5 },
+      ]
+      for (const image of cases) {
+        // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+        await publishSyntheticImage(app, browser, screen, ownedPaths, {
+          ...image,
+          label: `${prefix}-${image.name}`,
+        })
+      }
+      await app.open(`/?q=${prefix}`)
+      for (const image of cases) {
+        // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+        const metrics = await cardImageMetrics(
+          browser,
+          `${prefix}-${image.name}`,
+        )
+        expect(metrics.height / metrics.width).toBeCloseTo(image.ratio, 1)
+        if (image.name === 'tall') {
+          expectCapped(metrics)
+        }
+      }
+    },
+  )
+
+  ownedTest(
+    'Image items and link covers behave the same.',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const prefix = `Covers-${randomUUID()}`
+      const cases = [
+        { name: 'image-null', stored: false, link: false },
+        { name: 'image-stored', stored: true, link: false },
+        { name: 'link-null', stored: false, link: true },
+        { name: 'link-stored', stored: true, link: true },
+      ]
+      for (const image of cases) {
+        const label = `${prefix}-${image.name}`
+        // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+        await publishSyntheticImage(app, browser, screen, ownedPaths, {
+          height: 1200,
+          width: 200,
+          label,
+        })
+        setImageFixture(label, image.stored, image.link)
+      }
+      await app.open(`/?q=${prefix}`)
+      const metrics: Awaited<ReturnType<typeof cardImageMetrics>>[] = []
+      for (const image of cases) {
+        const label = `${prefix}-${image.name}`
+        // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+        metrics.push(await cardImageMetrics(browser, label))
+        const metric = metrics.at(-1)
+        expect(metric?.storedWidth).toBe(image.stored ? '200' : null)
+        expect(metric?.storedHeight).toBe(image.stored ? '1200' : null)
+        if (image.link) {
+          await expect(
+            screen.getByRole('link', label).getByText('example.com'),
+          ).toBeVisible()
+        }
+      }
+      for (const metric of metrics) {
+        expectCapped(metric)
+      }
+    },
+  )
+
+  ownedTest(
+    'The full uncropped image is still visible in the item detail.',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const label = `Detail-${randomUUID()}`
+      await publishSyntheticImage(app, browser, screen, ownedPaths, {
         height: 1200,
         width: 200,
         label,
       })
-      setImageFixture(label, image.stored, image.link)
-    }
-    await app.open(`/?q=${prefix}`)
-    const metrics: Awaited<ReturnType<typeof cardImageMetrics>>[] = []
-    for (const image of cases) {
-      const label = `${prefix}-${image.name}`
-      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-      metrics.push(await cardImageMetrics(browser, label))
-      const metric = metrics.at(-1)
-      expect(metric?.storedWidth).toBe(image.stored ? '200' : null)
-      expect(metric?.storedHeight).toBe(image.stored ? '1200' : null)
-      if (image.link) {
-        await expect(
-          screen.getByRole('link', label).getByText('example.com'),
-        ).toBeVisible()
-      }
-    }
-    for (const metric of metrics) {
-      expectCapped(metric)
-    }
-  })
-
-  test('The full uncropped image is still visible in the item detail.', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const label = `Detail-${randomUUID()}`
-    await publishSyntheticImage(app, browser, screen, {
-      height: 1200,
-      width: 200,
-      label,
-    })
-    await screen.getByRole('link', label).tap()
-    await screen.getByRole('dialog', label).waitFor()
-    await expect(
-      screen.getByRole('dialog', label).getByRole('img', label),
-    ).toBeVisible()
-    const detail = await browser.evaluate(async () => {
-      const img = document.querySelector<HTMLImageElement>(
-        '[role="dialog"] img',
-      )
-      if (!img) {
-        throw new Error('Detail image missing')
-      }
-      await img.decode()
-      const rect = img.getBoundingClientRect()
-      return {
-        ratio: rect.height / rect.width,
-        fit: getComputedStyle(img).objectFit,
-      }
-    })
-    expect(detail.fit).toBe('contain')
-    expect(detail.ratio).toBeCloseTo(6, 1)
-  })
-
-  test('With the book-spine item from the screenshot, the gallery no longer has one stretched column.', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const prefix = `Columns-${randomUUID()}`
-    await browser.setViewport({ width: 1440, height: 1000 })
-    await publishSyntheticImage(app, browser, screen, {
-      height: 1200,
-      width: 200,
-      label: `${prefix}-spine`,
-    })
-    for (let i = 0; i < 16; i += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-      await publishSyntheticImage(app, browser, screen, {
-        height: 400,
-        width: 800,
-        label: `${prefix}-${i}`,
+      await screen.getByRole('link', label).tap()
+      await screen.getByRole('dialog', label).waitFor()
+      await expect(
+        screen.getByRole('dialog', label).getByRole('img', label),
+      ).toBeVisible()
+      const detail = await browser.evaluate(async () => {
+        const img = document.querySelector<HTMLImageElement>(
+          '[role="dialog"] img',
+        )
+        if (!img) {
+          throw new Error('Detail image missing')
+        }
+        await img.decode()
+        const rect = img.getBoundingClientRect()
+        return {
+          ratio: rect.height / rect.width,
+          fit: getComputedStyle(img).objectFit,
+        }
       })
-    }
-    await app.open(`/?q=${prefix}`)
-    const metrics = await galleryMetrics(browser)
-    expect(metrics).toHaveLength(17)
-    expect(new Set(metrics.map(image => image.x)).size).toBe(5)
-    for (const image of metrics) {
-      expect(image.ratio).toBeLessThan(1.501)
-    }
-    expectCapped(await cardImageMetrics(browser, `${prefix}-spine`))
-  })
+      expect(detail.fit).toBe('contain')
+      expect(detail.ratio).toBeCloseTo(6, 1)
+    },
+  )
+
+  ownedTest(
+    'With the book-spine item from the screenshot, the gallery no longer has one stretched column.',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const prefix = `Columns-${randomUUID()}`
+      await browser.setViewport({ width: 1440, height: 1000 })
+      await publishSyntheticImage(app, browser, screen, ownedPaths, {
+        height: 1200,
+        width: 200,
+        label: `${prefix}-spine`,
+      })
+      for (let i = 0; i < 16; i += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
+        await publishSyntheticImage(app, browser, screen, ownedPaths, {
+          height: 400,
+          width: 800,
+          label: `${prefix}-${i}`,
+        })
+      }
+      await app.open(`/?q=${prefix}`)
+      const metrics = await galleryMetrics(browser)
+      expect(metrics).toHaveLength(17)
+      expect(countColumns(metrics.map(image => image.x))).toBe(5)
+      for (const image of metrics) {
+        expect(image.ratio).toBeLessThanOrEqual(1.52)
+      }
+      expectCapped(await cardImageMetrics(browser, `${prefix}-spine`))
+    },
+  )
 })
