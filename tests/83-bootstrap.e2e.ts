@@ -1,49 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { ownedTest, waitForItemInteractivity } from './support/owned'
 
 const INBOX_LINK = /^Inbox/u
 const INBOX_COUNT = /\d+/u
-
-const waitForItemInteractivity = async (browser: Browser) => {
-  await expect
-    .poll(() =>
-      browser.evaluate(() => {
-        const button = document.querySelector('#edit button')
-        return (
-          button !== null &&
-          Object.keys(button).some(key => key.startsWith('__reactProps$'))
-        )
-      }),
-    )
-    .toBe(true)
-}
-
-const ownedTest = test.extend<{ ownedPaths: string[] }>({
-  ownedPaths: async ({ app, browser, screen }, use) => {
-    const paths: string[] = []
-    try {
-      await use(paths)
-    } finally {
-      const removeNext = async (index: number): Promise<void> => {
-        const path = paths[index]
-        if (!path) {
-          return
-        }
-        await browser.goto(new URL(path, app.baseUrl).href, {
-          waitUntil: 'networkidle',
-        })
-        await waitForItemInteractivity(browser)
-        await screen.getByRole('button', 'Delete item').tap()
-        await screen.getByRole('button', 'Delete permanently').tap()
-        await screen.getByRole('button', 'Add item').waitFor()
-        await removeNext(index + 1)
-      }
-      await removeNext(0)
-    }
-  },
-})
 
 describe('bootstrap user paths', () => {
   test('an unset contact URL leaves the removal link hidden', async ({

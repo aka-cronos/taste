@@ -1,6 +1,32 @@
+import type { Browser } from '@e2e-dev/web'
 import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 
+/**
+ * Waits until React has hydrated the item page's edit controls. The
+ * server-rendered buttons are visible before React attaches their click
+ * handlers, so waiting on a button's role is not enough: a tap on
+ * `Move to inbox` or `Delete item` can land early and be dropped. Polling
+ * for the `__reactProps$` key React sets on hydrated nodes closes that gap.
+ */
+export const waitForItemInteractivity = async (browser: Browser) => {
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const button = document.querySelector('#edit button')
+        return (
+          button !== null &&
+          Object.keys(button).some(key => key.startsWith('__reactProps$'))
+        )
+      }),
+    )
+    .toBe(true)
+}
+
+/**
+ * A test that owns the items it creates: push each item's path to
+ * `ownedPaths` and the fixture deletes them afterwards, pass or fail.
+ */
 export const ownedTest = test.extend<{ ownedPaths: string[] }>({
   ownedPaths: async ({ app, browser, screen }, use) => {
     const paths: string[] = []
@@ -15,8 +41,8 @@ export const ownedTest = test.extend<{ ownedPaths: string[] }>({
         await browser.goto(new URL(path, app.baseUrl).href, {
           waitUntil: 'networkidle',
         })
+        await waitForItemInteractivity(browser)
         const deleteButton = screen.getByRole('button', 'Delete item')
-        await deleteButton.waitFor()
         const confirmButton = screen.getByRole('button', 'Delete permanently')
         await expect(async () => {
           if (!(await confirmButton.isVisible())) {
