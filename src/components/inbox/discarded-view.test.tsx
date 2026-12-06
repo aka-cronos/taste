@@ -5,13 +5,18 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
 import { renderWithRouter } from '@/test/router'
 import { DiscardedView } from './discarded-view'
 
 vi.mock('@/lib/items/inbox-server', () => ({ forgetDiscarded: vi.fn() }))
 
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(forgetDiscarded).mockResolvedValue(true)
+})
 afterEach(cleanup)
 
 const NOTHING_DISCARDED = /Nothing discarded/u
@@ -33,15 +38,11 @@ const entries: DiscardEntry[] = [
   },
 ]
 
-async function open(onForget = vi.fn(() => Promise.resolve())) {
+async function open() {
   await renderWithRouter(
-    <DiscardedView
-      count={entries.length}
-      entries={entries}
-      onForget={onForget}
-    />,
+    <DiscardedView count={entries.length} entries={entries} />,
   )
-  return onForget
+  return forgetDiscarded
 }
 
 it('lists each discarded entry with its source and date', async () => {
@@ -68,11 +69,14 @@ it('lists each discarded entry with its source and date', async () => {
 it('forgets an entry', async () => {
   const onForget = await open()
   fireEvent.click(screen.getByRole('button', { name: 'Forget A post' }))
-  await waitFor(() => expect(onForget).toHaveBeenCalledWith(2))
+  await waitFor(() =>
+    expect(onForget).toHaveBeenCalledWith({ data: { id: 2 } }),
+  )
 })
 
 it('reports a failed forget', async () => {
-  await open(vi.fn(() => Promise.reject(new Error('offline'))))
+  vi.mocked(forgetDiscarded).mockRejectedValueOnce(new Error('offline'))
+  await open()
   fireEvent.click(screen.getByRole('button', { name: 'Forget A post' }))
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Could not forget it. Please try again.',
@@ -99,4 +103,23 @@ it('explains an empty list', async () => {
   ).toBeTruthy()
   expect(screen.getByText('Nothing to forget.')).toBeTruthy()
   expect(screen.queryByRole('list', { name: 'Discarded items' })).toBeNull()
+})
+
+it('disables every forget button while a request is pending and permits retry afterward', async () => {
+  let finish!: (forgotten: boolean) => void
+  vi.mocked(forgetDiscarded).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve
+      }),
+  )
+  await open()
+  const forget = screen.getByRole('button', { name: 'Forget A post' })
+  fireEvent.click(forget)
+  fireEvent.click(screen.getByRole('button', { name: 'Forget Untitled image' }))
+  await waitFor(() => expect(forget.textContent).toBe('Forgetting…'))
+  expect(forget.hasAttribute('disabled')).toBe(true)
+  expect(forgetDiscarded).toHaveBeenCalledOnce()
+  finish(true)
+  await waitFor(() => expect(forget.hasAttribute('disabled')).toBe(false))
 })
