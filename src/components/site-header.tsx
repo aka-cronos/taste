@@ -11,26 +11,28 @@ interface SiteHeaderProps {
   authError?: string | null
   /** Items waiting in the owner's inbox. */
   inboxCount?: number
+  isSigningOut?: boolean
   onSignIn: () => Promise<unknown>
-  onSignOut: () => Promise<unknown>
+  onSignOut: () => void
   owner: Owner | null
 }
 
 export function SiteHeader({
   authError,
   inboxCount = 0,
+  isSigningOut = false,
   onSignIn,
   onSignOut,
   owner,
 }: SiteHeaderProps) {
-  const [pending, setPending] = useState(false)
+  const [isSigningIn, setIsSigningIn] = useState(false)
 
-  const run = async (action: () => Promise<unknown>) => {
-    setPending(true)
+  const signIn = async () => {
+    setIsSigningIn(true)
     try {
-      await action()
+      await onSignIn()
     } finally {
-      setPending(false)
+      setIsSigningIn(false)
     }
   }
 
@@ -61,19 +63,15 @@ export function SiteHeader({
             <span className='text-muted-foreground hidden text-sm sm:inline'>
               {owner.name || owner.email}
             </span>
-            <Button
-              disabled={pending}
-              onClick={() => run(onSignOut)}
-              variant='ghost'
-            >
+            <Button disabled={isSigningOut} onClick={onSignOut} variant='ghost'>
               <LogOutIcon />
               Sign out
             </Button>
           </>
         ) : (
           <Button
-            disabled={pending}
-            onClick={() => run(onSignIn)}
+            disabled={isSigningIn || isSigningOut}
+            onClick={signIn}
             variant='ghost'
           >
             <LogInIcon />

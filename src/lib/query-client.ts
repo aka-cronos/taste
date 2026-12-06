@@ -39,7 +39,6 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
   let previousOwner: string | null | undefined
   const onError = (error: Error) => {
     if ('status' in error && error.status === 401) {
-      previousOwner = null
       endSession(client, getRouter?.())
     }
   }
@@ -57,28 +56,33 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
           .catch(() => undefined)
       },
     }),
-    queryCache: new QueryCache({
-      onError,
-      onSuccess: (data, query) => {
-        if (query.queryKey[0] !== 'bootstrap') {
-          return
-        }
-        const currentOwner = (data as { owner: Owner | null }).owner
-        const owner = currentOwner?.email ?? null
-        const hasOtherOwner = client
-          .getQueryCache()
-          .findAll()
-          .some(
-            entry =>
-              entry.queryKey[0] === 'owner' && entry.queryKey[1] !== owner,
-          )
-        const changed = previousOwner !== undefined && previousOwner !== owner
-        previousOwner = owner
-        if (hasOtherOwner || changed) {
-          endSession(client, getRouter?.(), currentOwner)
-        }
-      },
-    }),
+    queryCache: new QueryCache({ onError }),
+  })
+  client.getQueryCache().subscribe(event => {
+    if (
+      event.type !== 'updated' ||
+      event.action.type !== 'success' ||
+      event.query.queryKey[0] !== 'bootstrap'
+    ) {
+      return
+    }
+    const currentOwner = (event.query.state.data as { owner: Owner | null })
+      .owner
+    const owner = currentOwner?.email ?? null
+    const changed = previousOwner !== undefined && previousOwner !== owner
+    previousOwner = owner
+    if (event.action.manual) {
+      return
+    }
+    const hasOtherOwner = client
+      .getQueryCache()
+      .findAll()
+      .some(
+        entry => entry.queryKey[0] === 'owner' && entry.queryKey[1] !== owner,
+      )
+    if (hasOtherOwner || changed) {
+      endSession(client, getRouter?.(), currentOwner)
+    }
   })
   return client
 }
