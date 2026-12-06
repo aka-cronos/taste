@@ -6,7 +6,11 @@
       "!**/routeTree.gen.ts",
       "!worker-configuration.d.ts",
       "!src/components/ui",
-      "!src/lib/utils.ts"
+      "!src/lib/utils.ts",
+      // Vendored from the e2e package (.claude links to .agents); keep it as
+      // shipped.
+      "!**/.agents/skills/e2e",
+      "!**/.claude/skills/e2e"
     ]
   },
   "formatter": {
