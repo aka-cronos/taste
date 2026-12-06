@@ -1,4 +1,5 @@
 import { test } from '@e2e-dev/web'
+import { expect } from 'e2e'
 
 export const ownedTest = test.extend<{ ownedPaths: string[] }>({
   ownedPaths: async ({ app, browser, screen }, use) => {
@@ -14,8 +15,16 @@ export const ownedTest = test.extend<{ ownedPaths: string[] }>({
         await browser.goto(new URL(path, app.baseUrl).href, {
           waitUntil: 'networkidle',
         })
-        await screen.getByRole('button', 'Delete item').tap()
-        await screen.getByRole('button', 'Delete permanently').tap()
+        const deleteButton = screen.getByRole('button', 'Delete item')
+        await deleteButton.waitFor()
+        const confirmButton = screen.getByRole('button', 'Delete permanently')
+        await expect(async () => {
+          if (!(await confirmButton.isVisible())) {
+            await deleteButton.tap()
+          }
+          await expect(confirmButton).toBeVisible({ timeout: 1000 })
+        }).toPass()
+        await confirmButton.tap()
         await screen.getByRole('button', 'Add item').waitFor()
         await removeNext(index + 1)
       }
