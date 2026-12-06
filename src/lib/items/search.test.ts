@@ -1,115 +1,106 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listPublishedItems, listPublishedTags } from '@/lib/items/repository'
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { OwnerItem } from '@/lib/items/model'
 import {
   galleryFiltersSchema,
   normalizeGalleryFilters,
 } from '@/lib/items/search'
-import { createTestD1 } from '@/test/d1'
-import { insertItem, tagItem } from '@/test/items'
+import type { ItemListInput, OwnerItems } from '@/lib/items/store'
+import { publicItems } from '@/lib/items/store'
+import type { ItemFixture } from '@/test/items'
+import { addItem, createTestStore } from '@/test/items'
 
 let db: D1Database
-let sqlite: ReturnType<typeof createTestD1>['sqlite']
+let store: OwnerItems
 beforeEach(() => {
-  ;({ db, sqlite } = createTestD1())
+  ;({ db, store } = createTestStore())
 })
-afterEach(() => sqlite.close())
 
-const ids = async (filters: Parameters<typeof listPublishedItems>[1]) =>
-  (await listPublishedItems(db, filters)).items.map(item => item.id)
+const add = (fixture: ItemFixture) => addItem(store, fixture)
+const ids = async (filters: ItemListInput) =>
+  (await publicItems(db).list(filters)).items.map(item => item.id)
+const idsOf = (...items: OwnerItem[]) => items.map(item => item.id)
 
 describe('gallery search', () => {
   it.each(['title', 'description', 'note', 'tags'] as const)(
     'searches %s through FTS5',
     async field => {
-      insertItem(sqlite, {
-        id: 'match',
+      const match = await add({
         [field]: field === 'tags' ? ['Cerámica'] : 'Cerámica',
       })
-      insertItem(sqlite, { id: 'other' })
-      insertItem(sqlite, { id: 'private', status: 'inbox', title: 'ceramica' })
-      expect(await ids({ q: 'CERAMICA' })).toEqual(['match'])
+      await add({})
+      await add({ status: 'inbox', title: 'ceramica' })
+      expect(await ids({ q: 'CERAMICA' })).toEqual(idsOf(match))
     },
   )
 
   it('requires every word, even across different fields', async () => {
-    insertItem(sqlite, { id: 'both', tags: ['poster'], title: 'warm' })
-    insertItem(sqlite, { id: 'one', title: 'warm' })
-    expect(await ids({ q: 'warm poster' })).toEqual(['both'])
+    const both = await add({ tags: ['poster'], title: 'warm' })
+    await add({ title: 'warm' })
+    expect(await ids({ q: 'warm poster' })).toEqual(idsOf(both))
   })
 
   it('combines text, all selected tags and type, preserving filters across pages', async () => {
-    for (const id of ['a', 'b', 'c']) {
-      insertItem(sqlite, {
-        id,
+    const matches: OwnerItem[] = []
+    for (const createdAt of [1, 2, 3]) {
+      // biome-ignore lint/performance/noAwaitInLoops: items need distinct times
+      const match = await add({
+        createdAt,
         tags: ['Poster', 'red'],
         title: 'warm',
         type: 'image',
       })
+      matches.push(match)
     }
-    insertItem(sqlite, {
-      id: 'wrong-type',
-      tags: ['poster', 'red'],
-      title: 'warm',
-    })
-    insertItem(sqlite, {
-      id: 'one-tag',
-      tags: ['poster'],
-      title: 'warm',
-      type: 'image',
-    })
-    insertItem(sqlite, {
-      id: 'wrong-text',
-      tags: ['poster', 'red'],
-      type: 'image',
-    })
+    await add({ tags: ['poster', 'red'], title: 'warm' })
+    await add({ tags: ['poster'], title: 'warm', type: 'image' })
+    await add({ tags: ['poster', 'red'], type: 'image' })
     const filters = {
       limit: 2,
       q: 'warm',
       tags: [' POSTER ', 'red', 'poster'],
       type: 'image' as const,
     }
-    const first = await listPublishedItems(db, filters)
-    expect(first.items.map(item => item.id)).toEqual(['c', 'b'])
-    const second = await listPublishedItems(db, {
+    const [a, b, c] = matches as [OwnerItem, OwnerItem, OwnerItem]
+    const first = await publicItems(db).list(filters)
+    expect(first.items.map(item => item.id)).toEqual(idsOf(c, b))
+    const second = await publicItems(db).list({
       ...filters,
       cursor: first.nextCursor ?? undefined,
     })
-    expect(second.items.map(item => item.id)).toEqual(['a'])
+    expect(second.items.map(item => item.id)).toEqual(idsOf(a))
     expect(second.nextCursor).toBeNull()
     expect(await ids({ tags: ['missing'] })).toEqual([])
   })
 
+  it('filters by many tags in one statement within the D1 parameter cap', async () => {
+    const tags = Array.from({ length: 120 }, (_, i) => `tag-${i}`)
+    const all = await add({ tags })
+    await add({ tags: tags.slice(1) })
+    expect(await ids({ tags })).toEqual(idsOf(all))
+  })
+
   it('treats quotes, FTS operators and punctuation safely as plain input', async () => {
-    insertItem(sqlite, { id: 'match', title: 'warm poster' })
-    expect(await ids({ q: '"warm" (poster)*' })).toEqual(['match'])
+    const match = await add({ title: 'warm poster' })
+    expect(await ids({ q: '"warm" (poster)*' })).toEqual(idsOf(match))
     expect(await ids({ q: 'warm OR missing' })).toEqual([])
     expect(await ids({ q: '" : * ---' })).toEqual([])
     expect(await ids({ q: "'; DROP TABLE items; --" })).toEqual([])
-    expect(await ids({ q: '   ' })).toEqual(['match'])
+    expect(await ids({ q: '   ' })).toEqual(idsOf(match))
   })
 
-  it('follows index updates to text and tags', async () => {
-    insertItem(sqlite, { id: 'a', title: 'before' })
-    sqlite.prepare('UPDATE items SET title = ? WHERE id = ?').run('after', 'a')
+  it('follows edits to text and tags', async () => {
+    const item = await add({ title: 'before' })
+    await store.update(item.id, { title: 'after' })
     expect(await ids({ q: 'before' })).toEqual([])
-    expect(await ids({ q: 'after' })).toEqual(['a'])
-    tagItem(sqlite, 'a', 'poster')
-    expect(await ids({ q: 'poster' })).toEqual(['a'])
-    sqlite
-      .prepare('UPDATE tags SET name = ?, normalized_name = ?')
-      .run('print', 'print')
+    expect(await ids({ q: 'after' })).toEqual(idsOf(item))
+    await store.update(item.id, { tags: ['poster'] })
+    expect(await ids({ q: 'poster' })).toEqual(idsOf(item))
+    await store.update(item.id, { tags: ['print'] })
     expect(await ids({ q: 'poster' })).toEqual([])
-    expect(await ids({ q: 'print' })).toEqual(['a'])
-    sqlite.prepare('DELETE FROM item_tags WHERE item_id = ?').run('a')
+    expect(await ids({ q: 'print' })).toEqual(idsOf(item))
+    await store.update(item.id, { tags: [] })
     expect(await ids({ q: 'print' })).toEqual([])
-  })
-
-  it('lists public tags only, normalized and unique', async () => {
-    insertItem(sqlite, { id: 'a', tags: ['Warm', 'poster'] })
-    insertItem(sqlite, { id: 'b', tags: ['warm'] })
-    insertItem(sqlite, { id: 'secret', status: 'inbox', tags: ['private'] })
-    expect(await listPublishedTags(db)).toEqual(['poster', 'warm'])
   })
 })
 

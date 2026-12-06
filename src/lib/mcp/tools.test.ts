@@ -39,10 +39,11 @@ beforeEach(() => {
 })
 
 async function tool<T>(name: string, args: object = {}): Promise<T> {
-  const response = await createTools(db, ORIGIN, {
-    bucket: bucket as unknown as R2Bucket,
-    db,
-  }).fetch(
+  const response = await createTools(
+    { bucket: bucket as unknown as R2Bucket, db },
+    ORIGIN,
+    { writes: true },
+  ).fetch(
     new Request(`${ORIGIN}/mcp`, {
       body: JSON.stringify({
         id: 1,

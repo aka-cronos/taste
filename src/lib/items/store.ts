@@ -24,7 +24,7 @@ import { normalizeGalleryFilters } from '@/lib/items/search'
  * Owner-only code gets `ownerItems`, which can do everything else.
  */
 
-export const DEFAULT_PAGE_SIZE = 48
+const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
 /** The most inbox items the owner reviews at once. */
 export const INBOX_PAGE_SIZE = 100
@@ -728,7 +728,6 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   }
 }
 
-export type PublicItems = ReturnType<typeof publicItems>
 export type OwnerItems = ReturnType<typeof ownerItems>
 
 function hostOf(url: string | null) {

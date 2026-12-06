@@ -1,20 +1,9 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  countDiscards,
-  DiscardedSourceError,
-  forgetDiscard,
-  listDiscards,
-} from '@/lib/items/discards'
 import type { IngestInput } from '@/lib/items/ingest'
-import { ingestItem } from '@/lib/items/ingest'
+import { DiscardedSourceError, ingestItem } from '@/lib/items/ingest'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
-import { discardInboxItems } from '@/lib/items/manage'
-import {
-  countInboxItems,
-  getPublishedItem,
-  listPublishedItems,
-} from '@/lib/items/repository'
+import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 
 vi.mock('@/lib/items/link-metadata', async importOriginal => ({
@@ -47,6 +36,7 @@ beforeEach(() => {
     title: 'A film',
   })
 })
+const owner = () => ownerItems({ bucket: bucket as unknown as R2Bucket, db })
 const save = (input: Partial<IngestInput> = {}) =>
   ingestItem(
     { bucket: bucket as unknown as R2Bucket, db },
@@ -60,7 +50,7 @@ describe('ingestItem', () => {
       tags: [' Poster ', 'POSTER', 'warm'],
     })
     expect(result.duplicate).toBe(false)
-    expect(await getPublishedItem(db, result.item.id)).toMatchObject({
+    expect(await publicItems(db).get(result.item.id)).toMatchObject({
       description: 'Warm',
       note: 'A reference',
       tags: ['poster', 'warm'],
@@ -80,12 +70,12 @@ describe('ingestItem', () => {
       duplicate: true,
       item: { id: first.item.id, tags: ['new', 'original'] },
     })
-    expect((await listPublishedItems(db, {})).items).toHaveLength(1)
+    expect((await publicItems(db).list({})).items).toHaveLength(1)
     expect(bucket.put).toHaveBeenCalledWith(expect.any(String), png.bytes, {
       httpMetadata: { contentType: 'image/png' },
     })
     expect(bucket.delete).toHaveBeenCalledTimes(1)
-    expect((await listPublishedItems(db, { q: 'new' })).items).toHaveLength(1)
+    expect((await publicItems(db).list({ q: 'new' })).items).toHaveLength(1)
   })
 
   it('stores link metadata and a video thumbnail as a link, never a video', async () => {
@@ -93,7 +83,7 @@ describe('ingestItem', () => {
       sourceUrl: 'https://video.example/watch?v=1',
       type: 'link',
     })
-    expect(await getPublishedItem(db, result.item.id)).toMatchObject({
+    expect(await publicItems(db).get(result.item.id)).toMatchObject({
       description: 'A thumbnail',
       image: { url: expect.stringMatching(MEDIA_PATH) },
       title: 'A film',
@@ -113,7 +103,7 @@ describe('ingestItem', () => {
         title: null,
       })
       const result = await save({ sourceUrl, tags: ['music'], type: 'link' })
-      expect(await getPublishedItem(db, result.item.id)).toMatchObject({
+      expect(await publicItems(db).get(result.item.id)).toMatchObject({
         sourceUrl,
         tags: ['music'],
         title: null,
@@ -136,10 +126,10 @@ describe('ingestItem', () => {
     })
     expect(second.duplicate).toBe(false)
     expect(second.item.id).not.toBe(first.item.id)
-    expect(second.item.source_url).toBe('https://example.com/two')
-    expect((await getPublishedItem(db, first.item.id))?.tags).toEqual(['one'])
-    expect((await getPublishedItem(db, second.item.id))?.tags).toEqual(['two'])
-    expect((await listPublishedItems(db, {})).items).toHaveLength(2)
+    expect(second.item.sourceUrl).toBe('https://example.com/two')
+    expect((await publicItems(db).get(first.item.id))?.tags).toEqual(['one'])
+    expect((await publicItems(db).get(second.item.id))?.tags).toEqual(['two'])
+    expect((await publicItems(db).list({})).items).toHaveLength(2)
     expect(bucket.put).toHaveBeenCalledTimes(2)
     expect(bucket.delete).not.toHaveBeenCalled()
   })
@@ -169,7 +159,7 @@ describe('ingestItem', () => {
       expect(imageDuplicate.duplicate).toBe(true)
       expect(imageDuplicate.item.type).toBe('image')
       expect(imageDuplicate.item.tags).toEqual(['original'])
-      expect((await listPublishedItems(db, {})).items).toHaveLength(2)
+      expect((await publicItems(db).list({})).items).toHaveLength(2)
     },
   )
 
@@ -180,7 +170,7 @@ describe('ingestItem', () => {
     ])
     expect(results.every(result => !result.duplicate)).toBe(true)
     expect(results[0]?.item.id).not.toBe(results[1]?.item.id)
-    expect((await listPublishedItems(db, {})).items).toHaveLength(2)
+    expect((await publicItems(db).list({})).items).toHaveLength(2)
   })
 
   it('deduplicates source URLs before fetching metadata again', async () => {
@@ -212,8 +202,8 @@ describe('ingestItem', () => {
       save({ sourceUrl: 'https://example.com/', tags: ['two'], type: 'link' }),
     ])
     expect(results[0]?.item.id).toBe(results[1]?.item.id)
-    expect((await listPublishedItems(db, {})).items).toHaveLength(1)
-    expect((await listPublishedItems(db, {})).items[0]?.tags).toEqual([
+    expect((await publicItems(db).list({})).items).toHaveLength(1)
+    expect((await publicItems(db).list({})).items[0]?.tags).toEqual([
       'one',
       'two',
     ])
@@ -239,7 +229,7 @@ describe('ingestItem', () => {
       status: 'inbox',
       tags: ['new'],
     })
-    expect(await getPublishedItem(db, first.item.id)).toBeNull()
+    expect(await publicItems(db).get(first.item.id)).toBeNull()
   })
 
   it('rejects invalid input before writing to R2 or D1', async () => {
@@ -285,9 +275,7 @@ describe('ingesting discarded sources', () => {
   }
   const discard = async (input: Partial<IngestInput>) => {
     const saved = await save({ ...agent, ...input })
-    await discardInboxItems({ bucket: bucket as unknown as R2Bucket, db }, [
-      saved.item.id,
-    ])
+    await owner().discard([saved.item.id])
     vi.clearAllMocks()
   }
 
@@ -302,8 +290,8 @@ describe('ingesting discarded sources', () => {
     await expect(attempt).rejects.toThrow('The owner discarded this before')
     expect(fetchLinkMetadata).not.toHaveBeenCalled()
     expect(bucket.put).not.toHaveBeenCalled()
-    expect(await countInboxItems(db)).toBe(0)
-    expect(await countDiscards(db)).toBe(1)
+    expect(await owner().count('inbox')).toBe(0)
+    expect((await owner().discards()).count).toBe(1)
   })
 
   it('refuses an agent save of a discarded image, even from another URL', async () => {
@@ -317,7 +305,7 @@ describe('ingesting discarded sources', () => {
       }),
     ).rejects.toBeInstanceOf(DiscardedSourceError)
     expect(bucket.put).not.toHaveBeenCalled()
-    expect(await countInboxItems(db)).toBe(0)
+    expect(await owner().count('inbox')).toBe(0)
   })
 
   it('saves a discarded source the owner adds by hand and forgets the discard', async () => {
@@ -328,20 +316,20 @@ describe('ingesting discarded sources', () => {
     })
     const manual = await save({ image: png, type: 'image' })
     expect(manual.duplicate).toBe(false)
-    expect(await getPublishedItem(db, manual.item.id)).not.toBeNull()
-    expect(await listDiscards(db)).toEqual([])
+    expect(await publicItems(db).get(manual.item.id)).not.toBeNull()
+    expect((await owner().discards()).entries).toEqual([])
   })
 
   it('lets agents save a source again once its discard is forgotten', async () => {
     await discard({ sourceUrl: 'https://example.com/post', type: 'link' })
-    const [entry] = await listDiscards(db)
-    await forgetDiscard(db, entry?.id ?? 0)
+    const [entry] = (await owner().discards()).entries
+    await owner().forget(entry?.id ?? 0)
     const again = await save({
       ...agent,
       sourceUrl: 'https://example.com/post',
       type: 'link',
     })
     expect(again.duplicate).toBe(false)
-    expect(await countInboxItems(db)).toBe(1)
+    expect(await owner().count('inbox')).toBe(1)
   })
 })

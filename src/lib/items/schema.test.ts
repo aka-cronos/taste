@@ -1,13 +1,91 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
+import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { ItemOrigin, ItemStatus, ItemType } from '@/lib/items/model'
+import { normalizeTagName } from '@/lib/items/model'
 import { createTestD1 } from '@/test/d1'
-import { insertItem, tagItem } from '@/test/items'
 
 const CHECK_FAILED = /CHECK/u
 const UNIQUE_FAILED = /UNIQUE/u
 
 let sqlite: ReturnType<typeof createTestD1>['sqlite']
+
+interface RowFixture {
+  contentHash?: string | null
+  createdAt?: number
+  creditAuthor?: string | null
+  creditUrl?: string | null
+  description?: string
+  id: string
+  imageHeight?: number | null
+  imageKey?: string | null
+  imageWidth?: number | null
+  note?: string | null
+  origin?: ItemOrigin
+  publishedAt?: number | null
+  sourceUrl?: string | null
+  status?: ItemStatus
+  tags?: string[]
+  title?: string | null
+  type?: ItemType
+}
+
+/**
+ * Inserts a row straight into the database, bypassing the Item store, for
+ * schema checks on rows production never writes (legacy data, bad values).
+ */
+function insertItem(database: DatabaseSync, item: RowFixture) {
+  const status = item.status ?? 'published'
+  const createdAt = item.createdAt ?? 1_700_000_000_000
+  const type = item.type ?? 'note'
+  const defaultPublishedAt = status === 'published' ? createdAt : null
+  database
+    .prepare(
+      `INSERT INTO items (
+        id, type, title, description, note, source_url, credit_author,
+        credit_url, origin, status, content_hash, image_key, image_width,
+        image_height, created_at, updated_at, published_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      item.id,
+      type,
+      item.title ?? null,
+      item.description ?? '',
+      item.note ?? null,
+      item.sourceUrl ?? null,
+      item.creditAuthor ?? null,
+      item.creditUrl ?? null,
+      item.origin ?? 'manual',
+      status,
+      item.contentHash ?? null,
+      item.imageKey ?? (type === 'image' ? `items/${item.id}.png` : null),
+      item.imageWidth ?? null,
+      item.imageHeight ?? null,
+      createdAt,
+      createdAt,
+      item.publishedAt === undefined ? defaultPublishedAt : item.publishedAt,
+    )
+  for (const name of item.tags ?? []) {
+    tagItem(database, item.id, name)
+  }
+}
+
+function tagItem(database: DatabaseSync, itemId: string, name: string) {
+  const tag = normalizeTagName(name)
+  database
+    .prepare(
+      'INSERT INTO tags (name, normalized_name) VALUES (?, ?) ON CONFLICT DO NOTHING',
+    )
+    .run(tag, tag)
+  database
+    .prepare(
+      `INSERT INTO item_tags (item_id, tag_id)
+       SELECT ?, id FROM tags WHERE normalized_name = ?`,
+    )
+    .run(itemId, tag)
+}
 
 beforeEach(() => {
   ;({ sqlite } = createTestD1())

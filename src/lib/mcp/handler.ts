@@ -18,7 +18,7 @@ export function protectedMcp(
   db: D1Database,
   ownerEmail: string,
   baseURL: string,
-  bucket?: Pick<R2Bucket, 'put' | 'delete'>,
+  bucket: Pick<R2Bucket, 'put' | 'delete'>,
 ) {
   const resource = new URL('/mcp', baseURL).href
   const challenge = `Bearer resource_metadata="${new URL('/.well-known/oauth-protected-resource/mcp', baseURL).href}", scope="mcp:read mcp:write"`
@@ -88,10 +88,8 @@ export function protectedMcp(
     if (request.method !== 'POST') {
       return new Response(null, { headers: { Allow: 'POST' }, status: 405 })
     }
-    return createTools(
-      db,
-      baseURL,
-      scopes.has('mcp:write') && bucket ? { bucket, db } : undefined,
-    ).fetch(request)
+    return createTools({ bucket, db }, baseURL, {
+      writes: scopes.has('mcp:write'),
+    }).fetch(request)
   }
 }

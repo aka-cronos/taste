@@ -6,40 +6,38 @@ import {
   itemIdSchema,
   visibilitySchema,
 } from '@/lib/items/edit-input'
-import {
-  deleteItem,
-  getItemEditor,
-  listOwnerTags,
-  setItemVisibility,
-  updateItem,
-} from '@/lib/items/manage'
-import { getOwnerGalleryItem } from '@/lib/items/repository'
+import { ownerItems } from '@/lib/items/store'
 
+const store = () => ownerItems({ bucket: env.BUCKET, db: env.DB })
+
+/** An item in any status, as the owner sees it, or null. */
 export const getOwnerItem = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
   .validator((input: unknown) => itemIdSchema.parse(input))
-  .handler(async ({ data }) => {
-    const [item, editor, tags] = await Promise.all([
-      getOwnerGalleryItem(env.DB, data.id),
-      getItemEditor(env.DB, data.id),
-      listOwnerTags(env.DB),
-    ])
-    return { editor, item, tags }
-  })
+  .handler(({ data }) => store().get(data.id))
+
+/** Every tag in use, for the editor and the add form. */
+export const getOwnerTags = createServerFn({ method: 'GET' })
+  .middleware([requireOwner])
+  .handler(async () => (await store().tags()).map(tag => tag.name))
 
 export const saveItemEdits = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => editItemSchema.parse(input))
-  .handler(({ data }) => updateItem(env.DB, data))
+  .handler(async ({ data: { id, ...changes } }) => {
+    await store().update(id, changes)
+  })
 
 export const changeItemVisibility = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => visibilitySchema.parse(input))
-  .handler(({ data }) => setItemVisibility(env.DB, data.id, data.status))
+  .handler(async ({ data }) => {
+    await store().setStatus([data.id], data.status)
+  })
 
 export const permanentlyDeleteItem = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => itemIdSchema.parse(input))
-  .handler(({ data }) =>
-    deleteItem({ bucket: env.BUCKET, db: env.DB }, data.id),
-  )
+  .handler(async ({ data }) => {
+    await store().remove([data.id])
+  })

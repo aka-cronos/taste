@@ -3,7 +3,7 @@ import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ingestItem } from '@/lib/items/ingest'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
-import { getPublishedItem, listPublishedItems } from '@/lib/items/repository'
+import { publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
@@ -42,7 +42,7 @@ it.each([301, 302, 307, 308, 403, 404, 429, 500])(
       type: 'link' as const,
     }
     const result = await ingestItem({ bucket, db }, input)
-    expect(await getPublishedItem(db, result.item.id)).toMatchObject({
+    expect(await publicItems(db).get(result.item.id)).toMatchObject({
       description: 'My description',
       note: 'My note',
       sourceUrl,
@@ -75,7 +75,7 @@ it('publishes a URL-only link with no user title or description', async () => {
       type: 'link',
     },
   )
-  expect(await getPublishedItem(db, result.item.id)).toMatchObject({
+  expect(await publicItems(db).get(result.item.id)).toMatchObject({
     description: '',
     sourceUrl,
     tags: ['reference'],
@@ -144,5 +144,5 @@ it('rejects private DNS answers before fetching or saving the item', async () =>
   ).rejects.toThrow('public addresses')
   expect(fetcher).not.toHaveBeenCalled()
   expect(bucket.put).not.toHaveBeenCalled()
-  expect((await listPublishedItems(db, {})).items).toHaveLength(0)
+  expect((await publicItems(db).list({})).items).toHaveLength(0)
 })

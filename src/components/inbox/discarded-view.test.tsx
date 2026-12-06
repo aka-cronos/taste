@@ -6,7 +6,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { DiscardEntry } from '@/lib/items/discards'
+import type { DiscardEntry } from '@/lib/items/store'
 import { renderWithRouter } from '@/test/router'
 import { DiscardedView } from './discarded-view'
 

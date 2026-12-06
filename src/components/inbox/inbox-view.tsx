@@ -21,25 +21,25 @@ import {
   discardInbox,
   publishInbox,
 } from '@/lib/items/inbox-server'
-import type { InboxItem } from '@/lib/items/model'
+import type { OwnerItem } from '@/lib/items/model'
 import { hostnameOf, itemLabel } from '@/lib/items/model'
 import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
   count: number
-  items: InboxItem[]
-  /** Overridable for tests. */
-  onDelete?: (ids: string[]) => Promise<unknown>
-  onDiscard?: (ids: string[]) => Promise<unknown>
-  onPublish?: (ids: string[]) => Promise<unknown>
+  items: OwnerItem[]
+  /** Each returns how many items it changed. Overridable for tests. */
+  onDelete?: (ids: string[]) => Promise<number>
+  onDiscard?: (ids: string[]) => Promise<number>
+  onPublish?: (ids: string[]) => Promise<number>
 }
 
 function plural(count: number) {
   return count === 1 ? '1 item' : `${count} items`
 }
 
-function Thumbnail({ item }: { item: InboxItem }) {
+function Thumbnail({ item }: { item: OwnerItem }) {
   if (item.image) {
     return (
       <img
@@ -61,7 +61,7 @@ function Thumbnail({ item }: { item: InboxItem }) {
   )
 }
 
-function Origin({ origin }: { origin: InboxItem['origin'] }) {
+function Origin({ origin }: { origin: OwnerItem['origin'] }) {
   return origin === 'agent' ? (
     <Badge variant='secondary'>
       <BotIcon aria-hidden data-icon='inline-start' />
@@ -158,7 +158,7 @@ export function InboxView({
     })
   }
 
-  const handlers: Record<Action, (ids: string[]) => Promise<unknown>> = {
+  const handlers: Record<Action, (ids: string[]) => Promise<number>> = {
     delete: onDelete,
     discard: onDiscard,
     publish: onPublish,
@@ -172,8 +172,9 @@ export function InboxView({
     setBusy(true)
     setError('')
     try {
-      await handlers[action](ids)
-      toast.success(DONE[action](plural(ids.length)))
+      // Items already gone (another tab, an agent) are not counted.
+      const changed = await handlers[action](ids)
+      toast.success(DONE[action](plural(changed)))
       setConfirming(null)
       setSelected(current => {
         const next = new Set(current)

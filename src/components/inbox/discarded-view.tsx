@@ -3,8 +3,8 @@ import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import { Button } from '@/components/ui/button'
-import type { DiscardEntry } from '@/lib/items/discards'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
+import type { DiscardEntry } from '@/lib/items/store'
 import { handleSessionError, refreshQueries } from '@/lib/refresh-queries'
 
 interface DiscardedViewProps {

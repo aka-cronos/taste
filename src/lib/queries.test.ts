@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
-import { getOwnerItem } from '@/lib/items/manage-server'
+import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import {
   getGalleryItem,
   listGallery,
@@ -30,7 +30,10 @@ vi.mock('@/lib/items/server', () => ({
   listGallery: vi.fn(),
   listGalleryTags: vi.fn(),
 }))
-vi.mock('@/lib/items/manage-server', () => ({ getOwnerItem: vi.fn() }))
+vi.mock('@/lib/items/manage-server', () => ({
+  getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
+}))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -89,11 +92,8 @@ it('hydrates completed SSR work without requesting it again and isolates request
 
 it('separates owner editor data from public detail data', async () => {
   vi.mocked(getGalleryItem).mockResolvedValue(null)
-  vi.mocked(getOwnerItem).mockResolvedValue({
-    editor: null,
-    item: null,
-    tags: [],
-  })
+  vi.mocked(getOwnerItem).mockResolvedValue(null)
+  vi.mocked(getOwnerTags).mockResolvedValue([])
   const client = createQueryClient()
   await client.ensureQueryData(itemQuery('a', undefined))
   client.setQueryData(bootstrapKey, { owner: { email: 'owner@example.com' } })

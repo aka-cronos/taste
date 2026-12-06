@@ -143,7 +143,7 @@ async function agentSave(fields: Record<string, unknown>) {
     { bucket: storage.bucket as unknown as R2Bucket, db: storage.db },
     saveItemSchema.parse({ description: 'Agent find', ...fields }),
   )
-  return saved.item?.id as string
+  return saved.item.id
 }
 
 const ids = (items: { id: string }[]) => items.map(item => item.id)

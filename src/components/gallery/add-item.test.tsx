@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AddItem } from '@/components/gallery/add-item'
 import { addManualItem } from '@/lib/items/add'
+import { ownerItemFor } from '@/test/owner-item'
 import { renderWithRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
@@ -17,16 +18,18 @@ vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 const onSaved = vi.fn().mockResolvedValue(undefined)
 const saved = {
   duplicate: false,
-  item: {
+  item: ownerItemFor({
+    credit: null,
     description: '',
     id: 'saved',
+    image: null,
     note: null,
-    source_url: null,
-    status: 'published' as const,
+    publishedAt: 1,
+    sourceUrl: null,
     tags: [],
     title: null,
-    type: 'image' as const,
-  },
+    type: 'image',
+  }),
 }
 beforeEach(() => {
   vi.clearAllMocks()

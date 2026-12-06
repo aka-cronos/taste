@@ -25,6 +25,7 @@ import type { ItemEditorData } from '@/lib/items/edit-input'
 import {
   changeItemVisibility,
   getOwnerItem,
+  getOwnerTags,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
@@ -38,6 +39,7 @@ import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { ownerItemFor } from '@/test/owner-item'
 
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 vi.mock('@/lib/items/server', () => ({
@@ -48,6 +50,7 @@ vi.mock('@/lib/items/server', () => ({
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
@@ -79,19 +82,6 @@ function note(id: string, title: string): GalleryItem {
   }
 }
 
-function editorFor(item: GalleryItem): ItemEditorData {
-  return {
-    creditAuthor: '',
-    creditUrl: '',
-    description: item.description,
-    id: item.id,
-    note: item.note ?? '',
-    status: inbox.has(item.id) ? 'inbox' : 'published',
-    tags: item.tags,
-    title: item.title ?? '',
-  }
-}
-
 function itemFor(options: { data?: unknown } | undefined) {
   return items[(options?.data as { id?: string } | undefined)?.id ?? '']
 }
@@ -107,13 +97,16 @@ beforeEach(() => {
   vi.mocked(getGalleryItem).mockImplementation(options =>
     Promise.resolve(itemFor(options) ?? null),
   )
+  vi.mocked(getOwnerTags).mockResolvedValue([])
   vi.mocked(getOwnerItem).mockImplementation(options => {
     const item = itemFor(options)
-    return Promise.resolve({
-      editor: item ? editorFor(item) : null,
-      item: item ?? null,
-      tags: [],
-    })
+    return Promise.resolve(
+      item
+        ? ownerItemFor(item, {
+            status: inbox.has(item.id) ? 'inbox' : 'published',
+          })
+        : null,
+    )
   })
 })
 let browserHistory: RouterHistory | undefined
@@ -438,16 +431,7 @@ it.each(['success', 'failure'] as const)(
       await request.promise
       return {
         duplicate: false,
-        item: {
-          description: '',
-          id: 'added',
-          note: null,
-          source_url: null,
-          status: 'published',
-          tags: [],
-          title: null,
-          type: 'link',
-        },
+        item: ownerItemFor(note('added', '')),
       }
     })
     const { router } = await openBrowserApp()
