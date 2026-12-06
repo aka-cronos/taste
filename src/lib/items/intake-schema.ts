@@ -29,6 +29,7 @@ const IMAGE_SOURCE_ERROR =
 
 export const itemTextSchema = z
   .string({ error: TEXT_ERROR })
+  .trim()
   .max(10_000, TEXT_ERROR)
 
 export const itemTagsSchema = z
@@ -204,12 +205,12 @@ export const intakeRequestSchema = rawIntakeRequestSchema.transform(
     const addIssue = (field: IntakeField, message: string) =>
       ctx.addIssue({ code: 'custom', message, path: [field] })
 
-    const sourceUrl = value.sourceUrl?.trim() || undefined
-    const note = value.note?.trim() || undefined
-    const description = value.description?.trim() ?? ''
-    const title = value.title?.trim() || undefined
-    const creditAuthor = value.creditAuthor?.trim() || undefined
-    const creditUrl = value.creditUrl?.trim() || undefined
+    const sourceUrl = value.sourceUrl || undefined
+    const note = value.note || undefined
+    const description = value.description ?? ''
+    const title = value.title || undefined
+    const creditAuthor = value.creditAuthor || undefined
+    const creditUrl = value.creditUrl || undefined
 
     if (value.by === 'agent' && !description) {
       addIssue('description', 'A description is required.')

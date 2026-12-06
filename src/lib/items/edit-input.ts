@@ -7,17 +7,16 @@ import {
 import type { OwnerItem } from '@/lib/items/model'
 import { normalizeTagName } from '@/lib/items/model'
 
-const text = itemTextSchema.trim()
 export const itemIdSchema = z.object({ id: z.string().min(1).max(200) })
 export const editItemSchema = itemIdSchema.extend({
-  creditAuthor: text,
+  creditAuthor: itemTextSchema,
   creditUrl: creditUrlSchema,
-  description: text,
-  note: text,
+  description: itemTextSchema,
+  note: itemTextSchema,
   tags: itemTagsSchema.transform(tags => [
     ...new Set(tags.map(normalizeTagName).filter(Boolean)),
   ]),
-  title: text,
+  title: itemTextSchema,
 })
 export const visibilitySchema = itemIdSchema.extend({
   status: z.enum(['inbox', 'published']),
