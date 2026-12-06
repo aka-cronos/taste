@@ -4,7 +4,7 @@ import { expect } from 'e2e'
 import { z } from 'zod'
 
 const ownedTest = test.extend<{ ownedPaths: string[] }>({
-  ownedPaths: async ({ app, screen }, use) => {
+  ownedPaths: async ({ app, browser, screen }, use) => {
     const paths: string[] = []
     try {
       await use(paths)
@@ -14,7 +14,9 @@ const ownedTest = test.extend<{ ownedPaths: string[] }>({
         if (!path) {
           return
         }
-        await app.open(path)
+        await browser.goto(new URL(path, app.baseUrl).href, {
+          waitUntil: 'networkidle',
+        })
         await screen.getByRole('button', 'Delete item').tap()
         await screen.getByRole('button', 'Delete permanently').tap()
         await screen.getByRole('button', 'Add item').waitFor()
