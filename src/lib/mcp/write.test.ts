@@ -176,6 +176,25 @@ describe('MCP writes', () => {
     }
   })
 
+  it('surfaces unreachable image URL errors cleanly to agents', async () => {
+    const { db } = createTestD1()
+    const bucket = fakeBucket()
+    const unreachableFetch: PublicFetcher = vi
+      .fn()
+      .mockRejectedValue(new Error('The URL could not be fetched (HTTP 404).'))
+    await expect(
+      saveMcpItem(
+        { bucket, db },
+        saveItemSchema.parse({
+          description: 'Missing poster',
+          imageUrl: 'https://cdn.example.com/missing.png',
+          type: 'image',
+        }),
+        unreachableFetch,
+      ),
+    ).rejects.toThrow('HTTP 404')
+  })
+
   it('logs unexpected internal errors and returns a generic message to agents', async () => {
     const { db } = createTestD1()
     const bucket = fakeBucket()
