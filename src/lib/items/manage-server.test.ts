@@ -6,7 +6,6 @@ import {
   forgetDiscarded,
   getDiscarded,
   getInbox,
-  getInboxCount,
   publishInbox,
 } from '@/lib/items/inbox-server'
 import {
@@ -68,7 +67,6 @@ it.each([
   ['delete', permanentlyDeleteItem],
   ['private detail', getOwnerItem],
   ['inbox list', getInbox],
-  ['inbox count', getInboxCount],
   ['inbox publish', publishInbox],
   ['inbox discard', discardInbox],
   ['inbox delete', deleteInbox],

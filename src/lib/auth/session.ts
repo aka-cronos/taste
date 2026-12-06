@@ -1,4 +1,4 @@
-import { createMiddleware, createServerFn } from '@tanstack/react-start'
+import { createMiddleware } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import type { Owner } from '@/lib/auth/owner'
 import { ownerFromHeaders } from '@/lib/auth/request'
@@ -6,9 +6,6 @@ import { ownerFromHeaders } from '@/lib/auth/request'
 function currentOwner(): Promise<Owner | null> {
   return ownerFromHeaders(getRequestHeaders())
 }
-
-/** The signed-in owner, or null. Safe to call from anywhere. */
-export const getOwner = createServerFn({ method: 'GET' }).handler(currentOwner)
 
 /**
  * Guard for owner-only server functions. Rejects anonymous and non-owner

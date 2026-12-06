@@ -10,7 +10,6 @@ import {
   forgetDiscarded,
   getDiscarded,
   getInbox,
-  getInboxCount,
   publishInbox,
 } from '@/lib/items/inbox-server'
 import { loadItemView } from '@/lib/items/item-view'
@@ -346,7 +345,6 @@ describe('the inbox', () => {
       tags: ['brutalism'],
       title: 'A post',
     })
-    expect(await getInboxCount()).toBe(2)
   })
 
   it('publishes a selection and returns how many items it published', async () => {
@@ -366,7 +364,7 @@ describe('the inbox', () => {
       await discardInbox({ data: { ids: [link, note, published, 'missing'] } }),
     ).toBe(2)
     expect(storage.bucket.objects.has(`items/${link}`)).toBe(false)
-    expect(await getInboxCount()).toBe(0)
+    expect((await getInbox()).count).toBe(0)
     expect(await getGalleryItem({ data: { id: published } })).not.toBeNull()
     // The note has no source to match, so only the link is remembered.
     const discarded = await getDiscarded()
@@ -406,9 +404,9 @@ describe('the inbox', () => {
     const { link, note } = await fill()
     expect(await deleteInbox({ data: { ids: [link, note] } })).toBe(2)
     expect(storage.bucket.objects.has(`items/${link}`)).toBe(false)
-    expect(await getInboxCount()).toBe(0)
+    expect((await getInbox()).count).toBe(0)
     expect((await getDiscarded()).count).toBe(0)
     await agentSave({ sourceUrl: 'https://www.example.com/post', type: 'link' })
-    expect(await getInboxCount()).toBe(1)
+    expect((await getInbox()).count).toBe(1)
   })
 })
