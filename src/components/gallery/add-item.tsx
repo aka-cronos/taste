@@ -10,8 +10,13 @@ import { GalleryDrawer } from '@/components/gallery/gallery-drawer'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
 import { addManualItem } from '@/lib/items/add'
-import type { ItemFormValues } from '@/lib/items/input'
-import { IMAGE_TYPES, imageSchema, itemFormSchema } from '@/lib/items/input'
+import type { ItemFormValues } from '@/lib/items/intake-schema'
+import {
+  GENERIC_SAVE_ERROR,
+  IMAGE_TYPES,
+  isAllowedImageFile,
+  itemFormSchema,
+} from '@/lib/items/intake-schema'
 import { safeHttpUrl } from '@/lib/items/model'
 
 const defaultValues: ItemFormValues = {
@@ -25,7 +30,7 @@ const defaultValues: ItemFormValues = {
 function ImagePreview({ file }: { file: File | undefined }) {
   const [source, setSource] = useState<string>()
   useEffect(() => {
-    if (!(file && imageSchema.safeParse(file).success)) {
+    if (!(file && isAllowedImageFile(file))) {
       setSource(undefined)
       return
     }
@@ -96,7 +101,7 @@ export function AddItem({
     },
   })
   const message = mutation.error
-    ? mutation.error.message || 'Could not save the item. Try again.'
+    ? mutation.error.message || GENERIC_SAVE_ERROR
     : ''
   const form = useAppForm({
     defaultValues,
@@ -206,6 +211,11 @@ export function AddItem({
         open={open}
         title='Add item'
       >
+        {message ? (
+          <p className='text-destructive mb-3 text-sm' role='alert'>
+            {message}
+          </p>
+        ) : null}
         <form.Subscribe
           selector={state => [state.values.type, state.isSubmitting] as const}
         >
@@ -288,11 +298,6 @@ export function AddItem({
             </form>
           )}
         </form.Subscribe>
-        {message ? (
-          <p className='mt-2 text-sm' role='alert'>
-            {message}
-          </p>
-        ) : null}
       </GalleryDrawer>
       <DiscardChangesDialog
         onDiscard={() => {

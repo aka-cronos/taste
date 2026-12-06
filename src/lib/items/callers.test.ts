@@ -2,7 +2,8 @@
 // Pins what the server functions callers use do with items, through a real
 // (in-memory) D1 database and a fake R2 bucket. Items are created the way
 // production creates them: the add form and MCP save_item.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolve4, resolve6 } from 'node:dns/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addManualItem } from '@/lib/items/add'
 import {
   deleteInbox,
@@ -13,7 +14,6 @@ import {
   publishInbox,
 } from '@/lib/items/inbox-server'
 import { loadItemView } from '@/lib/items/item-view'
-import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import {
   changeItemVisibility,
   permanentlyDeleteItem,
@@ -46,10 +46,7 @@ vi.mock('@/lib/auth/request', () => ({ ownerFromHeaders }))
 vi.mock('@tanstack/react-start/server', () => ({
   getRequestHeaders: () => new Headers(),
 }))
-vi.mock('@/lib/items/link-metadata', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
-  fetchLinkMetadata: vi.fn(),
-}))
+vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 // Run the declared server middleware before validation and the handler.
 vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
@@ -57,17 +54,34 @@ vi.mock('@tanstack/react-start', async () =>
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 1]
 const OWNER = { email: 'owner@example.com' }
+const PAGE_HTML =
+  '<html><head><title>Fetched title</title><meta name="description" content="Fetched description"><meta property="og:image" content="https://cdn.example.com/cover.png"></head></html>'
 
 beforeEach(() => {
   vi.clearAllMocks()
   storage.db = createTestD1().db
   storage.bucket = fakeBucket()
   ownerFromHeaders.mockResolvedValue(OWNER)
-  vi.mocked(fetchLinkMetadata).mockResolvedValue({
-    description: 'Fetched description',
-    image: { bytes: new Uint8Array(PNG), contentType: 'image/png' },
-    title: 'Fetched title',
-  })
+  vi.mocked(resolve4).mockResolvedValue(['93.184.216.34'])
+  vi.mocked(resolve6).mockResolvedValue([])
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith('.png')
+          ? new Response(new Uint8Array(PNG), {
+              headers: { 'content-type': 'image/png' },
+            })
+          : new Response(PAGE_HTML, {
+              headers: { 'content-type': 'text/html' },
+            }),
+      ),
+    ),
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 /** Adds a published item through the owner's add form. */

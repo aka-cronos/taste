@@ -1,46 +1,28 @@
 import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { z } from 'zod'
+import type { PublicFetcher } from '@/lib/items/fetch-url'
 import {
-  fetchPublicUrl,
   MAX_PAGE_BYTES,
   publicUrl,
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
-import { IMAGE_ERROR, imageSchema, MAX_IMAGE_BYTES } from '@/lib/items/input'
 
 const TRAILING_DOT = /\.$/u
 const YOUTUBE_VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/u
+const ATTRIBUTE =
+  /(?<name>[a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+)))?/gu
+const META_OR_SKIP =
+  /<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)|<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)|<title\b[^>]*>(?<title>[\s\S]*?)(?:<\/title\s*>|$)|<meta\b(?<meta>(?:"[^"]*"|'[^']*'|[^>"'])*)>/giu
+
 const youtubeMetadataSchema = z.object({
   thumbnail_url: z.string().optional(),
   title: z.string(),
 })
 
-const GIF_SIGNATURE = /^GIF8[79]a$/u
-
-export interface StoredImage {
-  bytes: Uint8Array
-  contentType: string
-}
-
-export function validateImage(image: StoredImage) {
-  const { bytes, contentType } = image
-  const signature = Array.from(bytes.subarray(0, 12))
-  const matches =
-    (contentType === 'image/png' &&
-      signature.slice(0, 8).join() === '137,80,78,71,13,10,26,10') ||
-    (contentType === 'image/jpeg' &&
-      signature.slice(0, 3).join() === '255,216,255') ||
-    (contentType === 'image/gif' &&
-      new TextDecoder().decode(bytes.subarray(0, 6)).match(GIF_SIGNATURE)) ||
-    (contentType === 'image/webp' &&
-      new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' &&
-      new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP')
-  const validFile = imageSchema.safeParse(
-    new File([new Uint8Array(bytes)], 'image', { type: contentType }),
-  ).success
-  if (!(matches && validFile)) {
-    throw new Error(IMAGE_ERROR)
-  }
+export interface LinkMetadata {
+  coverUrl: string | undefined
+  description: string
+  title: string | null
 }
 
 function youtubeVideoUrl(url: URL) {
@@ -59,30 +41,69 @@ function youtubeVideoUrl(url: URL) {
     : null
 }
 
-async function fetchCover(cover: string | undefined, sourceUrl: string) {
+function resolveCoverUrl(cover: string | undefined, sourceUrl: string) {
   if (!cover) {
     return
   }
   try {
-    const image = await fetchPublicUrl(
-      publicUrl(new URL(cover, sourceUrl).href).href,
-      MAX_IMAGE_BYTES,
-    )
-    validateImage(image)
-    return image
+    return new URL(cover, sourceUrl).href
   } catch {
-    // Cover art is optional when the destination or image fails validation.
+    // Ignore malformed cover URLs so the link still saves cleanly.
   }
 }
 
-async function fetchYoutubeMetadata(videoUrl: string) {
+function parseMetaAttributes(raw: string) {
+  let key: string | undefined
+  let content: string | undefined
+  for (const { groups } of raw.matchAll(ATTRIBUTE)) {
+    const name = groups?.name?.toLowerCase()
+    const value = groups?.dq ?? groups?.sq ?? groups?.uq
+    if (value === undefined) {
+      continue
+    }
+    if (name === 'property') {
+      key = value
+    } else if (name === 'name' && key === undefined) {
+      key = value
+    } else if (name === 'content' && content === undefined) {
+      content = value
+    }
+  }
+  return { content, key }
+}
+
+/**
+ * Extracts `<meta>` values and `<title>` text from HTML without depending on
+ * Workers-only globals, so Workers and Node tests run the exact same parser.
+ */
+export function parseHtmlMetadata(html: string) {
+  const values = new Map<string, string>()
+  let title = ''
+  for (const { groups } of html.matchAll(META_OR_SKIP)) {
+    if (groups?.title !== undefined) {
+      title += groups.title
+    } else if (groups?.meta !== undefined) {
+      const { content, key } = parseMetaAttributes(groups.meta)
+      const normalized = key?.toLowerCase()
+      if (normalized && content && !values.has(normalized)) {
+        values.set(normalized, decodeHTMLAttribute(content))
+      }
+    }
+  }
+  return pageMetadata(values, title)
+}
+
+async function fetchYoutubeMetadata(
+  videoUrl: string,
+  fetchUrl: PublicFetcher,
+): Promise<LinkMetadata> {
   let title: string | null = null
   let cover: string | undefined
   try {
     const endpoint = new URL('https://www.youtube.com/oembed')
     endpoint.searchParams.set('url', videoUrl)
     endpoint.searchParams.set('format', 'json')
-    const page = await fetchPublicUrl(endpoint.href, MAX_PAGE_BYTES)
+    const page = await fetchUrl(endpoint.href, MAX_PAGE_BYTES)
     if (page.contentType !== 'application/json') {
       throw new Error('YouTube metadata must be JSON.')
     }
@@ -94,61 +115,48 @@ async function fetchYoutubeMetadata(videoUrl: string) {
   } catch {
     // YouTube metadata is optional: blocked or unavailable videos can still be saved.
   }
-  return { description: '', image: await fetchCover(cover, videoUrl), title }
-}
-
-export async function fetchLinkMetadata(sourceUrl: string) {
-  const url = publicUrl(sourceUrl)
-  const videoUrl = youtubeVideoUrl(url)
-  if (videoUrl) {
-    return fetchYoutubeMetadata(videoUrl)
-  }
-  try {
-    return await fetchPageMetadata(url.href)
-  } catch (error) {
-    if (error instanceof UnsafeUrlError) {
-      throw error
-    }
-    return { description: '', image: undefined, title: null }
+  return {
+    coverUrl: resolveCoverUrl(cover, videoUrl),
+    description: '',
+    title,
   }
 }
 
-async function fetchPageMetadata(sourceUrl: string) {
-  const page = await fetchPublicUrl(sourceUrl, MAX_PAGE_BYTES)
+async function fetchPageMetadata(
+  sourceUrl: string,
+  fetchUrl: PublicFetcher,
+): Promise<LinkMetadata> {
+  const page = await fetchUrl(sourceUrl, MAX_PAGE_BYTES)
   if (
     page.contentType !== 'text/html' &&
     page.contentType !== 'application/xhtml+xml'
   ) {
     throw new Error('The URL must point to a web page.')
   }
-  const values = new Map<string, string>()
-  let title = ''
-  // biome-ignore lint/correctness/noUndeclaredVariables: native Cloudflare Workers API
-  await new HTMLRewriter()
-    .on('meta', {
-      element(element) {
-        const key =
-          element.getAttribute('property') ?? element.getAttribute('name')
-        const value = element.getAttribute('content')
-        if (key && value && !values.has(key.toLowerCase())) {
-          values.set(key.toLowerCase(), decodeHTMLAttribute(value))
-        }
-      },
-    })
-    .on('title', {
-      text(chunk) {
-        title += chunk.text
-      },
-    })
-    .transform(
-      new Response(page.bytes, { headers: { 'content-type': 'text/html' } }),
-    )
-    .arrayBuffer()
-  const metadata = pageMetadata(values, title)
+  const metadata = parseHtmlMetadata(new TextDecoder().decode(page.bytes))
   return {
+    coverUrl: resolveCoverUrl(metadata.cover, sourceUrl),
     description: metadata.description,
-    image: await fetchCover(metadata.cover, sourceUrl),
     title: metadata.title,
+  }
+}
+
+export async function fetchLinkMetadata(
+  sourceUrl: string,
+  fetchUrl: PublicFetcher,
+): Promise<LinkMetadata> {
+  const url = publicUrl(sourceUrl)
+  const videoUrl = youtubeVideoUrl(url)
+  if (videoUrl) {
+    return fetchYoutubeMetadata(videoUrl, fetchUrl)
+  }
+  try {
+    return await fetchPageMetadata(url.href, fetchUrl)
+  } catch (error) {
+    if (error instanceof UnsafeUrlError) {
+      throw error
+    }
+    return { coverUrl: undefined, description: '', title: null }
   }
 }
 
