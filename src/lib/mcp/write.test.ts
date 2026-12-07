@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { ownerItems } from '@/lib/items/store'
 import {
   saveItemSchema,
@@ -8,25 +9,19 @@ import {
   updateMcpItem,
 } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
-import { addItem } from '@/test/items'
+import { addItem, fakeBucket } from '@/test/items'
 
-vi.mock('@/lib/items/link-metadata', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
-  fetchLinkMetadata: vi.fn().mockResolvedValue({
-    description: 'Fetched',
-    image: undefined,
-    title: 'Post',
-  }),
-}))
-
-const bucket = {
-  delete: vi.fn().mockResolvedValue(undefined),
-  put: vi.fn().mockResolvedValue({}),
-}
+const fakeFetch: PublicFetcher = vi.fn().mockResolvedValue({
+  bytes: new TextEncoder().encode(
+    '<html><head><title>Post</title><meta name="description" content="Fetched"></head></html>',
+  ),
+  contentType: 'text/html',
+})
 
 describe('MCP writes', () => {
   it('saves posts with supplied description and credit and rejects discarded sources', async () => {
     const { db } = createTestD1()
+    const bucket = fakeBucket()
     const input = saveItemSchema.parse({
       creditAuthor: 'Artist',
       description: 'Agent description',
@@ -34,7 +29,7 @@ describe('MCP writes', () => {
       tags: ['POST'],
       type: 'link',
     })
-    const saved = await saveMcpItem({ bucket, db }, input)
+    const saved = await saveMcpItem({ bucket, db }, input, fakeFetch)
     expect(saved.item).toMatchObject({
       credit: { label: 'Artist' },
       description: 'Agent description',
@@ -46,12 +41,24 @@ describe('MCP writes', () => {
     const store = ownerItems({ bucket, db })
     expect(await store.count('inbox')).toBe(1)
     await store.discard([saved.item.id])
-    await expect(saveMcpItem({ bucket, db }, input)).rejects.toThrow()
+    const [discarded] = (await store.discards()).entries
+    expect(discarded).toBeDefined()
+    const rejected = saveMcpItem({ bucket, db }, input, fakeFetch)
+    await expect(rejected).rejects.toThrow('Skip it')
+    await expect(rejected).rejects.toThrow('title: Post')
+    await expect(rejected).rejects.toThrow(
+      'sourceUrl: https://example.com/post',
+    )
+    await expect(rejected).rejects.toThrow('sourceHost: example.com')
+    await expect(rejected).rejects.toThrow(
+      `discardedAt: ${new Date(discarded?.discardedAt ?? 0).toISOString()}`,
+    )
     expect(await store.count('inbox')).toBe(0)
   })
 
   it('keeps published duplicates published and preserves metadata until explicitly edited', async () => {
     const { db } = createTestD1()
+    const bucket = fakeBucket()
     const store = ownerItems({ bucket, db })
     const { id } = await addItem(store, {
       sourceUrl: 'https://example.com/post',
@@ -65,7 +72,7 @@ describe('MCP writes', () => {
       tags: ['new'],
       type: 'link',
     })
-    const saved = await saveMcpItem({ bucket, db }, input)
+    const saved = await saveMcpItem({ bucket, db }, input, fakeFetch)
     expect(saved).toMatchObject({
       duplicate: true,
       item: {
@@ -92,6 +99,7 @@ describe('MCP writes', () => {
 
   it('keeps note citations separate from URL-based ingest identity', async () => {
     const { db } = createTestD1()
+    const bucket = fakeBucket()
     const sourceUrl = 'https://example.com/post'
     const { id } = await addItem(ownerItems({ bucket, db }), {
       sourceUrl,
@@ -102,16 +110,19 @@ describe('MCP writes', () => {
       description: 'A note',
       note: 'My own observation',
       tags: ['note'],
-      type: 'note',
+      type: 'note' as const,
     }
-    const invalid = saveItemSchema.safeParse({ ...note, sourceUrl })
-    expect(invalid.success).toBe(false)
-    if (!invalid.success) {
-      expect(invalid.error.issues[0]?.message).toContain('Use creditUrl')
-    }
+    await expect(
+      saveMcpItem(
+        { bucket, db },
+        saveItemSchema.parse({ ...note, sourceUrl }),
+        fakeFetch,
+      ),
+    ).rejects.toThrow('Use creditUrl')
     const saved = await saveMcpItem(
       { bucket, db },
       saveItemSchema.parse({ ...note, creditUrl: sourceUrl }),
+      fakeFetch,
     )
     expect(saved).toMatchObject({
       duplicate: false,
@@ -125,6 +136,7 @@ describe('MCP writes', () => {
     const link = await saveMcpItem(
       { bucket, db },
       saveItemSchema.parse({ description: 'Post', sourceUrl, type: 'link' }),
+      fakeFetch,
     )
     expect(link).toMatchObject({
       duplicate: true,
@@ -134,6 +146,7 @@ describe('MCP writes', () => {
     await saveMcpItem(
       { bucket, db },
       saveItemSchema.parse({ ...note, creditUrl: otherUrl }),
+      fakeFetch,
     )
     const otherLink = await saveMcpItem(
       { bucket, db },
@@ -142,6 +155,7 @@ describe('MCP writes', () => {
         sourceUrl: otherUrl,
         type: 'link',
       }),
+      fakeFetch,
     )
     expect(otherLink).toMatchObject({
       duplicate: false,
@@ -149,18 +163,72 @@ describe('MCP writes', () => {
     })
   })
 
-  it('requires exactly one image source, its MIME type for base64, and bounds inputs', () => {
-    const base = { description: 'Reference', type: 'image' }
+  it('delegates image source exclusivity and bounds to the intake', async () => {
+    const { db } = createTestD1()
+    const bucket = fakeBucket()
+    const base = { description: 'Reference', type: 'image' as const }
     for (const extra of [
       {},
       { imageBase64: 'AAAA' },
       { imageBase64: 'AAAA', imageUrl: 'https://example.com/x' },
-      { imageBase64: 'A'.repeat(4 * Math.ceil((10 * 1024 * 1024) / 3) + 4) },
+      {
+        imageBase64: 'A'.repeat(4 * Math.ceil((10 * 1024 * 1024) / 3) + 4),
+        imageContentType: 'image/png' as const,
+      },
       { creditUrl: 'javascript:alert(1)', imageUrl: 'https://example.com/x' },
     ]) {
-      expect(saveItemSchema.safeParse({ ...base, ...extra }).success).toBe(
-        false,
-      )
+      const parsed = saveItemSchema.parse({ ...base, ...extra })
+      // biome-ignore lint/performance/noAwaitInLoops: check each invalid payload
+      await expect(
+        saveMcpItem({ bucket, db }, parsed, fakeFetch),
+      ).rejects.toThrow()
+    }
+  })
+
+  it('surfaces unreachable image URL errors cleanly to agents', async () => {
+    const { db } = createTestD1()
+    const bucket = fakeBucket()
+    const unreachableFetch: PublicFetcher = vi
+      .fn()
+      .mockRejectedValue(new Error('The URL could not be fetched (HTTP 404).'))
+    await expect(
+      saveMcpItem(
+        { bucket, db },
+        saveItemSchema.parse({
+          description: 'Missing poster',
+          imageUrl: 'https://cdn.example.com/missing.png',
+          type: 'image',
+        }),
+        unreachableFetch,
+      ),
+    ).rejects.toThrow('HTTP 404')
+  })
+
+  it('logs unexpected internal errors and returns a generic message to agents', async () => {
+    const { db } = createTestD1()
+    const bucket = fakeBucket()
+    const brokenDb = {
+      batch: vi.fn().mockRejectedValue(new Error('D1 internal table lock')),
+      prepare: db.prepare.bind(db),
+    } as unknown as D1Database
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    try {
+      await expect(
+        saveMcpItem(
+          { bucket, db: brokenDb },
+          saveItemSchema.parse({
+            description: 'A note',
+            note: 'Hello',
+            type: 'note',
+          }),
+          fakeFetch,
+        ),
+      ).rejects.toThrow('Could not save the item. Try again.')
+      expect(errorSpy).toHaveBeenCalledOnce()
+    } finally {
+      errorSpy.mockRestore()
     }
   })
 })

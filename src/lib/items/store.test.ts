@@ -251,6 +251,107 @@ describe('ownerItems.save', () => {
     expect(count('discards')).toBe(1)
     expect(test.bucket.objects.size).toBe(0)
   })
+
+  it('rejects a discarded source atomically in the save batch even if discarded during upload', async () => {
+    const sourceUrl = 'https://example.com/race'
+    const existing = await add({
+      contentHash: 'race-hash',
+      origin: 'agent',
+      sourceUrl,
+      status: 'inbox',
+      type: 'image',
+    })
+    const originalPut = test.bucket.put.getMockImplementation()
+    // Simulate the owner discarding the item while a concurrent agent save
+    // is uploading its image to R2 before running its D1 batch.
+    test.bucket.put.mockImplementationOnce(async (key, bytes) => {
+      await store.discard([existing.id])
+      return originalPut ? originalPut(key, bytes) : ({} as R2Object)
+    })
+
+    const result = await store.save(
+      newItem({
+        contentHash: 'race-hash',
+        image: pngImage(9),
+        origin: 'agent',
+        sourceUrl,
+        status: 'inbox',
+        tags: ['should-not-exist'],
+        type: 'image',
+      }),
+      'reject',
+    )
+    expect(result).toMatchObject({
+      discarded: { sourceUrl },
+    })
+    expect(count('items')).toBe(0)
+    expect(count('tags')).toBe(0)
+    expect(count('item_tags')).toBe(0)
+    expect(count('discards')).toBe(1)
+    expect(test.bucket.objects.size).toBe(0)
+  })
+
+  it('does not mask a discard rejection if unused R2 cleanup fails', async () => {
+    const sourceUrl = 'https://example.com/cleanup-fail'
+    const existing = await add({ sourceUrl, status: 'inbox', type: 'link' })
+    await store.discard([existing.id])
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    test.bucket.delete.mockRejectedValueOnce(new Error('R2 delete failed'))
+    try {
+      const result = await store.save(
+        newItem({
+          image: pngImage(2),
+          origin: 'agent',
+          sourceUrl,
+          status: 'inbox',
+          type: 'link',
+        }),
+        'reject',
+      )
+      expect(result).toMatchObject({ discarded: { sourceUrl } })
+      expect(errorSpy).toHaveBeenCalledOnce()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('allows an owner save with clear policy to resave a source discarded during upload', async () => {
+    const sourceUrl = 'https://example.com/manual-resave'
+    const existing = await add({
+      contentHash: 'resave-hash',
+      origin: 'agent',
+      sourceUrl,
+      status: 'inbox',
+      type: 'image',
+    })
+    const originalPut = test.bucket.put.getMockImplementation()
+    test.bucket.put.mockImplementationOnce(async (key, bytes) => {
+      await store.discard([existing.id])
+      return originalPut ? originalPut(key, bytes) : ({} as R2Object)
+    })
+
+    const result = await store.save(
+      newItem({
+        contentHash: 'resave-hash',
+        image: pngImage(4),
+        origin: 'manual',
+        sourceUrl,
+        status: 'published',
+        tags: ['kept'],
+        type: 'image',
+      }),
+      'clear',
+    )
+    expect(result).toMatchObject({
+      duplicate: false,
+      item: { status: 'published', tags: ['kept'] },
+    })
+    expect(count('items')).toBe(1)
+    expect(count('discards')).toBe(0)
+    expect(test.bucket.objects.size).toBe(1)
+  })
 })
 
 describe('ownerItems writes on existing items', () => {

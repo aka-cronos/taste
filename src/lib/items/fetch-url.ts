@@ -93,7 +93,20 @@ export async function readLimited(response: Response, limit: number) {
   return bytes
 }
 
-export async function fetchPublicUrl(value: string, limit: number) {
+export interface FetchedResource {
+  bytes: Uint8Array
+  contentType: string
+}
+
+export type PublicFetcher = (
+  url: string,
+  limit: number,
+) => Promise<FetchedResource>
+
+export async function fetchPublicUrl(
+  value: string,
+  limit: number,
+): Promise<FetchedResource> {
   const url = publicUrl(value)
   const host = url.hostname.replace(IP_BRACKETS, '')
   if (!isIP(host)) {

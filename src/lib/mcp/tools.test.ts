@@ -2,18 +2,17 @@
 // Pins what MCP clients get from the item tools, through the MCP handler and
 // a real (in-memory) D1 database.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket } from '@/test/items'
 
-vi.mock('@/lib/items/link-metadata', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/lib/items/link-metadata')>()),
-  fetchLinkMetadata: vi.fn().mockResolvedValue({
-    description: 'Fetched',
-    image: undefined,
-    title: 'Fetched title',
-  }),
-}))
+const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
+  bytes: new TextEncoder().encode(
+    '<html><head><title>Fetched title</title><meta name="description" content="Fetched"></head></html>',
+  ),
+  contentType: 'text/html',
+})
 
 const ORIGIN = 'https://taste.example.com'
 const PROTOCOL = '2026-07-28'
@@ -29,6 +28,7 @@ beforeEach(() => {
 
 async function tool<T>(name: string, args: object = {}): Promise<T> {
   const response = await createTools({ bucket, db }, ORIGIN, {
+    fetchUrl,
     writes: true,
   }).fetch(
     new Request(`${ORIGIN}/mcp`, {

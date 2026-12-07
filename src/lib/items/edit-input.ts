@@ -1,24 +1,22 @@
 import { z } from 'zod'
+import {
+  creditUrlSchema,
+  itemTagsSchema,
+  itemTextSchema,
+} from '@/lib/items/intake-schema'
 import type { OwnerItem } from '@/lib/items/model'
-import { normalizeTagName, safeHttpUrl } from '@/lib/items/model'
+import { normalizeTagName } from '@/lib/items/model'
 
-const text = z.string().trim().max(10_000)
 export const itemIdSchema = z.object({ id: z.string().min(1).max(200) })
 export const editItemSchema = itemIdSchema.extend({
-  creditAuthor: text,
-  creditUrl: text.refine(
-    value => !value || Boolean(safeHttpUrl(value)),
-    'Use an http(s) credit URL.',
-  ),
-  description: text,
-  note: text,
-  tags: z
-    .array(z.string().max(100))
-    .max(50)
-    .transform(tags => [
-      ...new Set(tags.map(normalizeTagName).filter(Boolean)),
-    ]),
-  title: text,
+  creditAuthor: itemTextSchema,
+  creditUrl: creditUrlSchema,
+  description: itemTextSchema,
+  note: itemTextSchema,
+  tags: itemTagsSchema.transform(tags => [
+    ...new Set(tags.map(normalizeTagName).filter(Boolean)),
+  ]),
+  title: itemTextSchema,
 })
 export const visibilitySchema = itemIdSchema.extend({
   status: z.enum(['inbox', 'published']),

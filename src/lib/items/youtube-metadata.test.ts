@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fetchPublicUrl } from '@/lib/items/fetch-url'
+import { intakeItem } from '@/lib/items/intake'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
+import { createTestD1 } from '@/test/d1'
+import { fakeBucket } from '@/test/items'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
@@ -16,6 +20,16 @@ beforeEach(() => {
   vi.mocked(resolve6).mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
+
+async function saveLink(sourceUrl: string) {
+  const { db } = createTestD1()
+  const bucket = fakeBucket()
+  const saved = await intakeItem(
+    { fetchUrl: fetchPublicUrl, storage: { bucket, db } },
+    { by: 'owner', sourceUrl, type: 'link' },
+  )
+  return { bucket, saved }
+}
 
 it.each([
   videoUrl,
@@ -33,11 +47,14 @@ it.each([
       .mockResolvedValueOnce(
         new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } }),
       )
-    expect(await fetchLinkMetadata(sourceUrl)).toEqual({
+    const { bucket, saved } = await saveLink(sourceUrl)
+    expect(saved.item).toMatchObject({
       description: '',
-      image: { bytes: jpeg, contentType: 'image/jpeg' },
+      image: { url: `/media/items/${saved.item.id}` },
       title: 'A film & music',
+      type: 'link',
     })
+    expect(bucket.objects.get(`items/${saved.item.id}`)).toEqual(jpeg)
     const endpoint = new URL(fetcher.mock.calls[0]?.[0])
     expect(endpoint.origin + endpoint.pathname).toBe(
       'https://www.youtube.com/oembed',
@@ -69,9 +86,9 @@ it.each([
   'returns URL-only metadata when oEmbed is unavailable or invalid (%#)',
   async response => {
     fetcher.mockResolvedValueOnce(response())
-    expect(await fetchLinkMetadata(videoUrl)).toEqual({
+    expect(await fetchLinkMetadata(videoUrl, fetchPublicUrl)).toEqual({
+      coverUrl: undefined,
       description: '',
-      image: undefined,
       title: null,
     })
     expect(fetcher).toHaveBeenCalledTimes(1)
@@ -80,8 +97,8 @@ it.each([
 
 it('returns URL-only metadata on a network timeout', async () => {
   fetcher.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
-  expect(await fetchLinkMetadata(videoUrl)).toMatchObject({
-    image: undefined,
+  expect(await fetchLinkMetadata(videoUrl, fetchPublicUrl)).toMatchObject({
+    coverUrl: undefined,
     title: null,
   })
 })
@@ -93,10 +110,8 @@ it.each([
   fetcher.mockResolvedValueOnce(
     Response.json({ thumbnail_url: thumbnailUrl, title: 'Film' }),
   )
-  expect(await fetchLinkMetadata(videoUrl)).toMatchObject({
-    image: undefined,
-    title: 'Film',
-  })
+  const { saved } = await saveLink(videoUrl)
+  expect(saved.item).toMatchObject({ image: null, title: 'Film' })
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
@@ -107,10 +122,8 @@ it('rejects thumbnails that resolve to private addresses', async () => {
   fetcher.mockResolvedValueOnce(
     Response.json({ thumbnail_url: thumbnail, title: 'Film' }),
   )
-  expect(await fetchLinkMetadata(videoUrl)).toMatchObject({
-    image: undefined,
-    title: 'Film',
-  })
+  const { saved } = await saveLink(videoUrl)
+  expect(saved.item).toMatchObject({ image: null, title: 'Film' })
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
@@ -126,10 +139,8 @@ it.each([
       Response.json({ thumbnail_url: thumbnail, title: 'Film' }),
     )
     .mockResolvedValueOnce(response())
-  expect(await fetchLinkMetadata(videoUrl)).toMatchObject({
-    image: undefined,
-    title: 'Film',
-  })
+  const { saved } = await saveLink(videoUrl)
+  expect(saved.item).toMatchObject({ image: null, title: 'Film' })
   expect(fetcher).toHaveBeenCalledTimes(2)
 })
 
@@ -143,8 +154,8 @@ it.each([
   'uses regular page fetching for unrecognized video URL %s',
   async sourceUrl => {
     fetcher.mockResolvedValueOnce(new Response('Unavailable', { status: 403 }))
-    expect(await fetchLinkMetadata(sourceUrl)).toMatchObject({
-      image: undefined,
+    expect(await fetchLinkMetadata(sourceUrl, fetchPublicUrl)).toMatchObject({
+      coverUrl: undefined,
       title: null,
     })
     expect(fetcher.mock.calls[0]?.[0]).toBe(sourceUrl)
@@ -153,7 +164,10 @@ it.each([
 
 it('validates the source URL before choosing oEmbed', async () => {
   await expect(
-    fetchLinkMetadata('https://user:pass@youtube.com/watch?v=kPr2ZfWJlbE'),
+    fetchLinkMetadata(
+      'https://user:pass@youtube.com/watch?v=kPr2ZfWJlbE',
+      fetchPublicUrl,
+    ),
   ).rejects.toThrow('public')
   expect(fetcher).not.toHaveBeenCalled()
 })
@@ -162,7 +176,7 @@ it('bounds the oEmbed title without decoding its JSON text as HTML', async () =>
   fetcher.mockResolvedValueOnce(
     Response.json({ title: ` &amp; ${'x'.repeat(600)}` }),
   )
-  const metadata = await fetchLinkMetadata(videoUrl)
+  const metadata = await fetchLinkMetadata(videoUrl, fetchPublicUrl)
   expect(metadata.title).toHaveLength(500)
   expect(metadata.title?.startsWith('&amp; ')).toBe(true)
 })

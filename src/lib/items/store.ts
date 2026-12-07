@@ -109,6 +109,14 @@ export interface SavedItem {
   item: OwnerItem
 }
 
+/**
+ * How `save` handles a matching discard entry: `'clear'` removes it (manual
+ * resave), while `'reject'` aborts the write inside the same batch and returns
+ * the matching entry (agent saves).
+ */
+export type SaveDiscardPolicy = 'clear' | 'reject'
+export type SaveOutcome = SavedItem | { discarded: DiscardEntry }
+
 interface ItemRow {
   credit_author: string | null
   credit_url: string | null
@@ -156,16 +164,28 @@ function selectItems(order: Order = 'activity') {
 // as one JSON array and expanded with json_each.
 const IN_JSON = 'IN (SELECT value FROM json_each(?))'
 
-/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hash. */
-const SOURCE_MATCH = `SELECT id FROM items
-  WHERE id = ?1 OR (?2 IS NOT NULL AND source_url = ?2)
-    OR (?3 IS NOT NULL AND content_hash = ?3)
-  ORDER BY CASE WHEN source_url = ?2 THEN 0 ELSE 1 END, created_at, id LIMIT 1`
+function bySource(urlParam: number, hashParam: number) {
+  return `(?${urlParam} IS NOT NULL AND source_url = ?${urlParam}) OR (?${hashParam} IS NOT NULL AND content_hash = ?${hashParam})`
+}
 
 const DISCARD_SELECT = `SELECT id, title, source_url AS sourceUrl,
   source_host AS sourceHost, discarded_at AS discardedAt FROM discards`
-const DISCARD_MATCH =
-  '(?1 IS NOT NULL AND source_url = ?1) OR (?2 IS NOT NULL AND content_hash = ?2)'
+const DISCARD_MATCH = bySource(1, 2)
+const DISCARD_LOOKUP = `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`
+const NOT_DISCARDED = `NOT EXISTS (SELECT 1 FROM discards WHERE ${bySource(2, 3)})`
+
+/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hash. */
+function sourceMatch(guard?: string) {
+  const where = guard
+    ? `(id = ?1 OR ${bySource(2, 3)}) AND ${guard}`
+    : `id = ?1 OR ${bySource(2, 3)}`
+  return `SELECT id FROM items
+  WHERE ${where}
+  ORDER BY CASE WHEN source_url = ?2 THEN 0 ELSE 1 END, created_at, id LIMIT 1`
+}
+
+const SOURCE_MATCH = sourceMatch()
+const SOURCE_MATCH_NOT_DISCARDED = sourceMatch(NOT_DISCARDED)
 
 /** Tags exist only while an item uses them. */
 const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
@@ -404,11 +424,18 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
   /**
    * Inserts the item unless its source is saved already (?1 new id, ?2 URL,
-   * ?3 hash). D1 runs batches one at a time, so concurrent saves of one
-   * source insert it once.
+   * ?3 hash). When `rejectDiscarded` is true, also blocks the insert if a
+   * matching discard entry exists. D1 runs batches one at a time, so
+   * concurrent saves and discards serialize cleanly.
    */
-  function insertNew(input: NewItem, match: unknown[], key: string | null) {
+  function insertNew(
+    input: NewItem,
+    match: unknown[],
+    key: string | null,
+    rejectDiscarded: boolean,
+  ) {
     const now = Date.now()
+    const discardGuard = rejectDiscarded ? ` AND ${NOT_DISCARDED}` : ''
     return db
       .prepare(`INSERT INTO items (id, type, title, description, note,
         source_url, origin, status, content_hash, image_key, image_width,
@@ -417,9 +444,8 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       SELECT ?1, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?3, ?10, ?11, ?12, ?13, ?13,
         ?14, ?15, ?16
       WHERE NOT EXISTS (
-        SELECT 1 FROM items WHERE (?2 IS NOT NULL AND source_url = ?2)
-          OR (?3 IS NOT NULL AND content_hash = ?3)
-      )`)
+        SELECT 1 FROM items WHERE ${bySource(2, 3)}
+      )${discardGuard}`)
       .bind(
         ...match,
         input.type,
@@ -449,6 +475,85 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       .first()
     if (!owned) {
       await bucket.delete(key)
+    }
+  }
+
+  function saveStatements(
+    input: NewItem,
+    match: unknown[],
+    key: string | null,
+    tags: string[],
+    reject: boolean,
+  ) {
+    const itemMatch = reject ? SOURCE_MATCH_NOT_DISCARDED : SOURCE_MATCH
+    const discardStep = reject
+      ? db.prepare(DISCARD_LOOKUP).bind(input.sourceUrl, input.contentHash)
+      : // An item and a discard entry never share a source.
+        db
+          .prepare(`DELETE FROM discards WHERE ${DISCARD_MATCH}`)
+          .bind(input.sourceUrl, input.contentHash)
+    return [
+      ...(reject ? [discardStep] : []),
+      insertNew(input, match, key, reject),
+      ...(reject ? [] : [discardStep]),
+      ...(tags.length ? linkTags(itemMatch, match, tags) : []),
+      db.prepare(`${selectItems()} WHERE i.id = (${itemMatch})`).bind(...match),
+    ]
+  }
+
+  /**
+   * Saves an item, or returns the existing item with the same source with
+   * the new tags merged in. With `'clear'` (default), saving a source removes
+   * its discard entry. With `'reject'`, a matching discard entry checked in
+   * the same batch aborts the write and returns `{ discarded }`. The image is
+   * stored only when the item is new.
+   */
+  async function save(
+    input: NewItem,
+    discardPolicy?: 'clear',
+  ): Promise<SavedItem>
+  async function save(
+    input: NewItem,
+    discardPolicy: SaveDiscardPolicy,
+  ): Promise<SaveOutcome>
+  async function save(
+    input: NewItem,
+    discardPolicy: SaveDiscardPolicy = 'clear',
+  ): Promise<SaveOutcome> {
+    const id = crypto.randomUUID()
+    const key = input.image ? `items/${id}` : null
+    const match = [id, input.sourceUrl, input.contentHash]
+    const tags = normalizeTags(input.tags)
+    const reject = discardPolicy === 'reject'
+    if (input.image && key) {
+      await bucket.put(key, input.image.bytes, {
+        httpMetadata: { contentType: input.image.contentType },
+      })
+    }
+    let saved: ItemRow | undefined
+    try {
+      const results = await db.batch<unknown>(
+        saveStatements(input, match, key, tags, reject),
+      )
+      const discarded = reject
+        ? (results[0]?.results[0] as DiscardEntry | undefined)
+        : undefined
+      if (discarded) {
+        return { discarded }
+      }
+      saved = results.at(-1)?.results[0] as ItemRow | undefined
+      if (!saved) {
+        throw new Error('The item could not be saved.')
+      }
+      return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
+    } finally {
+      if (key && saved?.id !== id) {
+        try {
+          await deleteUnusedObject(key)
+        } catch (error) {
+          console.error('Failed to clean up unused image object:', key, error)
+        }
+      }
     }
   }
 
@@ -499,45 +604,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       return results
     },
 
-    /**
-     * Saves an item, or returns the existing item with the same source with
-     * the new tags merged in. Saving a source removes its discard entry. The
-     * image is stored only when the item is new.
-     */
-    async save(input: NewItem): Promise<SavedItem> {
-      const id = crypto.randomUUID()
-      const key = input.image ? `items/${id}` : null
-      const match = [id, input.sourceUrl, input.contentHash]
-      const tags = normalizeTags(input.tags)
-      if (input.image && key) {
-        await bucket.put(key, input.image.bytes, {
-          httpMetadata: { contentType: input.image.contentType },
-        })
-      }
-      let saved: ItemRow | undefined
-      try {
-        const results = await db.batch<ItemRow>([
-          insertNew(input, match, key),
-          // An item and a discard entry never share a source.
-          db
-            .prepare(`DELETE FROM discards WHERE ${DISCARD_MATCH}`)
-            .bind(input.sourceUrl, input.contentHash),
-          ...(tags.length ? linkTags(SOURCE_MATCH, match, tags) : []),
-          db
-            .prepare(`${selectItems()} WHERE i.id = (${SOURCE_MATCH})`)
-            .bind(...match),
-        ])
-        saved = results.at(-1)?.results[0]
-        if (!saved) {
-          throw new Error('The item could not be saved.')
-        }
-        return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
-      } finally {
-        if (key && saved?.id !== id) {
-          await deleteUnusedObject(key)
-        }
-      }
-    },
+    save,
 
     /**
      * Changes the given fields of an item. Empty optional text is stored as
@@ -686,9 +753,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         return Promise.resolve(null)
       }
       return db
-        .prepare(
-          `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`,
-        )
+        .prepare(DISCARD_LOOKUP)
         .bind(source.sourceUrl, source.contentHash)
         .first<DiscardEntry>()
     },

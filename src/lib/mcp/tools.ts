@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
+import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { ITEM_TYPES } from '@/lib/items/model'
 import type { OwnerStorage } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
@@ -31,7 +32,7 @@ function result(value: unknown, origin: string) {
 export function createTools(
   storage: OwnerStorage,
   origin: string,
-  { writes }: { writes: boolean },
+  { fetchUrl, writes }: { fetchUrl?: PublicFetcher; writes: boolean },
 ) {
   const items = ownerItems(storage)
   return createMcpHandler(
@@ -121,7 +122,8 @@ export function createTools(
               'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Images: type "image" with imageUrl (or raw imageBase64 plus imageContentType) and sourceUrl for the post it came from; only the first image from a post gets sourceUrl, extra images from that post omit it and set creditUrl to the post. Pages: type "link" with sourceUrl. Notes: type "note" with note. Duplicates (same sourceUrl or image) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
             inputSchema: saveItemSchema,
           },
-          async input => result(await saveMcpItem(storage, input), origin),
+          async input =>
+            result(await saveMcpItem(storage, input, fetchUrl), origin),
         )
         registerWritePrompts(server)
         server.registerTool(

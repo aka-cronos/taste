@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { pageMetadata, validateImage } from '@/lib/items/link-metadata'
+import { pageMetadata, parseHtmlMetadata } from '@/lib/items/link-metadata'
 
 it('uses decoded Open Graph metadata with regular and Twitter fallbacks', () => {
   expect(
@@ -41,23 +41,25 @@ it('bounds extracted metadata', () => {
   ).toHaveLength(10_000)
 })
 
-it('rejects active formats and mismatched image types', () => {
-  expect(() =>
-    validateImage({
-      bytes: new TextEncoder().encode('<svg onload="alert(1)"/>'),
-      contentType: 'image/svg+xml',
-    }),
-  ).toThrow('Choose a PNG')
-  expect(() =>
-    validateImage({
-      bytes: new TextEncoder().encode('<html>not an image</html>'),
-      contentType: 'image/png',
-    }),
-  ).toThrow('Choose a PNG')
-  expect(() =>
-    validateImage({
-      bytes: new TextEncoder().encode('GIF89a'),
-      contentType: 'image/gif',
-    }),
-  ).not.toThrow()
+it('parses HTML meta tags and title while skipping comments and scripts', () => {
+  const html = `
+    <!doctype html>
+    <html>
+      <head>
+        <!-- <meta property="og:title" content="Commented"> -->
+        <script>const x = "<title>Fake</title><meta property='og:description' content='Bad'>"</script>
+        <style>/* <title>Styled</title> */</style>
+        <title>Fallback &amp; title</title>
+        <meta content="First &amp; best > all" property="og:title">
+        <meta property="og:title" content="Second">
+        <meta name='description' content='Plain &#x2605; description'>
+        <meta name=twitter:image content=/cover.png />
+      </head>
+    </html>
+  `
+  expect(parseHtmlMetadata(html)).toEqual({
+    cover: '/cover.png',
+    description: 'Plain ★ description',
+    title: 'First & best > all',
+  })
 })
