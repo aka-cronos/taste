@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { publishNote } from './support/publish-note'
 
 const INBOX_LINK = /^Inbox/u
 const INBOX_COUNT = /\d+/u
@@ -23,22 +24,9 @@ describe('bootstrap user paths', () => {
     },
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Verification 83 ${randomUUID()}`
-      await app.open('/?add=true')
-      await screen.getByRole('dialog', 'Add item').waitFor()
-      await screen
-        .getByRole('group', 'Item type')
-        .getByRole('button', 'Note')
-        .tap()
-      await screen
-        .getByRole('textbox', 'Note')
-        .fill('Synthetic verification 83 note.')
-      await screen.getByRole('textbox', 'Description').fill(label)
-      await screen.getByRole('button', 'Publish item').tap()
-      await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-      const path = await screen.getByRole('link', label).getAttribute('href')
-      if (!path) {
-        throw new Error('Published note has no detail link')
-      }
+      const path = await publishNote({ app, screen }, label, {
+        note: 'Synthetic verification 83 note.',
+      })
       ownedPaths.push(path)
       const inboxName = await screen
         .getByRole('banner')

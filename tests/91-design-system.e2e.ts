@@ -4,25 +4,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { ownedTest } from './support/owned'
+import { publishNote } from './support/publish-note'
 
 const note = `${'Verification91LongUnbrokenText'.repeat(15)}\n${Array.from({ length: 16 }, (_, index) => `Synthetic note line ${index}`).join('\n')}`
 
-const referenceTest = test.extend<{
+const referenceTest = ownedTest.extend<{
   reference: { label: string; note: string; tag: string }
 }>({
-  reference: async ({ app, screen }, use) => {
+  reference: async ({ app, ownedPaths, screen }, use) => {
     const label = `Verification 91 ${randomUUID()}`
     const tag = `verify91-${randomUUID()}`
-    await app.open('/?add=true')
-    await screen.getByRole('dialog', 'Add item').waitFor()
-    await screen.getByRole('button', 'Note').tap()
-    await screen.getByRole('textbox', 'Note').fill(note)
-    await screen.getByRole('textbox', 'Description').fill(label)
-    await screen.getByRole('combobox', 'Tags').fill(tag)
-    await screen.getByRole('combobox', 'Tags').press('Enter')
-    await screen.getByRole('button', 'Publish item').tap()
-    await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-    await screen.getByRole('link', label).waitFor()
+    ownedPaths.push(
+      await publishNote({ app, screen }, label, { note, tags: [tag] }),
+    )
     await use({ label, note, tag })
   },
 })

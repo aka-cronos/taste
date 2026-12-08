@@ -3,6 +3,7 @@ import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { ownedTest } from './support/owned'
+import { publishNote } from './support/publish-note'
 
 describe('dependency refactor user paths', { session: 'owner' }, () => {
   ownedTest(
@@ -44,27 +45,8 @@ describe('dependency refactor user paths', { session: 'owner' }, () => {
         `Target 115 ${randomUUID()}`,
         `Control 115 ${randomUUID()}`,
       ] as const
-      const publishNote = async (label: string) => {
-        await app.open('/?add=true')
-        await screen.getByRole('dialog', 'Add item').waitFor()
-        await screen
-          .getByRole('group', 'Item type')
-          .getByRole('button', 'Note')
-          .tap()
-        await screen.getByRole('textbox', 'Note').fill(label)
-        await screen.getByRole('textbox', 'Description').fill(label)
-        await screen.getByRole('button', 'Publish item').tap()
-        await screen
-          .getByRole('dialog', 'Add item')
-          .waitFor({ state: 'hidden' })
-        const path = await screen.getByRole('link', label).getAttribute('href')
-        if (!path) {
-          throw new Error('Published note has no detail link')
-        }
-        ownedPaths.push(path)
-      }
-      await publishNote(labels[0])
-      await publishNote(labels[1])
+      ownedPaths.push(await publishNote({ app, screen }, labels[0]))
+      ownedPaths.push(await publishNote({ app, screen }, labels[1]))
       await app.open(`${ownedPaths[0]}?edit=true`)
       await screen.getByRole('textbox', 'Title').waitFor()
       const edited = `Edited ${labels[0]}`

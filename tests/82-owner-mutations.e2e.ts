@@ -3,6 +3,7 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { credentials, expect } from 'e2e'
+import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type Screen = Ui['screen']
@@ -66,19 +67,10 @@ const ownedTest = test.extend<{ ownedItems: OwnedItem[] }>({
   },
 })
 
-async function publishNote(ui: OwnedUi, label: string) {
-  const { screen } = ui
-  await open(ui, '/?add=true')
-  await screen.getByRole('dialog', 'Add item').waitFor()
-  await screen.getByRole('group', 'Item type').getByRole('button', 'Note').tap()
-  await screen.getByRole('textbox', 'Note').fill(label)
-  await screen.getByRole('textbox', 'Description').fill(label)
-  await screen.getByRole('button', 'Publish item').tap()
-  await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-  const path = await screen.getByRole('link', label).getAttribute('href')
-  if (!path) {
-    throw new Error(`Published note ${label} has no detail link`)
-  }
+async function publishOwnedNote(ui: OwnedUi, label: string) {
+  const path = await publishNote(ui, label, {
+    open: target => open(ui, target),
+  })
   ui.ownedItems.push({ path })
   return path
 }
@@ -133,7 +125,7 @@ describe('owner actions', { session: 'owner' }, () => {
     'moving an item to the inbox refreshes the item and the header count',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
-      const path = await publishNote(ui, `Visibility 82 ${randomUUID()}`)
+      const path = await publishOwnedNote(ui, `Visibility 82 ${randomUUID()}`)
       await open(ui, path)
       const before = await screen
         .getByRole('banner')
@@ -162,8 +154,8 @@ describe('owner actions', { session: 'owner' }, () => {
         `Publish 82 A ${randomUUID()}`,
         `Publish 82 B ${randomUUID()}`,
       ] as const
-      await moveToInbox(ui, await publishNote(ui, labels[0]))
-      await moveToInbox(ui, await publishNote(ui, labels[1]))
+      await moveToInbox(ui, await publishOwnedNote(ui, labels[0]))
+      await moveToInbox(ui, await publishOwnedNote(ui, labels[1]))
       await open(ui, '/inbox')
       await inboxRow(screen, labels[1]).waitFor()
 
@@ -186,7 +178,7 @@ describe('owner actions', { session: 'owner' }, () => {
       const ui = { app, browser, ownedItems, screen }
       const keep = `Discard 82 keep ${randomUUID()}`
       const label = `Discard 82 ${randomUUID()}`
-      await moveToInbox(ui, await publishNote(ui, keep))
+      await moveToInbox(ui, await publishOwnedNote(ui, keep))
       await moveToInbox(ui, await publishLink(ui, label))
       await open(ui, '/inbox')
       await inboxRow(screen, label).waitFor()
@@ -215,8 +207,8 @@ describe('owner actions', { session: 'owner' }, () => {
       const ui = { app, browser, ownedItems, screen }
       const keep = `Delete 82 keep ${randomUUID()}`
       const label = `Delete 82 ${randomUUID()}`
-      await moveToInbox(ui, await publishNote(ui, keep))
-      await moveToInbox(ui, await publishNote(ui, label))
+      await moveToInbox(ui, await publishOwnedNote(ui, keep))
+      await moveToInbox(ui, await publishOwnedNote(ui, label))
       await open(ui, '/inbox')
       await inboxRow(screen, label).waitFor()
 
@@ -282,7 +274,7 @@ describe('owner actions', { session: 'owner' }, () => {
       const ui = { app, browser, ownedItems, screen }
       const before = `Edit 82 before ${randomUUID()}`
       const after = `Edit 82 after ${randomUUID()}`
-      const path = await publishNote(ui, before)
+      const path = await publishOwnedNote(ui, before)
       await open(ui, `${path}?edit=true`)
 
       await screen.getByRole('textbox', 'Title').fill(after)
@@ -300,7 +292,7 @@ describe('owner actions', { session: 'owner' }, () => {
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
       const label = `Expired mutation 82 ${randomUUID()}`
-      await open(ui, await publishNote(ui, label))
+      await open(ui, await publishOwnedNote(ui, label))
       await screen.getByRole('button', 'Move to inbox').waitFor()
       await browser.clearCookies()
 
@@ -322,7 +314,10 @@ describe('owner actions', { session: 'owner' }, () => {
     'a 401 from an owner query ends the session',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
-      await open(ui, await publishNote(ui, `Expired query 82 ${randomUUID()}`))
+      await open(
+        ui,
+        await publishOwnedNote(ui, `Expired query 82 ${randomUUID()}`),
+      )
       await screen.getByRole('button', 'Move to inbox').waitFor()
       await browser.clearCookies()
 
