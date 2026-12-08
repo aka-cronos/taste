@@ -2,23 +2,17 @@ import { randomUUID } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { ownedTest } from './support/owned'
+import { publishNote } from './support/publish-note'
 
-const referenceTest = test.extend<{ label: string }>({
-  label: async ({ app, screen }, use) => {
+const referenceTest = ownedTest.extend<{ label: string }>({
+  label: async ({ app, ownedPaths, screen }, use) => {
     const label = `Verification 110 ${randomUUID()} ${'LongTitle'.repeat(30)}`
-    await app.open('/?add=true')
-    await screen.getByRole('dialog', 'Add item').waitFor()
-    await screen
-      .getByRole('group', 'Item type')
-      .getByRole('button', 'Note')
-      .tap()
-    await screen
-      .getByRole('textbox', 'Note')
-      .fill('Synthetic verification 110 note.')
-    await screen.getByRole('textbox', 'Description').fill(label)
-    await screen.getByRole('button', 'Publish item').tap()
-    await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-    await screen.getByRole('link', label).waitFor()
+    ownedPaths.push(
+      await publishNote({ app, screen }, label, {
+        note: 'Synthetic verification 110 note.',
+      }),
+    )
     await use(label)
   },
 })
