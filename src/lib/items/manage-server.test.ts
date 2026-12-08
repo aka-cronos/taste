@@ -16,17 +16,17 @@ import {
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
+import { ownerFromHeaders, storage } from '@/test/server-env'
 
-const { ownerFromHeaders, db, bucket } = vi.hoisted(() => ({
-  bucket: { delete: vi.fn(), put: vi.fn() },
-  db: { prepare: vi.fn() },
-  ownerFromHeaders: vi.fn(),
-}))
-vi.mock('cloudflare:workers', () => ({ env: { BUCKET: bucket, DB: db } }))
-vi.mock('@/lib/auth/request', () => ({ ownerFromHeaders }))
-vi.mock('@tanstack/react-start/server', () => ({
-  getRequestHeaders: () => new Headers(),
-}))
+vi.mock('cloudflare:workers', async () =>
+  (await import('@/test/server-env')).createWorkersFake(),
+)
+vi.mock('@/lib/auth/request', async () =>
+  (await import('@/test/server-env')).createAuthRequestFake(),
+)
+vi.mock('@tanstack/react-start/server', async () =>
+  (await import('@/test/server-env')).createStartServerFake(),
+)
 
 // Owner gating is tested through the exported server functions; the fake
 // runs their declared middleware before validation and the handler.
@@ -34,8 +34,13 @@ vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
 )
 
+const db = { prepare: vi.fn() }
+const bucket = { delete: vi.fn(), put: vi.fn() }
+
 beforeEach(() => {
   vi.clearAllMocks()
+  storage.db = db as unknown as D1Database
+  storage.bucket = bucket as unknown as typeof storage.bucket
   ownerFromHeaders.mockResolvedValue(null)
 })
 it.each([
