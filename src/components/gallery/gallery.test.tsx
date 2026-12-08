@@ -238,3 +238,105 @@ it('keeps cards and their credits together when pagination changes the layout', 
     expect(within(article).getByRole('link')).toBeTruthy()
   }
 })
+
+const MIN_WIDTH_REM = /min-width:\s*(?<rem>[\d.]+)rem/u
+
+/** Makes `matchMedia` answer `min-width` queries as a viewport of `width` px. */
+function setViewport(width: number) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => {
+      const rem = MIN_WIDTH_REM.exec(query)?.groups?.rem
+      return {
+        addEventListener: () => undefined,
+        matches: rem ? width >= Number(rem) * 16 : false,
+        media: query,
+        removeEventListener: () => undefined,
+      }
+    },
+  })
+}
+
+function columnsOf(container: HTMLElement) {
+  return [
+    ...container.querySelectorAll<HTMLElement>('[data-gallery-column]'),
+  ].map(column =>
+    within(column)
+      .queryAllByRole('article')
+      .map(article => within(article).getByRole('link').ariaLabel),
+  )
+}
+
+const numbered = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...image,
+    description: `Image ${i}`,
+    id: `image-${i}`,
+  }))
+
+describe('GalleryGrid columns', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia')
+  })
+
+  it.each([
+    [2, 360],
+    [3, 700],
+    [4, 1100],
+    [5, 1400],
+  ])('fills all %i columns at %ipx, round-robin', async (count, width) => {
+    setViewport(width)
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(6),
+      nextCursor: null,
+    })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    await screen.findByRole('link', { name: 'Image 5' })
+    const columns = columnsOf(container)
+    expect(columns).toHaveLength(count)
+    columns.forEach((labels, column) => {
+      expect(labels).toEqual(
+        Array.from({ length: 6 }, (_, i) => i)
+          .filter(i => i % count === column)
+          .map(i => `Image ${i}`),
+      )
+    })
+  })
+
+  it('fills columns from the left when there are fewer items than columns', async () => {
+    setViewport(1400)
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(3),
+      nextCursor: null,
+    })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    await screen.findByRole('link', { name: 'Image 2' })
+    expect(columnsOf(container)).toEqual([
+      ['Image 0'],
+      ['Image 1'],
+      ['Image 2'],
+      [],
+      [],
+    ])
+  })
+
+  it('appends the next page round-robin without moving cards on screen', async () => {
+    setViewport(1400)
+    const items = numbered(8)
+    vi.mocked(listGallery)
+      .mockResolvedValueOnce({ items: items.slice(0, 5), nextCursor: 'next' })
+      .mockResolvedValue({ items: items.slice(5), nextCursor: null })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    const first = await screen.findByRole('link', { name: 'Image 0' })
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await screen.findByRole('link', { name: 'Image 7' })
+    expect(screen.getByRole('link', { name: 'Image 0' })).toBe(first)
+    expect(columnsOf(container)).toEqual([
+      ['Image 0', 'Image 5'],
+      ['Image 1', 'Image 6'],
+      ['Image 2', 'Image 7'],
+      ['Image 3'],
+      ['Image 4'],
+    ])
+  })
+})
