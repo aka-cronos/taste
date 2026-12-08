@@ -27,25 +27,17 @@ import {
 import { saveItemSchema, saveMcpItem } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket } from '@/test/items'
+import { ownerFromHeaders, storage } from '@/test/server-env'
 
-const { storage, ownerFromHeaders } = vi.hoisted(() => ({
-  ownerFromHeaders: vi.fn(),
-  storage: {} as { bucket: ReturnType<typeof fakeBucket>; db: D1Database },
-}))
-vi.mock('cloudflare:workers', () => ({
-  env: {
-    get BUCKET() {
-      return storage.bucket
-    },
-    get DB() {
-      return storage.db
-    },
-  },
-}))
-vi.mock('@/lib/auth/request', () => ({ ownerFromHeaders }))
-vi.mock('@tanstack/react-start/server', () => ({
-  getRequestHeaders: () => new Headers(),
-}))
+vi.mock('cloudflare:workers', async () =>
+  (await import('@/test/server-env')).createWorkersFake(),
+)
+vi.mock('@/lib/auth/request', async () =>
+  (await import('@/test/server-env')).createAuthRequestFake(),
+)
+vi.mock('@tanstack/react-start/server', async () =>
+  (await import('@/test/server-env')).createStartServerFake(),
+)
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 // Run the declared server middleware before validation and the handler.
 vi.mock('@tanstack/react-start', async () =>

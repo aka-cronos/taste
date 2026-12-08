@@ -9,26 +9,17 @@ import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket } from '@/test/items'
+import { ownerFromHeaders, storage } from '@/test/server-env'
 
-const { storage, ownerFromHeaders } = vi.hoisted(() => ({
-  ownerFromHeaders: vi.fn(),
-  storage: {} as { bucket: ReturnType<typeof fakeBucket>; db: D1Database },
-}))
-
-vi.mock('cloudflare:workers', () => ({
-  env: {
-    get BUCKET() {
-      return storage.bucket
-    },
-    get DB() {
-      return storage.db
-    },
-  },
-}))
-vi.mock('@/lib/auth/request', () => ({ ownerFromHeaders }))
-vi.mock('@tanstack/react-start/server', () => ({
-  getRequestHeaders: () => new Headers(),
-}))
+vi.mock('cloudflare:workers', async () =>
+  (await import('@/test/server-env')).createWorkersFake(),
+)
+vi.mock('@/lib/auth/request', async () =>
+  (await import('@/test/server-env')).createAuthRequestFake(),
+)
+vi.mock('@tanstack/react-start/server', async () =>
+  (await import('@/test/server-env')).createStartServerFake(),
+)
 vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
 )
