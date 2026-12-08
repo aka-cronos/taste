@@ -7,6 +7,7 @@
     "src/styles.css",
     "!src/**/*.test.tsx"
   ],
+  "codeFiles": ["src/**", "!src/test/**", "!*.test.*", "!*.spec.*"],
   "sensitiveZones": {
     "money": [],
     "access": [
