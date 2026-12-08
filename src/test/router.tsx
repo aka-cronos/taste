@@ -8,16 +8,14 @@ import {
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { act, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { prerender } from 'react-dom/static'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 
 // jsdom has no scrolling; the router scrolls to the top on every load.
 window.scrollTo = () => undefined
 
-/**
- * Renders UI that uses router links, inside a minimal router with the routes
- * those links point at.
- */
-export async function renderWithRouter(ui: ReactNode) {
+function createTestRouter(ui: ReactNode) {
   const queryClient = createQueryClient()
   queryClient.setQueryData(bootstrapKey, {
     contactUrl: null,
@@ -41,6 +39,47 @@ export async function renderWithRouter(ui: ReactNode) {
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
+  return router
+}
+
+/**
+ * Renders UI that uses router links, inside a minimal router with the routes
+ * those links point at.
+ */
+export async function renderWithRouter(ui: ReactNode) {
+  const router = createTestRouter(ui)
   await act(() => router.load())
   return render(<RouterProvider router={router as never} />)
+}
+
+/**
+ * Renders `ui` to HTML as the server does, once its data has loaded, then
+ * calls `beforeHydrate` with the server markup and hydrates it in the
+ * browser. Each side has its own router and query cache, like a page load.
+ * Resolves with the container and the errors React recovered from, such as
+ * hydration mismatches.
+ */
+export async function hydrateWithRouter(
+  ui: ReactNode,
+  beforeHydrate: (container: HTMLElement) => void = () => undefined,
+) {
+  const server = createTestRouter(ui)
+  await server.load()
+  const { prelude } = await prerender(
+    <RouterProvider router={server as never} />,
+  )
+  const container = document.createElement('div')
+  container.innerHTML = await new Response(prelude).text()
+  document.body.appendChild(container)
+  beforeHydrate(container)
+
+  const client = createTestRouter(ui)
+  await client.load()
+  const errors: unknown[] = []
+  await act(() => {
+    hydrateRoot(container, <RouterProvider router={client as never} />, {
+      onRecoverableError: error => errors.push(error),
+    })
+  })
+  return { container, errors }
 }

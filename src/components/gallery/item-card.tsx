@@ -88,7 +88,7 @@ export function ItemCard({ item }: { item: GalleryItem }) {
   const showCredit =
     item.credit && !(item.type === 'link' && creditRepeatsSource(item))
   return (
-    <article className='group/card relative mb-3 inline-block w-full break-inside-avoid align-top sm:mb-4'>
+    <article className='group/card relative'>
       <Link
         aria-label={itemLabel(item)}
         className='bg-card text-card-foreground focus-visible:ring-ring/50 hover:border-foreground/30 data-[status=active]:border-foreground/50 block overflow-hidden rounded-xl border transition-colors outline-none focus-visible:ring-3'

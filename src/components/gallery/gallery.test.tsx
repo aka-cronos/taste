@@ -5,7 +5,8 @@ import { ItemCard } from '@/components/gallery/item-card'
 import { ItemDetail } from '@/components/gallery/item-detail'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery } from '@/lib/items/server'
-import { renderWithRouter } from '@/test/router'
+import { hydrateWithRouter, renderWithRouter } from '@/test/router'
+import { setViewport } from '@/test/viewport'
 
 vi.mock('@/lib/items/server', () => ({ listGallery: vi.fn() }))
 afterEach(cleanup)
@@ -239,24 +240,6 @@ it('keeps cards and their credits together when pagination changes the layout', 
   }
 })
 
-const MIN_WIDTH_REM = /min-width:\s*(?<rem>[\d.]+)rem/u
-
-/** Makes `matchMedia` answer `min-width` queries as a viewport of `width` px. */
-function setViewport(width: number) {
-  Object.defineProperty(window, 'matchMedia', {
-    configurable: true,
-    value: (query: string) => {
-      const rem = MIN_WIDTH_REM.exec(query)?.groups?.rem
-      return {
-        addEventListener: () => undefined,
-        matches: rem ? width >= Number(rem) * 16 : false,
-        media: query,
-        removeEventListener: () => undefined,
-      }
-    },
-  })
-}
-
 function columnsOf(container: HTMLElement) {
   return [
     ...container.querySelectorAll<HTMLElement>('[data-gallery-column]'),
@@ -275,10 +258,6 @@ const numbered = (count: number) =>
   }))
 
 describe('GalleryGrid columns', () => {
-  afterEach(() => {
-    Reflect.deleteProperty(window, 'matchMedia')
-  })
-
   it.each([
     [2, 360],
     [3, 700],
@@ -339,4 +318,36 @@ describe('GalleryGrid columns', () => {
       ['Image 4'],
     ])
   })
+})
+
+const LAYOUT = 'div:has(> [data-gallery-column])'
+
+it('renders every layout on the server and hydrates the visible one in place', async () => {
+  vi.mocked(listGallery).mockResolvedValue({
+    items: numbered(6),
+    nextCursor: null,
+  })
+  // The server can't know the viewport: it renders a layout per breakpoint
+  // and CSS shows the one that fits.
+  let served: Element[] = []
+  const { container, errors } = await hydrateWithRouter(
+    <GalleryGrid filters={{}} />,
+    html => {
+      served = [...html.querySelectorAll(LAYOUT)]
+      setViewport(1100)
+    },
+  )
+  expect(
+    served.map(
+      layout => layout.querySelectorAll('[data-gallery-column]').length,
+    ),
+  ).toEqual([2, 3, 4, 5])
+  expect(errors).toEqual([])
+  // Hydration keeps the layout CSS showed, node for node, and drops the rest.
+  const [, , lg] = served
+  expect(lg?.className).toContain('lg:grid')
+  expect([...container.querySelectorAll(LAYOUT)]).toEqual([lg])
+  expect(container.querySelectorAll(LAYOUT)[0]).toBe(lg)
+  expect(lg?.querySelectorAll('article')).toHaveLength(6)
+  container.remove()
 })
