@@ -17,7 +17,7 @@ function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
     <div className='@container'>
       <img
         alt={alt}
-        className='bg-muted block h-auto max-h-[150cqw] w-full object-cover object-center'
+        className='bg-muted block h-auto w-full object-cover object-center'
         decoding='async'
         height={image.height ?? undefined}
         loading='lazy'
