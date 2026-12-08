@@ -5,7 +5,8 @@ import { ItemCard } from '@/components/gallery/item-card'
 import { ItemDetail } from '@/components/gallery/item-detail'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery } from '@/lib/items/server'
-import { renderWithRouter } from '@/test/router'
+import { hydrateWithRouter, renderWithRouter } from '@/test/router'
+import { setViewport } from '@/test/viewport'
 
 vi.mock('@/lib/items/server', () => ({ listGallery: vi.fn() }))
 afterEach(cleanup)
@@ -237,4 +238,116 @@ it('keeps cards and their credits together when pagination changes the layout', 
     expect(within(article).getByText('Ana')).toBeTruthy()
     expect(within(article).getByRole('link')).toBeTruthy()
   }
+})
+
+function columnsOf(container: HTMLElement) {
+  return [
+    ...container.querySelectorAll<HTMLElement>('[data-gallery-column]'),
+  ].map(column =>
+    within(column)
+      .queryAllByRole('article')
+      .map(article => within(article).getByRole('link').ariaLabel),
+  )
+}
+
+const numbered = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...image,
+    description: `Image ${i}`,
+    id: `image-${i}`,
+  }))
+
+describe('GalleryGrid columns', () => {
+  it.each([
+    [2, 360],
+    [3, 700],
+    [4, 1100],
+    [5, 1400],
+  ])('fills all %i columns at %ipx, round-robin', async (count, width) => {
+    setViewport(width)
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(6),
+      nextCursor: null,
+    })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    await screen.findByRole('link', { name: 'Image 5' })
+    const columns = columnsOf(container)
+    expect(columns).toHaveLength(count)
+    columns.forEach((labels, column) => {
+      expect(labels).toEqual(
+        Array.from({ length: 6 }, (_, i) => i)
+          .filter(i => i % count === column)
+          .map(i => `Image ${i}`),
+      )
+    })
+  })
+
+  it('fills columns from the left when there are fewer items than columns', async () => {
+    setViewport(1400)
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(3),
+      nextCursor: null,
+    })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    await screen.findByRole('link', { name: 'Image 2' })
+    expect(columnsOf(container)).toEqual([
+      ['Image 0'],
+      ['Image 1'],
+      ['Image 2'],
+      [],
+      [],
+    ])
+  })
+
+  it('appends the next page round-robin without moving cards on screen', async () => {
+    setViewport(1400)
+    const items = numbered(8)
+    vi.mocked(listGallery)
+      .mockResolvedValueOnce({ items: items.slice(0, 5), nextCursor: 'next' })
+      .mockResolvedValue({ items: items.slice(5), nextCursor: null })
+    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    const first = await screen.findByRole('link', { name: 'Image 0' })
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await screen.findByRole('link', { name: 'Image 7' })
+    expect(screen.getByRole('link', { name: 'Image 0' })).toBe(first)
+    expect(columnsOf(container)).toEqual([
+      ['Image 0', 'Image 5'],
+      ['Image 1', 'Image 6'],
+      ['Image 2', 'Image 7'],
+      ['Image 3'],
+      ['Image 4'],
+    ])
+  })
+})
+
+const LAYOUT = 'div:has(> [data-gallery-column])'
+
+it('renders every layout on the server and hydrates the visible one in place', async () => {
+  vi.mocked(listGallery).mockResolvedValue({
+    items: numbered(6),
+    nextCursor: null,
+  })
+  // The server can't know the viewport: it renders a layout per breakpoint
+  // and CSS shows the one that fits.
+  let served: Element[] = []
+  const { container, errors } = await hydrateWithRouter(
+    <GalleryGrid filters={{}} />,
+    html => {
+      served = [...html.querySelectorAll(LAYOUT)]
+      setViewport(1100)
+    },
+  )
+  expect(
+    served.map(
+      layout => layout.querySelectorAll('[data-gallery-column]').length,
+    ),
+  ).toEqual([2, 3, 4, 5])
+  expect(errors).toEqual([])
+  // Hydration keeps the layout CSS showed, node for node, and drops the rest.
+  const [, , lg] = served
+  expect(lg?.className).toContain('lg:grid')
+  expect([...container.querySelectorAll(LAYOUT)]).toEqual([lg])
+  expect(container.querySelectorAll(LAYOUT)[0]).toBe(lg)
+  expect(lg?.querySelectorAll('article')).toHaveLength(6)
+  container.remove()
 })

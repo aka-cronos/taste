@@ -7,10 +7,13 @@ function canMatch() {
 }
 
 /**
- * Whether `query` matches the viewport. Returns `fallback` on the server and
- * where `matchMedia` is unavailable.
+ * Whether `query` matches the viewport. Returns `fallback` on the server,
+ * while hydrating, and where `matchMedia` is unavailable. A `null` fallback
+ * tells those cases apart from a known answer.
  */
-export function useMediaQuery(query: string, fallback = false) {
+export function useMediaQuery(query: string, fallback?: boolean): boolean
+export function useMediaQuery(query: string, fallback: null): boolean | null
+export function useMediaQuery(query: string, fallback: boolean | null = false) {
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (!canMatch()) {

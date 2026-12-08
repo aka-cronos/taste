@@ -88,20 +88,16 @@ async function publishSyntheticImage(
 async function cardImageMetrics(browser: Browser, label: string) {
   return await browser.evaluate(async itemLabel => {
     const link = [...document.querySelectorAll('article a')].find(
-      a => a.getAttribute('aria-label') === itemLabel,
+      a =>
+        a.getAttribute('aria-label') === itemLabel &&
+        a.getClientRects().length > 0,
     )
     const img = link?.querySelector('img')
     if (!img) {
       throw new Error(`Image missing for card "${itemLabel}"`)
     }
-    if (!img.complete) {
-      await new Promise<void>((resolve, reject) => {
-        img.addEventListener('load', () => resolve(), { once: true })
-        img.addEventListener('error', () => reject(new Error('Image failed')), {
-          once: true,
-        })
-      })
-    }
+    img.loading = 'eager'
+    await img.decode()
     const rect = img.getBoundingClientRect()
     const style = getComputedStyle(img)
     return {
@@ -146,21 +142,20 @@ function expectCapped(metrics: Awaited<ReturnType<typeof cardImageMetrics>>) {
 
 async function galleryMetrics(browser: Browser) {
   return await browser.evaluate(async () => {
+    const images = [
+      ...document.querySelectorAll<HTMLImageElement>('article img'),
+    ].filter(img => img.getClientRects().length > 0)
     await Promise.all(
-      [...document.querySelectorAll<HTMLImageElement>('article img')].map(
-        async img => {
-          img.loading = 'eager'
-          await img.decode()
-        },
-      ),
+      images.map(async img => {
+        img.loading = 'eager'
+        await img.decode()
+      }),
     )
     await new Promise(requestAnimationFrame)
-    return [...document.querySelectorAll<HTMLImageElement>('article img')].map(
-      img => {
-        const rect = img.getBoundingClientRect()
-        return { ratio: rect.height / rect.width, x: rect.x }
-      },
-    )
+    return images.map(img => {
+      const rect = img.getBoundingClientRect()
+      return { ratio: rect.height / rect.width, x: rect.x }
+    })
   })
 }
 
