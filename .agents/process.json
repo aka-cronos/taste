@@ -19,7 +19,9 @@
       "src/routes/test-login.tsx",
       "src/lib/items/media.ts",
       "src/routes/media/**",
-      "src/lib/items/item-view.ts"
+      "src/lib/items/item-view.ts",
+      "!*.test.ts",
+      "!*.test.tsx"
     ],
     "migrations": ["migrations/**"]
   },
