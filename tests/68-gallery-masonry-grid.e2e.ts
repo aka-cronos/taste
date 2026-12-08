@@ -208,8 +208,9 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
         const comparison = await browser.evaluate(async () => {
           const frame = document.createElement('iframe')
           frame.sandbox.add('allow-same-origin')
-          frame.style.cssText =
-            'position:fixed;inset:0;width:100%;height:100%;border:0'
+          // Size the frame to the full viewport, scrollbar included, so its
+          // own viewport (and scrollbar) matches the live page's.
+          frame.style.cssText = `position:fixed;top:0;left:0;width:${window.innerWidth}px;height:${window.innerHeight}px;border:0`
           const loaded = new Promise<void>(resolve =>
             frame.addEventListener('load', () => resolve(), { once: true }),
           )
