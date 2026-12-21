@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, test } from '@e2e-dev/web'
+import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { inboxWriterTest, test } from './support/inbox'
 import { ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -22,25 +23,29 @@ const referenceTest = ownedTest.extend<{
   },
 })
 
-const imageTest = test.extend<{ imageFile: string }>({
-  imageFile: async ({ app }, use) => {
-    await app.open('/?add=true')
-    const directory = await mkdtemp(join(tmpdir(), 'taste-91-'))
-    const path = join(directory, 'verification.png')
-    await writeFile(
-      path,
-      Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
-        'base64',
-      ),
-    )
-    try {
-      await use(path)
-    } finally {
-      await rm(directory, { force: true, recursive: true })
-    }
-  },
-})
+const withImageFile = (base: typeof test) =>
+  base.extend<{ imageFile: string }>({
+    imageFile: async ({ app }, use) => {
+      await app.open('/?add=true')
+      const directory = await mkdtemp(join(tmpdir(), 'taste-91-'))
+      const path = join(directory, 'verification.png')
+      await writeFile(
+        path,
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      )
+      try {
+        await use(path)
+      } finally {
+        await rm(directory, { force: true, recursive: true })
+      }
+    },
+  })
+
+const imageTest = withImageFile(test)
+const inboxWriterImageTest = withImageFile(inboxWriterTest)
 
 describe('design system user paths', { session: 'owner' }, () => {
   referenceTest(
@@ -177,7 +182,7 @@ describe('design system user paths', { session: 'owner' }, () => {
     },
   )
 
-  imageTest(
+  inboxWriterImageTest(
     'discarded images retain their label after reload',
     async ({ app, browser, imageFile, screen }) => {
       const label = `Discard91${randomUUID()}${'LongUnbrokenTitle'.repeat(7)}`

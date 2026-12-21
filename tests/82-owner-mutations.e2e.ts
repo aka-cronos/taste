@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { WebFixtures } from '@e2e-dev/web'
-import { describe, test } from '@e2e-dev/web'
+import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { credentials, expect } from 'e2e'
+import {
+  inboxCountTest,
+  inboxLinkWithCount,
+  inboxWriterTest,
+  readInboxCount,
+  test,
+} from './support/inbox'
 import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
@@ -14,7 +21,6 @@ interface OwnedItem {
 type OwnedUi = Ui & { ownedItems: OwnedItem[] }
 
 const inboxLink = /^Inbox,/u
-const digits = /\d+/u
 
 // Opens a page and waits for the network to settle before checking its controls.
 async function open({ app, browser }: Ui, path: string) {
@@ -43,29 +49,34 @@ async function removeOwnedItem(ui: Ui, item: OwnedItem) {
   }
 }
 
-const ownedTest = test.extend<{ ownedItems: OwnedItem[] }>({
-  ownedItems: async ({ app, browser, screen }, use) => {
-    const items: OwnedItem[] = []
-    const cookies = await browser.cookies()
-    try {
-      await use(items)
-    } finally {
-      await browser.setCookies(cookies)
-      const removeNext = async (index: number): Promise<void> => {
-        const item = items[index]
-        if (!item) {
-          return
+const withOwnedItems = (base: typeof test) =>
+  base.extend<{ ownedItems: OwnedItem[] }>({
+    ownedItems: async ({ app, browser, screen }, use) => {
+      const items: OwnedItem[] = []
+      const cookies = await browser.cookies()
+      try {
+        await use(items)
+      } finally {
+        await browser.setCookies(cookies)
+        const removeNext = async (index: number): Promise<void> => {
+          const item = items[index]
+          if (!item) {
+            return
+          }
+          try {
+            await removeOwnedItem({ app, browser, screen }, item)
+          } finally {
+            await removeNext(index + 1)
+          }
         }
-        try {
-          await removeOwnedItem({ app, browser, screen }, item)
-        } finally {
-          await removeNext(index + 1)
-        }
+        await removeNext(0)
       }
-      await removeNext(0)
-    }
-  },
-})
+    },
+  })
+
+const ownedTest = withOwnedItems(test)
+const ownedInboxWriterTest = withOwnedItems(inboxWriterTest)
+const ownedInboxCountTest = withOwnedItems(inboxCountTest)
 
 async function publishOwnedNote(ui: OwnedUi, label: string) {
   const path = await publishNote(ui, label, {
@@ -116,22 +127,14 @@ function inboxRow(screen: Screen, label: string) {
     .filter({ has: screen.getByRole('link', label) })
 }
 
-function itemsLabel(count: number) {
-  return `Inbox, ${count} ${count === 1 ? 'item' : 'items'}`
-}
-
 describe('owner actions', { session: 'owner' }, () => {
-  ownedTest(
+  ownedInboxCountTest(
     'moving an item to the inbox refreshes the item and the header count',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
       const path = await publishOwnedNote(ui, `Visibility 82 ${randomUUID()}`)
       await open(ui, path)
-      const before = await screen
-        .getByRole('banner')
-        .getByRole('link', inboxLink)
-        .getAttribute('aria-label')
-      const count = Number(before?.match(digits)?.[0] ?? 0)
+      const before = await readInboxCount(screen)
 
       await screen.getByRole('button', 'Move to inbox').tap()
 
@@ -139,14 +142,12 @@ describe('owner actions', { session: 'owner' }, () => {
       await expect(
         screen.getByText('Inbox · only you can see this'),
       ).toBeVisible()
-      await expect(
-        screen.getByRole('banner').getByRole('link', itemsLabel(count + 1)),
-      ).toBeVisible()
+      await expect(inboxLinkWithCount(screen, before + 1)).toBeVisible()
       await app.screenshot('1-visibility-refresh')
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'inbox toasts show the count the server returned: publish',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
@@ -172,7 +173,7 @@ describe('owner actions', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'inbox toasts show the count the server returned: discard',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
@@ -201,7 +202,7 @@ describe('owner actions', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'inbox toasts show the count the server returned: delete',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
@@ -225,7 +226,7 @@ describe('owner actions', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'discarded toasts show the count the server returned: forget',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }

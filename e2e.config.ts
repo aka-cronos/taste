@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { web } from '@e2e-dev/web'
 import type { E2EConfig } from 'e2e'
+import { inboxLock } from './tests/support/inbox-lock.ts'
 
 // Point APP_URL at a running app to reuse it; otherwise the runner starts
 // the dev server on a free port, so worktrees and CI never collide.
@@ -32,6 +33,8 @@ export default {
       username: fromEnv('OWNER_EMAIL') || 'owner@example.com',
     },
   },
+  // Keeps the flows that count the inbox apart from the flows that write it.
+  services: { inboxLock },
   targets: [
     {
       app: appUrl

@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { inboxLinkWithCount, readInboxCount } from './support/inbox'
+import { ownedInboxCountTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
-
-const INBOX_LINK = /^Inbox/u
-const INBOX_COUNT = /\d+/u
 
 describe('bootstrap user paths', () => {
   test('an unset contact URL leaves the removal link hidden', async ({
@@ -17,7 +15,7 @@ describe('bootstrap user paths', () => {
     await expect(screen.getByRole('link', 'Request removal')).toBeHidden()
   })
 
-  ownedTest(
+  ownedInboxCountTest(
     'the header inbox count includes an item moved to the inbox after reload',
     {
       session: 'owner',
@@ -28,11 +26,7 @@ describe('bootstrap user paths', () => {
         note: 'Synthetic verification 83 note.',
       })
       ownedPaths.push(path)
-      const inboxName = await screen
-        .getByRole('banner')
-        .getByRole('link', INBOX_LINK)
-        .getAttribute('aria-label')
-      const before = Number(inboxName?.match(INBOX_COUNT)?.[0] ?? 0)
+      const before = await readInboxCount(screen)
       await browser.goto(new URL(path, app.baseUrl).href, {
         waitUntil: 'networkidle',
       })
@@ -44,14 +38,8 @@ describe('bootstrap user paths', () => {
       await screen.getByRole('link', label).waitFor()
       await browser.reload()
       await screen.getByRole('link', label).waitFor()
-      const count = before + 1
 
-      await expect(
-        screen.getByRole(
-          'link',
-          `Inbox, ${count} ${count === 1 ? 'item' : 'items'}`,
-        ),
-      ).toBeVisible()
+      await expect(inboxLinkWithCount(screen, before + 1)).toBeVisible()
       await expect(screen.getByRole('link', label)).toBeVisible()
     },
   )
