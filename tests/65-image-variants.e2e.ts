@@ -8,6 +8,9 @@ import { ownedTest, waitForItemInteractivity } from './support/owned'
 
 const LOAD_ORIGINAL_BUTTON = /Load original \(/u
 
+/** Stops a cursor that never ends; far above any local database. */
+const MAX_BACKFILL_BATCHES = 50
+
 async function dropFile(
   app: { open: (path?: string) => Promise<void> },
   browser: Browser,
@@ -542,16 +545,15 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       clearVariantsInDb(id)
 
       await app.open(path)
-      const rawRuns = await browser.evaluate(async () => {
-        const first = await fetch('/api/image-variants', {
-          method: 'POST',
-        }).then(r => r.text())
-        const second = await fetch('/api/image-variants', {
-          method: 'POST',
-        }).then(r => r.text())
-        return { first, second }
-      })
-      const parseBackfill = (text: string) => {
+      const runBackfill = async (after: string) => {
+        const text = await browser.evaluate(
+          async cursor =>
+            await fetch(
+              `/api/image-variants?after=${encodeURIComponent(cursor)}`,
+              { method: 'POST' },
+            ).then(r => r.text()),
+          after,
+        )
         const parsed: {
           failed: string[]
           next: string | null
@@ -559,11 +561,32 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         } = JSON.parse(text)
         return parsed
       }
-      const firstRun = parseBackfill(rawRuns.first)
-      const secondRun = parseBackfill(rawRuns.second)
-      expect(firstRun.failed).toEqual([])
-      expect(firstRun.processed).toBeGreaterThanOrEqual(1)
-      expect(secondRun).toEqual({ failed: [], next: null, processed: 0 })
+
+      // The local database may hold other unsettled images, and each request
+      // settles one batch, so follow `next` until every image was tried.
+      const failed: string[] = []
+      let processed = 0
+      let next: string | null = ''
+      for (
+        let batch = 0;
+        next !== null && batch < MAX_BACKFILL_BATCHES;
+        batch += 1
+      ) {
+        // biome-ignore lint/performance/noAwaitInLoops: each batch starts from the cursor the previous one returned
+        const { next: following, ...run } = await runBackfill(next)
+        failed.push(...run.failed)
+        processed += run.processed
+        next = following
+      }
+      expect(next).toBeNull()
+      expect(failed).toEqual([])
+      expect(processed).toBeGreaterThanOrEqual(1)
+
+      expect(await runBackfill('')).toEqual({
+        failed: [],
+        next: null,
+        processed: 0,
+      })
 
       await app.open(path)
       await expect(
