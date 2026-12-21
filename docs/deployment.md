@@ -66,6 +66,8 @@ New images get their lighter versions when they are saved. Images saved before t
    } while (after)
    ```
 
+The endpoint answers 403 unless the `Origin` header is the site's own origin. The browser sends it for you; from `curl`, add it next to the owner's session cookie: `-H "Origin: https://<site>"`.
+
 Each request handles up to 10 images and reports how many it processed and the ids of those that failed; the reason is in Workers Logs. Every PNG, JPEG or WebP image uses two transformations. With more than 2,500 images on the free plan, the rest fail until the next month: run it again then.
 
 ## Shared Preview resources

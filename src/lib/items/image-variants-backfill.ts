@@ -25,6 +25,10 @@ interface BackfillOptions {
  * Generates the variants of one batch of images saved without them: before
  * variants existed, or while the Images binding failed. Owner only, and safe
  * to run again: settled images are never picked up twice.
+ *
+ * The session cookie also travels with requests from same-site pages, and a
+ * raw route gets none of the CSRF checks server functions have, so `Origin`
+ * must be this site's.
  */
 export async function handleVariantBackfill({
   bucket,
@@ -34,6 +38,13 @@ export async function handleVariantBackfill({
   request,
 }: BackfillOptions): Promise<Response> {
   const headers = { 'cache-control': 'no-store' }
+  const url = new URL(request.url)
+  if (request.headers.get('origin') !== url.origin) {
+    return new Response('Send this from the site itself.', {
+      headers,
+      status: 403,
+    })
+  }
   if (!(await isOwner())) {
     return new Response('Sign in as the owner to do this.', {
       headers,
@@ -41,7 +52,7 @@ export async function handleVariantBackfill({
     })
   }
   const items = ownerItems({ bucket, db })
-  const after = new URL(request.url).searchParams.get('after') ?? ''
+  const after = url.searchParams.get('after') ?? ''
   const pending = await items.withoutVariants(after, BATCH_SIZE)
   const failed: string[] = []
   for (const { id, key } of pending) {

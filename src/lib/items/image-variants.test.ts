@@ -257,6 +257,7 @@ describe('the backfill', () => {
     after?: string,
     isOwner = true,
     binding: Images = images,
+    headers: HeadersInit = { origin: 'https://taste.test' },
   ) =>
     handleVariantBackfill({
       bucket: test.bucket,
@@ -265,7 +266,7 @@ describe('the backfill', () => {
       isOwner: () => Promise.resolve(isOwner),
       request: new Request(
         `https://taste.test/api/image-variants${after ? `?after=${after}` : ''}`,
-        { method: 'POST' },
+        { headers, method: 'POST' },
       ),
     })
   const pass = async (binding: Images = images) => {
@@ -287,6 +288,32 @@ describe('the backfill', () => {
     await addItem(test.store, { image: imageOf('image/png'), type: 'image' })
     expect((await run(undefined, false)).status).toBe(401)
     expect(images.info).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, HeadersInit]>([
+    ['another site', { origin: 'https://evil.example' }],
+    ['a sibling subdomain', { origin: 'https://other.taste.test' }],
+    ['another scheme', { origin: 'http://taste.test' }],
+    ['another port', { origin: 'https://taste.test:8443' }],
+    ['an opaque origin', { origin: 'null' }],
+    ['no origin', {}],
+  ])('refuses the owner from %s', async (_, headers) => {
+    await addItem(test.store, { image: imageOf('image/png'), type: 'image' })
+    const response = await run(undefined, true, images, headers)
+    expect(response.status).toBe(403)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(images.info).not.toHaveBeenCalled()
+  })
+
+  it('serves the owner from the same origin', async () => {
+    await addItem(test.store, { image: imageOf('image/png'), type: 'image' })
+    const response = await run()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      failed: [],
+      next: null,
+      processed: 1,
+    })
   })
 
   it('gives saved images their variants once, over several batches', async () => {
