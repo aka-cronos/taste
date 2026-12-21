@@ -134,24 +134,39 @@ export function ItemEditor({
       changeItemVisibility({ data: { id: initial.id, status: 'inbox' } }),
     onSuccess: () => toast.success('Moved to inbox.'),
   })
-  const remove = useMutation({
+  // Leave the deleted detail before MutationCache.onSuccess refetches it.
+  const onRemoved = async () => {
+    setConfirmDelete(false)
+    await onActed('delete')
+  }
+  const removeFromInbox = useInboxAction({ mutationKey, onDone: onRemoved })
+  const removePublished = useMutation({
     mutationKey,
     mutationFn: async () => {
       await permanentlyDeleteItem({ data: { id: initial.id } })
-      // Leave the deleted detail before MutationCache.onSuccess refetches it.
-      setConfirmDelete(false)
       toast.success('Item permanently deleted.')
-      await onActed('delete')
+      await onRemoved()
     },
   })
-  const actionBusy = publish.busy || moveToInbox.isPending || remove.isPending
+  const remove =
+    status === 'inbox'
+      ? {
+          ...removeFromInbox,
+          run: () => removeFromInbox.run('delete', [initial.id]),
+        }
+      : {
+          busy: removePublished.isPending,
+          error: removePublished.isError
+            ? 'Could not delete the item. Please try again.'
+            : '',
+          reset: removePublished.reset,
+          run: () => removePublished.mutate(),
+        }
+  const actionBusy = publish.busy || moveToInbox.isPending || remove.busy
   const message =
     save.error || moveToInbox.error
       ? 'Could not update the item. Please try again.'
       : publish.error
-  const deleteMessage = remove.error
-    ? 'Could not delete the item. Please try again.'
-    : ''
   const form = useAppForm({
     defaultValues,
     onSubmit: async ({ value }) => {
@@ -185,7 +200,7 @@ export function ItemEditor({
       publish.run('publish', [initial.id])
     }
   }
-  const deleteLabel = remove.isPending ? 'Deleting…' : 'Delete permanently'
+  const deleteLabel = remove.busy ? 'Deleting…' : 'Delete permanently'
 
   return (
     <form.Subscribe selector={state => state.isSubmitting}>
@@ -306,7 +321,7 @@ export function ItemEditor({
                       is no trash and this cannot be undone.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
-                  {deleteMessage ? <p role='alert'>{deleteMessage}</p> : null}
+                  {remove.error ? <p role='alert'>{remove.error}</p> : null}
                   <AlertDialogFooter>
                     <AlertDialogCancel disabled={disabled}>
                       Cancel
@@ -317,7 +332,7 @@ export function ItemEditor({
                         if (isBusy()) {
                           return
                         }
-                        remove.mutate()
+                        remove.run()
                       }}
                       variant='destructive'
                     >

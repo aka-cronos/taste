@@ -16,10 +16,15 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
-import { discardInbox, publishInbox } from '@/lib/items/inbox-server'
+import {
+  deleteInbox,
+  discardInbox,
+  publishInbox,
+} from '@/lib/items/inbox-server'
 import {
   changeItemVisibility,
   getOwnerItem,
@@ -265,6 +270,33 @@ it('requires confirmation and navigates away only after deleting', async () => {
   )
   expect(await screen.findByText('Gallery home')).toBeTruthy()
   expect(permanentlyDeleteItem).toHaveBeenCalledWith({ data: { id: 'item' } })
+  expect(deleteInbox).not.toHaveBeenCalled()
+})
+it('deletes an inbox item through the inbox action, reporting the server count', async () => {
+  const success = vi.spyOn(toast, 'success')
+  // The item was already gone, for example deleted from another tab.
+  vi.mocked(deleteInbox)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(0)
+  editor = { ...editor, status: 'inbox' }
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }))
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'Permanently delete this item?',
+  })
+  const confirm = within(dialog).getByRole('button', {
+    name: 'Delete permanently',
+  })
+  fireEvent.click(confirm)
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'Could not delete. Please try again.',
+  )
+  expect(success).not.toHaveBeenCalled()
+  fireEvent.click(confirm)
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+  expect(deleteInbox).toHaveBeenLastCalledWith({ data: { ids: ['item'] } })
+  expect(success).toHaveBeenCalledExactlyOnceWith('Deleted 0 items.')
+  expect(permanentlyDeleteItem).not.toHaveBeenCalled()
 })
 it('keeps the delete dialog open when deletion fails and allows a retry', async () => {
   vi.mocked(permanentlyDeleteItem)

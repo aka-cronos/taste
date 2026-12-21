@@ -20,12 +20,13 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
-import { discardInbox, getInbox, publishInbox } from '@/lib/items/inbox-server'
 import {
-  getOwnerItem,
-  getOwnerTags,
-  permanentlyDeleteItem,
-} from '@/lib/items/manage-server'
+  deleteInbox,
+  discardInbox,
+  getInbox,
+  publishInbox,
+} from '@/lib/items/inbox-server'
+import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import type { Route as RootRoute } from '@/routes/__root'
@@ -106,9 +107,10 @@ beforeEach(() => {
     stored = stored.filter(item => !ids.includes(item.id))
     return Promise.resolve(ids.length)
   })
-  vi.mocked(permanentlyDeleteItem).mockImplementation(options => {
-    stored = stored.filter(item => item.id !== idOf(options))
-    return Promise.resolve()
+  vi.mocked(deleteInbox).mockImplementation(options => {
+    const { ids } = (options as { data: { ids: string[] } }).data
+    stored = stored.filter(item => !ids.includes(item.id))
+    return Promise.resolve(ids.length)
   })
 })
 afterEach(cleanup)
@@ -331,7 +333,7 @@ it('keeps the item and its confirmation open when a discard fails', async () => 
   expect(await drawer('Beta')).toBeTruthy()
 })
 
-it('closes the drawer after deleting instead of advancing', async () => {
+it('deletes through the inbox action and closes the drawer instead of advancing', async () => {
   const { router } = await openInbox()
   select('Alpha')
   select('Beta')
@@ -341,6 +343,8 @@ it('closes the drawer after deleting instead of advancing', async () => {
     await screen.findByRole('button', { name: 'Delete permanently' }),
   )
   await waitForNoDrawer()
+  expect(deleteInbox).toHaveBeenCalledWith({ data: { ids: ['a'] } })
+  expect(toast.success).toHaveBeenLastCalledWith('Deleted 1 item.')
   await waitFor(() =>
     expect(screen.queryByRole('link', { name: 'Alpha' })).toBeNull(),
   )
