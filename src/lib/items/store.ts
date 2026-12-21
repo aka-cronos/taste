@@ -6,26 +6,31 @@ import type {
   ItemType,
   OwnerItem,
 } from '@/lib/items/model'
+import { hostnameOf, normalizeTagName } from '@/lib/items/model'
+import type {
+  Condition,
+  ItemListInput,
+  ItemOrder,
+  ItemRow,
+  Page,
+} from '@/lib/items/read'
 import {
-  creditFor,
-  hostnameOf,
-  mediaUrl,
-  normalizeTagName,
-  safeHttpUrl,
-} from '@/lib/items/model'
-import type { GalleryFilters } from '@/lib/items/search'
-import { normalizeGalleryFilters } from '@/lib/items/search'
+  BY_ACTIVITY,
+  listItems,
+  selectItems,
+  toGalleryItem,
+  toOwnerItem,
+} from '@/lib/items/read'
 
 /**
  * The Item store: every read and write of items, tags, item tags and discard
- * entries in D1, and of item images in R2. No statement leaves this module.
+ * entries in D1, and of item images in R2. How items are read is shared with
+ * the Collection store through `read.ts`; no other statement leaves this module.
  *
  * Visitor code gets `publicItems`, which can only reach published items.
  * Owner-only code gets `ownerItems`, which can do everything else.
  */
 
-const DEFAULT_PAGE_SIZE = 48
-const MAX_PAGE_SIZE = 100
 /** The most inbox items the owner reviews at once. */
 export const INBOX_PAGE_SIZE = 100
 const DISCARDS_PAGE_SIZE = 200
@@ -55,20 +60,10 @@ export interface OwnerTag {
   name: string
 }
 
-export type ItemListInput = GalleryFilters & {
-  cursor?: string
-  limit?: number
-}
-
 export type OwnerListInput = ItemListInput & {
   /** `saved`: newest saved first, as the inbox shows. Default: activity. */
   order?: 'activity' | 'saved'
   status?: ItemStatus
-}
-
-export interface Page<T> {
-  items: T[]
-  nextCursor: string | null
 }
 
 /** An image to store with a new item. Dimensions are stored as given. */
@@ -117,48 +112,12 @@ export interface SavedItem {
 export type SaveDiscardPolicy = 'clear' | 'reject'
 export type SaveOutcome = SavedItem | { discarded: DiscardEntry }
 
-interface ItemRow {
-  credit_author: string | null
-  credit_url: string | null
-  description: string
-  id: string
-  image_height: number | null
-  image_key: string | null
-  image_width: number | null
-  note: string | null
-  origin: ItemOrigin
-  published_at: number
-  /** The timestamp the list is ordered by, for its cursor. */
-  sort_at: number
-  source_url: string | null
-  status: ItemStatus
-  /** JSON array of tag names. */
-  tags: string
-  title: string | null
-  type: ItemType
-}
-
-const ORDER_BY = {
-  activity: 'coalesce(i.published_at, i.created_at)',
+const ORDERS = {
+  activity: BY_ACTIVITY,
   // Published items always have published_at; this keeps the index usable.
-  published: 'i.published_at',
-  saved: 'i.created_at',
-} as const
-type Order = keyof typeof ORDER_BY
-
-function selectItems(order: Order = 'activity') {
-  return `SELECT
-    i.id, i.type, i.status, i.origin, i.title, i.description, i.note,
-    i.source_url, i.credit_author, i.credit_url, i.image_key, i.image_width,
-    i.image_height, coalesce(i.published_at, i.created_at) AS published_at,
-    ${ORDER_BY[order]} AS sort_at,
-    (
-      SELECT json_group_array(t.normalized_name)
-      FROM item_tags it JOIN tags t ON t.id = it.tag_id
-      WHERE it.item_id = i.id
-    ) AS tags
-  FROM items i`
-}
+  published: { ...BY_ACTIVITY, key: 'i.published_at' },
+  saved: { ...BY_ACTIVITY, key: 'i.created_at' },
+} satisfies Record<string, ItemOrder>
 
 // D1 caps a statement at 100 bound parameters, so lists (ids, tags) are bound
 // as one JSON array and expanded with json_each.
@@ -192,134 +151,9 @@ const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
   SELECT 1 FROM item_tags WHERE item_tags.tag_id = tags.id
 )`
 
-function toGalleryItem(row: ItemRow): GalleryItem {
-  return {
-    credit: creditFor({
-      creditAuthor: row.credit_author,
-      creditUrl: row.credit_url,
-      sourceUrl: row.source_url,
-    }),
-    description: row.description,
-    id: row.id,
-    image: row.image_key
-      ? {
-          height: row.image_height,
-          url: mediaUrl(row.image_key),
-          width: row.image_width,
-        }
-      : null,
-    note: row.note,
-    publishedAt: row.published_at,
-    sourceUrl: safeHttpUrl(row.source_url),
-    tags: (JSON.parse(row.tags) as string[]).sort((a, b) => a.localeCompare(b)),
-    title: row.title,
-    type: row.type,
-  }
-}
-
-function toOwnerItem(row: ItemRow): OwnerItem {
-  return {
-    ...toGalleryItem(row),
-    creditAuthor: row.credit_author,
-    creditUrl: row.credit_url,
-    origin: row.origin,
-    status: row.status,
-  }
-}
-
 /** A tag is its normalized name. */
 function normalizeTags(tags: readonly string[]) {
   return [...new Set(tags.map(normalizeTagName).filter(Boolean))]
-}
-
-interface Condition {
-  sql: string
-  values: (string | number)[]
-}
-
-/** Predicates for the gallery filters, over the item alias `i`. */
-function filterConditions(input: GalleryFilters): Condition[] {
-  const { q, tags, type } = normalizeGalleryFilters(input)
-  const conditions: Condition[] = []
-  if (q) {
-    // Treat input as words, never as FTS operators or column selectors.
-    const words = q.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []
-    conditions.push(
-      words.length
-        ? {
-            sql: 'i.id IN (SELECT item_id FROM items_fts WHERE items_fts MATCH ?)',
-            values: [words.map(word => `"${word}"`).join(' AND ')],
-          }
-        : { sql: '0', values: [] },
-    )
-  }
-  if (tags?.length) {
-    // Every tag must be on the item.
-    conditions.push({
-      sql: `NOT EXISTS (
-        SELECT 1 FROM json_each(?) wanted WHERE wanted.value NOT IN (
-          SELECT t.normalized_name FROM item_tags it
-          JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id
-        )
-      )`,
-      values: [JSON.stringify(tags)],
-    })
-  }
-  if (type) {
-    conditions.push({ sql: 'i.type = ?', values: [type] })
-  }
-  return conditions
-}
-
-function decodeCursor(cursor: string) {
-  const dot = cursor.indexOf('.')
-  const sortAt = Number(cursor.slice(0, dot))
-  const id = cursor.slice(dot + 1)
-  if (dot < 1 || !Number.isSafeInteger(sortAt) || !id) {
-    return null
-  }
-  return { id, sortAt }
-}
-
-function pageSize(limit: number | undefined) {
-  return limit !== undefined && Number.isFinite(limit)
-    ? Math.min(Math.max(1, Math.trunc(limit)), MAX_PAGE_SIZE)
-    : DEFAULT_PAGE_SIZE
-}
-
-/** One page of items, newest first by the given order. */
-async function listItems(
-  db: D1Database,
-  conditions: Condition[],
-  order: Order,
-  { cursor, limit, ...filters }: ItemListInput,
-): Promise<Page<ItemRow>> {
-  const size = pageSize(limit)
-  const column = ORDER_BY[order]
-  const all = [...conditions, ...filterConditions(filters)]
-  const after = cursor ? decodeCursor(cursor) : null
-  if (after) {
-    all.push({
-      sql: `(${column} < ? OR (${column} = ? AND i.id < ?))`,
-      values: [after.sortAt, after.sortAt, after.id],
-    })
-  }
-  const where = all.length
-    ? ` WHERE ${all.map(condition => condition.sql).join(' AND ')}`
-    : ''
-  const { results } = await db
-    .prepare(
-      `${selectItems(order)}${where} ORDER BY ${column} DESC, i.id DESC LIMIT ?`,
-    )
-    .bind(...all.flatMap(condition => condition.values), size + 1)
-    .all<ItemRow>()
-  const items = results.slice(0, size)
-  const last = items.at(-1)
-  return {
-    items,
-    nextCursor:
-      results.length > size && last ? `${last.sort_at}.${last.id}` : null,
-  }
 }
 
 const PUBLISHED: Condition = { sql: "i.status = 'published'", values: [] }
@@ -329,7 +163,7 @@ export function publicItems(db: D1Database) {
   return {
     /** Published items, newest first, one page at a time. */
     async list(input: ItemListInput = {}): Promise<GalleryPage> {
-      const page = await listItems(db, [PUBLISHED], 'published', input)
+      const page = await listItems(db, [PUBLISHED], ORDERS.published, input)
       return { ...page, items: page.items.map(toGalleryItem) }
     },
 
@@ -569,7 +403,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       const conditions = status
         ? [{ sql: 'i.status = ?', values: [status] }]
         : []
-      const page = await listItems(db, conditions, order, input)
+      const page = await listItems(db, conditions, ORDERS[order], input)
       return { ...page, items: page.items.map(toOwnerItem) }
     },
 
