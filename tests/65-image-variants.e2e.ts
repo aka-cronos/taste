@@ -1,125 +1,21 @@
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import type { Browser } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
-import type { Screen } from 'e2e'
 import { expect } from 'e2e'
+import { executeLocalSql } from './support/local-sql'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { publishImage } from './support/publish-image'
 
 const LOAD_ORIGINAL_BUTTON = /Load original \(/u
 
 /** Stops a cursor that never ends; far above any local database. */
 const MAX_BACKFILL_BATCHES = 50
 
-async function dropFile(
-  app: { open: (path?: string) => Promise<void> },
-  browser: Browser,
-  screen: Screen,
-  options: {
-    bytes?: number[]
-    height?: number
-    label: string
-    mime: string
-    name: string
-    width?: number
-  },
-) {
-  await app.open('/?add=true')
-  await screen.getByRole('dialog', 'Add item').waitFor()
-  await screen
-    .getByRole('group', 'Item type')
-    .getByRole('button', 'Image')
-    .tap()
-
-  await browser.evaluate(async opts => {
-    let blob: Blob
-    if (opts.bytes) {
-      blob = new Blob([new Uint8Array(opts.bytes)], { type: opts.mime })
-    } else {
-      const width = opts.width ?? 2400
-      const height = opts.height ?? 1600
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        throw new Error('Could not get 2D canvas context')
-      }
-      const grad = ctx.createLinearGradient(0, 0, width, height)
-      grad.addColorStop(0, '#c2410c')
-      grad.addColorStop(0.5, '#0f766e')
-      grad.addColorStop(1, '#1d4ed8')
-      ctx.fillStyle = grad
-      ctx.fillRect(0, 0, width, height)
-      for (let i = 0; i < 40; i += 1) {
-        ctx.fillStyle =
-          i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.18)'
-        ctx.fillRect(i * 55, (i * 37) % Math.max(1, height - 180), 160, 160)
-      }
-      ctx.fillStyle = '#ffffff'
-      ctx.font = 'bold 72px sans-serif'
-      ctx.fillText(opts.label, 80, Math.floor(height / 2), width - 160)
-      blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          value =>
-            value ? resolve(value) : reject(new Error('toBlob returned null')),
-          opts.mime,
-        )
-      })
-    }
-    const file = new File([blob], opts.name, { type: opts.mime })
-    const dataTransfer = new DataTransfer()
-    dataTransfer.items.add(file)
-    const button = [...document.querySelectorAll('button')].find(
-      b => b.textContent === 'Drop an image here or choose a file',
-    )
-    if (!button) {
-      throw new Error('Image drop zone is missing')
-    }
-    button.dispatchEvent(
-      new DragEvent('dragover', {
-        bubbles: true,
-        cancelable: true,
-        dataTransfer,
-      }),
-    )
-    button.dispatchEvent(
-      new DragEvent('drop', {
-        bubbles: true,
-        cancelable: true,
-        dataTransfer,
-      }),
-    )
-    return blob.size
-  }, options)
-
-  await expect(screen.getByRole('img', 'Selected upload preview')).toBeVisible()
-  await screen.getByRole('textbox', 'Description').fill(options.label)
-  await screen.getByRole('button', 'Publish item').tap()
-  await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-  const link = screen.getByRole('link', options.label)
-  await link.waitFor()
-  const path = await link.getAttribute('href')
-  if (!path) {
-    throw new Error(`Published image "${options.label}" has no detail link`)
-  }
-  return path
-}
-
 async function publishLargePng(
-  app: { open: (path?: string) => Promise<void> },
-  browser: Browser,
-  screen: Screen,
+  ui: Parameters<typeof publishImage>[0],
   ownedPaths: string[],
   label: string,
 ) {
-  const path = await dropFile(app, browser, screen, {
-    height: 1600,
-    label,
-    mime: 'image/png',
-    name: `${label}.png`,
-    width: 2400,
-  })
+  const path = await publishImage(ui, label, { height: 1600, width: 2400 })
   ownedPaths.push(path)
   return { id: path.replace('/items/', ''), path }
 }
@@ -148,19 +44,8 @@ function tinyWebpBytes(): number[] {
 }
 
 function clearVariantsInDb(id: string) {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'wrangler',
-      'd1',
-      'execute',
-      'DB',
-      '--local',
-      '--command',
-      `UPDATE items SET preview_key = NULL, display_key = NULL, variants_at = NULL WHERE id = '${id}';`,
-    ],
-    { stdio: 'pipe' },
+  executeLocalSql(
+    `UPDATE items SET preview_key = NULL, display_key = NULL, variants_at = NULL WHERE id = '${id}';`,
   )
 }
 
@@ -170,9 +55,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const largeLabel = `Variants-Large-${randomUUID()}`
       const { id: largeId } = await publishLargePng(
-        app,
-        browser,
-        screen,
+        { app, browser, screen },
         ownedPaths,
         largeLabel,
       )
@@ -224,11 +107,9 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       expect(largeStats.displayBytes).toBeLessThan(largeStats.originalBytes)
 
       const tinyLabel = `Variants-Tiny-${randomUUID()}`
-      const tinyPath = await dropFile(app, browser, screen, {
+      const tinyPath = await publishImage({ app, browser, screen }, tinyLabel, {
         bytes: tinyWebpBytes(),
-        label: tinyLabel,
         mime: 'image/webp',
-        name: `${tinyLabel}.webp`,
       })
       ownedPaths.push(tinyPath)
       const tinyId = tinyPath.replace('/items/', '')
@@ -251,9 +132,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-Views-${randomUUID()}`
       const { id, path } = await publishLargePng(
-        app,
-        browser,
-        screen,
+        { app, browser, screen },
         ownedPaths,
         label,
       )
@@ -343,11 +222,9 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     'GIFs get no variants and stay animated everywhere',
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-GIF-${randomUUID()}`
-      const path = await dropFile(app, browser, screen, {
+      const path = await publishImage({ app, browser, screen }, label, {
         bytes: animatedGifBytes(),
-        label,
         mime: 'image/gif',
-        name: `${label}.gif`,
       })
       ownedPaths.push(path)
       const id = path.replace('/items/', '')
@@ -411,9 +288,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-None-${randomUUID()}`
       const { id, path } = await publishLargePng(
-        app,
-        browser,
-        screen,
+        { app, browser, screen },
         ownedPaths,
         label,
       )
@@ -461,9 +336,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-Access-${randomUUID()}`
       const { id, path } = await publishLargePng(
-        app,
-        browser,
-        screen,
+        { app, browser, screen },
         ownedPaths,
         label,
       )
@@ -536,9 +409,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
 
       const label = `Variants-Backfill-${randomUUID()}`
       const { id, path } = await publishLargePng(
-        app,
-        browser,
-        screen,
+        { app, browser, screen },
         ownedPaths,
         label,
       )
