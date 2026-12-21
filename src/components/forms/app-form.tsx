@@ -1,4 +1,5 @@
 import { createFormHook, createFormHookContexts } from '@tanstack/react-form'
+import { useHydrated } from '@tanstack/react-router'
 import type { ComponentProps, ReactNode } from 'react'
 import { useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -345,12 +346,23 @@ function TagsField({
   )
 }
 
-function SubmitButton({ children, ...props }: ComponentProps<typeof Button>) {
+function SubmitButton({
+  children,
+  disabled,
+  ...props
+}: ComponentProps<typeof Button>) {
   const form = useFormContext()
+  // Before hydration, a click or Enter would submit the form natively: a page
+  // load that drops the form's state and can put its values in the URL.
+  const hydrated = useHydrated()
   return (
     <form.Subscribe selector={state => state.isSubmitting}>
       {busy => (
-        <Button {...props} disabled={busy || props.disabled} type='submit'>
+        <Button
+          {...props}
+          disabled={!hydrated || busy || disabled}
+          type='submit'
+        >
           {busy ? <span>Saving…</span> : <span>{children}</span>}
         </Button>
       )}

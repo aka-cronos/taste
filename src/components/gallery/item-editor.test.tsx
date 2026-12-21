@@ -17,6 +17,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ItemEditor } from '@/components/gallery/item-editor'
 import type { Owner } from '@/lib/auth/owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import {
@@ -31,6 +32,7 @@ import { getGalleryItem } from '@/lib/items/server'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import type { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
+import { hydrateWithRouter } from '@/test/router'
 
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
@@ -89,7 +91,10 @@ beforeEach(() => {
   vi.mocked(getOwnerTags).mockResolvedValue(['warm', 'poster'])
   vi.mocked(getGalleryItem).mockResolvedValue(item)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  document.body.replaceChildren()
+})
 window.scrollTo = () => undefined
 async function open(signedIn = true, url = '/items/item') {
   const queryClient = createQueryClient()
@@ -172,6 +177,33 @@ it('opens straight into the edit form from ?edit=true and drops it after saving'
   expect(screen.getByRole('button', { name: 'Edit item' })).toBeTruthy()
   expect(router.state.location.search).toEqual({})
 })
+it('does not submit the server-rendered edit form before hydration', async () => {
+  const nativeSubmit = vi.fn((event: Event) => event.preventDefault())
+  const { errors } = await hydrateWithRouter(
+    <ItemEditor initial={editor} startEditing tags={[]} />,
+    html => {
+      html.addEventListener('submit', nativeSubmit)
+      const save = screen.getByRole('button', { name: 'Save changes' })
+      expect(save.matches(':disabled')).toBe(true)
+      save.click()
+      expect(nativeSubmit).not.toHaveBeenCalled()
+      html.removeEventListener('submit', nativeSubmit)
+    },
+  )
+  expect(errors).toEqual([])
+  const save = screen.getByRole('button', { name: 'Save changes' })
+  expect(save.matches(':disabled')).toBe(false)
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Updated' },
+  })
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ title: 'Updated' }),
+    }),
+  )
+})
+
 it('hides and republishes from the same detail page', async () => {
   vi.mocked(changeItemVisibility).mockImplementation(options => {
     const data = options?.data as ItemEditorData | undefined

@@ -56,8 +56,9 @@ function TestLogin() {
         local development and CI.
       </p>
       <form.AppForm>
-        {/* POST, and disabled until hydration, so nothing typed before the
-            script loads is lost or ends up in the URL. */}
+        {/* POST, and the field disabled until hydration, so nothing typed
+            before the script loads is lost or ends up in the URL.
+            SubmitButton only blocks the submit. */}
         <form
           method='post'
           noValidate
