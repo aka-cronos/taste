@@ -24,6 +24,9 @@ import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/index'
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 
 vi.mock('@/lib/items/server', () => ({

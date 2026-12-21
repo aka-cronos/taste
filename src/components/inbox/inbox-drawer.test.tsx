@@ -36,6 +36,9 @@ import { ownerItemFor } from '@/test/owner-item'
 import { hydrateRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/inbox-server', () => ({
   deleteInbox: vi.fn(),
   discardInbox: vi.fn(),

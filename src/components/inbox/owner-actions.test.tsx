@@ -19,6 +19,9 @@ import type { OwnerItem } from '@/lib/items/model'
 import { renderWithRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),

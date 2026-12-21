@@ -1,11 +1,14 @@
+import type {
+  InfiniteData,
+  QueryKey,
+  UseSuspenseInfiniteQueryOptions,
+} from '@tanstack/react-query'
 import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { ItemCard } from '@/components/gallery/item-card'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import type { GalleryItem } from '@/lib/items/model'
-import type { GalleryFilters } from '@/lib/items/search'
-import { galleryQuery } from '@/lib/queries'
+import type { GalleryItem, GalleryPage } from '@/lib/items/model'
 
 /**
  * One layout per breakpoint: its column count and the classes that show it
@@ -79,29 +82,30 @@ function GalleryColumns({
 }
 
 /**
- * Masonry grid of gallery items, with a button to load the next page.
+ * Masonry grid of the items `query` lists, with a button to load the next page.
  *
  * The server can't know the viewport, so it renders one layout per
  * breakpoint and CSS shows the one that fits. Once hydrated, only the
  * visible layout stays mounted, with the same DOM nodes, so nothing moves.
  */
-export function GalleryGrid({ filtered = false, filters }: GalleryGridProps) {
+export function GalleryGrid<Key extends QueryKey>({
+  empty = 'Nothing here yet.',
+  filtered = false,
+  query,
+}: GalleryGridProps<Key>) {
   const {
     data,
     hasNextPage: cursor,
     isFetchingNextPage: loading,
     isFetchNextPageError: failed,
     fetchNextPage,
-  } = useSuspenseInfiniteQuery(galleryQuery(filters))
+  } = useSuspenseInfiniteQuery(query)
   const items = data.pages.flatMap(page => page.items)
   const columnCount = useColumnCount()
 
   if (items.length === 0) {
-    return (
-      <p className='text-muted-foreground py-24 text-center'>
-        {filtered ? 'No items match these filters.' : 'Nothing here yet.'}
-      </p>
-    )
+    const message = filtered ? 'No items match these filters.' : empty
+    return <p className='text-muted-foreground py-24 text-center'>{message}</p>
   }
 
   return (
@@ -136,7 +140,16 @@ export function GalleryGrid({ filtered = false, filters }: GalleryGridProps) {
   )
 }
 
-interface GalleryGridProps {
+interface GalleryGridProps<Key extends QueryKey> {
+  /** What it says when there is nothing to list. */
+  empty?: string
+  /** Filters are on, so an empty list means nothing matched. */
   filtered?: boolean
-  filters: GalleryFilters
+  query: UseSuspenseInfiniteQueryOptions<
+    GalleryPage,
+    Error,
+    InfiniteData<GalleryPage>,
+    Key,
+    string | undefined
+  >
 }

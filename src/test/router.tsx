@@ -31,6 +31,7 @@ function createTestRouter(ui: ReactNode) {
       path: '/',
     }),
     createRoute({ getParentRoute: () => rootRoute, path: '/items/$id' }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/collections' }),
     createRoute({ getParentRoute: () => rootRoute, path: '/inbox' }),
     createRoute({ getParentRoute: () => rootRoute, path: '/inbox/discarded' }),
   ])

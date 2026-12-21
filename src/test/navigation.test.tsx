@@ -37,6 +37,9 @@ vi.mock('@/lib/bootstrap', () => ({
     }),
 }))
 const state = vi.hoisted(() => ({ calls: [] as string[], owner: false }))
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',

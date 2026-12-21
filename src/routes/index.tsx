@@ -83,7 +83,7 @@ function GalleryPage() {
       />
       <GalleryGrid
         filtered={Boolean(filters.q || filters.type || filters.tags?.length)}
-        filters={filters}
+        query={galleryQuery(filters)}
       />
       <ItemDrawer />
     </main>

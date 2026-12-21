@@ -40,6 +40,9 @@ import type { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
 import { hydrateWithRouter } from '@/test/router'
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),

@@ -5,6 +5,7 @@ import { ItemCard } from '@/components/gallery/item-card'
 import { ItemDetail } from '@/components/gallery/item-detail'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery } from '@/lib/items/server'
+import { galleryQuery } from '@/lib/queries'
 import { hydrateWithRouter, renderWithRouter } from '@/test/router'
 import { setViewport } from '@/test/viewport'
 
@@ -197,7 +198,7 @@ describe('ItemDetail', () => {
 describe('GalleryGrid', () => {
   it('says so when there is nothing to show', async () => {
     vi.mocked(listGallery).mockResolvedValue({ items: [], nextCursor: null })
-    await renderWithRouter(<GalleryGrid filters={{}} />)
+    await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
     expect(await screen.findByText('Nothing here yet.')).toBeTruthy()
   })
 
@@ -208,7 +209,7 @@ describe('GalleryGrid', () => {
     vi.mocked(listGallery)
       .mockResolvedValueOnce({ items: [image, link], nextCursor: 'next' })
       .mockImplementation(loadPage)
-    await renderWithRouter(<GalleryGrid filters={{}} />)
+    await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
     expect(await screen.findByRole('link', { name: 'Restraint' })).toBeTruthy()
@@ -231,7 +232,7 @@ it('keeps cards and their credits together when pagination changes the layout', 
   vi.mocked(listGallery)
     .mockResolvedValueOnce({ items: items.slice(0, 2), nextCursor: 'next' })
     .mockImplementation(loadPage)
-  await renderWithRouter(<GalleryGrid filters={{}} />)
+  await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
   const first = await screen.findByRole('link', { name: 'Image 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
   await screen.findByRole('link', { name: 'Image 5' })
@@ -272,7 +273,9 @@ describe('GalleryGrid columns', () => {
       items: numbered(6),
       nextCursor: null,
     })
-    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    const { container } = await renderWithRouter(
+      <GalleryGrid query={galleryQuery({})} />,
+    )
     await screen.findByRole('link', { name: 'Image 5' })
     const columns = columnsOf(container)
     expect(columns).toHaveLength(count)
@@ -291,7 +294,9 @@ describe('GalleryGrid columns', () => {
       items: numbered(3),
       nextCursor: null,
     })
-    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    const { container } = await renderWithRouter(
+      <GalleryGrid query={galleryQuery({})} />,
+    )
     await screen.findByRole('link', { name: 'Image 2' })
     expect(columnsOf(container)).toEqual([
       ['Image 0'],
@@ -308,7 +313,9 @@ describe('GalleryGrid columns', () => {
     vi.mocked(listGallery)
       .mockResolvedValueOnce({ items: items.slice(0, 5), nextCursor: 'next' })
       .mockResolvedValue({ items: items.slice(5), nextCursor: null })
-    const { container } = await renderWithRouter(<GalleryGrid filters={{}} />)
+    const { container } = await renderWithRouter(
+      <GalleryGrid query={galleryQuery({})} />,
+    )
     const first = await screen.findByRole('link', { name: 'Image 0' })
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
     await screen.findByRole('link', { name: 'Image 7' })
@@ -334,7 +341,7 @@ it('renders every layout on the server and hydrates the visible one in place', a
   // and CSS shows the one that fits.
   let served: Element[] = []
   const { container, errors } = await hydrateWithRouter(
-    <GalleryGrid filters={{}} />,
+    <GalleryGrid query={galleryQuery({})} />,
     html => {
       served = [...html.querySelectorAll(LAYOUT)]
       setViewport(1100)

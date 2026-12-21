@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { LinkIcon } from 'lucide-react'
 import { itemPanelLink } from '@/components/gallery/item-panel'
 import { ShareButton } from '@/components/gallery/share-button'
+import { Badge } from '@/components/ui/badge'
 import type { GalleryImage, GalleryItem } from '@/lib/items/model'
 import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
 
@@ -70,13 +71,15 @@ function NoteBody({ item }: { item: GalleryItem }) {
 const BODIES = { image: ImageBody, link: LinkBody, note: NoteBody } as const
 
 /**
- * One item in the gallery grid, which only shows published items. Opens the
- * item in the Item panel of the route it is on.
- * Its Share button shows on hover or keyboard focus; touch screens have no
+ * One item in the gallery grid. Opens the item in the Item panel of the route
+ * it is on. Items the owner lists elsewhere may be in the inbox: those say so
+ * and, being private, can't be shared.
+ * The Share button shows on hover or keyboard focus; touch screens have no
  * hover, so they share from the drawer instead.
  */
 export function ItemCard({ item }: { item: GalleryItem }) {
   const Body = BODIES[item.type]
+  const inInbox = 'status' in item && item.status === 'inbox'
   // Link cards already show the source's hostname inside the card.
   const showCredit =
     item.credit && !(item.type === 'link' && creditRepeatsSource(item))
@@ -89,10 +92,20 @@ export function ItemCard({ item }: { item: GalleryItem }) {
       >
         <Body item={item} />
       </Link>
-      {/* A sibling of the link: buttons can't nest inside links. */}
-      <div className='pointer-events-none absolute top-2 right-2 flex opacity-0 transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 [@media(hover:none)]:hidden'>
-        <ShareButton item={item} size='icon-sm' variant='secondary' />
-      </div>
+      {inInbox ? (
+        <Badge
+          className='pointer-events-none absolute top-2 left-2'
+          variant='secondary'
+        >
+          Inbox
+        </Badge>
+      ) : null}
+      {inInbox ? null : (
+        // A sibling of the link: buttons can't nest inside links.
+        <div className='pointer-events-none absolute top-2 right-2 flex opacity-0 transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 [@media(hover:none)]:hidden'>
+          <ShareButton item={item} size='icon-sm' variant='secondary' />
+        </div>
+      )}
       {showCredit && item.credit ? (
         <p className='text-muted-foreground mt-1 truncate px-1 text-xs'>
           {item.credit.label}

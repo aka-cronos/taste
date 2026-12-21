@@ -45,6 +45,9 @@ import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 /** The share button's name in either mode. */
 const SHARE_NAME = /^(?:Share|Copy link)$/u
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 vi.mock('@/lib/items/server', () => ({
   getGalleryItem: vi.fn(),

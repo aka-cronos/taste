@@ -1,4 +1,5 @@
 import { SearchIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { startTransition, useOptimistic } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,15 +25,20 @@ import type { GalleryFilters as Filters } from '@/lib/items/search'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 
 interface GalleryFiltersProps {
+  /** More controls for the same list, after the type. */
+  children?: ReactNode
   filters: Filters
   /** May return a promise that settles once `filters` holds the change. */
   onChange: (filters: Filters) => void | Promise<void>
+  searchPlaceholder?: string
   tags: string[]
 }
 
 export function GalleryFilters({
+  children,
   filters: applied,
   onChange,
+  searchPlaceholder = 'Search',
   tags,
 }: GalleryFiltersProps) {
   // Show a change at once, so the next one builds on it while results load.
@@ -68,7 +74,7 @@ export function GalleryFilters({
                 id='gallery-search'
                 key={filters.q ?? ''}
                 name='q'
-                placeholder='Search'
+                placeholder={searchPlaceholder}
                 type='search'
               />
             </InputGroup>
@@ -98,6 +104,7 @@ export function GalleryFilters({
           ))}
         </NativeSelect>
       </Field>
+      {children}
       {filters.q || filters.type || selected.length ? (
         <Button
           className='self-start md:self-end'
