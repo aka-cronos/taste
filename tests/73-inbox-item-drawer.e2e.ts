@@ -170,6 +170,41 @@ describe('inbox item drawer', { session: 'owner' }, () => {
   )
 
   ownedTest(
+    'an inbox title click before hydration opens the drawer',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const ui = { app, browser, ownedPaths, screen }
+      const { label, path } = await createNote(ui)
+      const inbox = '/inbox'
+      const drawerPath = `${inbox}?item=${path.split('/').at(-1)}`
+      await browser.route(inbox, async route => {
+        const response = await route.fetch()
+        await route.fulfill({
+          body: await response.text(),
+          headers: {
+            'content-security-policy': "script-src 'none'",
+            'content-type': 'text/html; charset=utf-8',
+          },
+          status: response.status,
+        })
+      })
+      try {
+        await open(ui, inbox)
+        await expect(screen.getByRole('link', label)).toHaveAttribute(
+          'href',
+          drawerPath,
+        )
+      } finally {
+        await browser.unroute(inbox)
+      }
+
+      const drawer = await openDrawer(ui, label)
+
+      await expect(browser).toHaveURL(drawerPath)
+      await expect(drawer.getByRole('button', 'Edit item')).toBeVisible()
+    },
+  )
+
+  ownedTest(
     'inbox links mask the drawer and query links survive reload',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -263,9 +298,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
 
       await drawer.getByRole('button', 'Delete item').tap()
       await ui.screen.getByRole('button', 'Delete permanently').tap()
-      await ui.screen
-        .getByText('Item permanently deleted.', { exact: true })
-        .waitFor()
+      await ui.screen.getByText('Deleted 1 item.', { exact: true }).waitFor()
       ui.ownedPaths.splice(ui.ownedPaths.indexOf(path), 1)
 
       await expect(ui.browser).toHaveURL('/inbox')
