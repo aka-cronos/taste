@@ -107,7 +107,14 @@ function CollectionData({ email }: { email: string }) {
       <CollectionHeader collection={collection} />
       <GalleryFilters
         filters={filters}
-        onChange={next => navigate({ search: { ...next, sort } })}
+        onChange={update =>
+          navigate({
+            search: latest => {
+              const list = listOf(latest)
+              return { ...update(list.filters), sort: list.sort }
+            },
+          })
+        }
         searchPlaceholder='Search this collection…'
         tags={collection.tags}
       >
@@ -115,14 +122,14 @@ function CollectionData({ email }: { email: string }) {
           <FieldLabel htmlFor='collection-sort'>Sort by</FieldLabel>
           <NativeSelect
             id='collection-sort'
-            onChange={event =>
-              navigate({
-                search: {
-                  ...filters,
-                  ...collectionSortSchema.parse({ sort: event.target.value }),
-                },
+            onChange={event => {
+              const next = collectionSortSchema.parse({
+                sort: event.target.value,
               })
-            }
+              navigate({
+                search: latest => ({ ...listOf(latest).filters, ...next }),
+              })
+            }}
             value={sort ?? DEFAULT_COLLECTION_SORT}
           >
             {COLLECTION_SORTS.map(value => (

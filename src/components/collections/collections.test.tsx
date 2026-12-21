@@ -441,6 +441,35 @@ it('filters and sorts a collection from the URL, and keeps both together', async
   expect(screen.getByDisplayValue('Newest added')).toBeTruthy()
 })
 
+it('builds each filter change on the ones still loading', async () => {
+  const id = await seed('Mixed', [beta, alpha])
+  const router = await open(`/collections/${id}`)
+  const loading = deferred()
+  const list = vi.mocked(listCollectionItems)
+  const listNow = list.getMockImplementation() as typeof listCollectionItems
+  list.mockImplementationOnce(async input => {
+    await loading.promise
+    return listNow(input)
+  })
+  type('Type', 'link')
+  expect(screen.getByDisplayValue('Link')).toBeTruthy()
+  expect(router.state.resolvedLocation?.search).toEqual({})
+  type('Search', 'Beta')
+  screen.getByRole<HTMLInputElement>('searchbox').form?.requestSubmit()
+  type('Sort by', 'title-asc')
+  await chooseTag('warm')
+  expect(router.state.resolvedLocation?.search).toEqual({})
+  await act(async () => loading.resolve())
+  expect(await screen.findByText('No items match these filters.')).toBeTruthy()
+  expect(router.state.location.search).toEqual({
+    q: 'Beta',
+    sort: 'title-asc',
+    tags: ['warm'],
+    type: 'link',
+  })
+  expect(screen.queryByRole('link', { name: 'Beta' })).toBeNull()
+})
+
 it('marks inbox items and offers no Share for them', async () => {
   const id = await seed('Mixed', [alpha, beta])
   await open(`/collections/${id}`)
