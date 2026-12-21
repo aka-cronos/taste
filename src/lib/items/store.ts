@@ -323,16 +323,25 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   }
 
   /**
-   * Deletes a new item's stored file when no item uses it: the save was a
-   * duplicate or failed. A failure that committed after all keeps it.
+   * Deletes the files a failed or superseded write stored for an item, except
+   * those its row points at: a write that committed after all keeps them.
+   * Never throws, so the write's own error is the one that surfaces.
    */
-  async function deleteUnusedObject(key: string) {
-    const owned = await db
-      .prepare('SELECT 1 FROM items WHERE image_key = ?')
-      .bind(key)
-      .first()
-    if (!owned) {
-      await bucket.delete(key)
+  async function deleteUnusedFiles(id: string, keys: string[]) {
+    try {
+      const row = await db
+        .prepare(
+          'SELECT image_key, preview_key, display_key FROM items WHERE id = ?',
+        )
+        .bind(id)
+        .first<Record<string, string | null>>()
+      const used = Object.values(row ?? {})
+      const unused = keys.filter(key => !used.includes(key))
+      if (unused.length > 0) {
+        await bucket.delete(unused)
+      }
+    } catch (error) {
+      console.error('Failed to clean up unused image files:', keys, error)
     }
   }
 
@@ -406,11 +415,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
     } finally {
       if (key && saved?.id !== id) {
-        try {
-          await deleteUnusedObject(key)
-        } catch (error) {
-          console.error('Failed to clean up unused image object:', key, error)
-        }
+        await deleteUnusedFiles(id, [key])
       }
     }
   }
@@ -481,7 +486,8 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     /**
      * Stores the variants of an item's image and settles them, so the
      * backfill skips the item from then on. Returns the item, or null when it
-     * was deleted in the meantime; its files are then deleted again.
+     * was deleted in the meantime. Files that end up unrecorded, because of
+     * that or a failure in R2 or D1, are deleted again.
      */
     async addVariants(
       id: string,
@@ -491,36 +497,47 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       const files = [
         { bytes: preview, key: keys.preview },
         { bytes: display, key: keys.display },
-      ]
-      await Promise.all(
-        files.map(({ bytes, key }) =>
-          bytes
-            ? bucket.put(key, bytes, {
-                httpMetadata: { contentType: 'image/webp' },
-              })
-            : null,
-        ),
-      )
-      const { results } = await db
-        .prepare(`UPDATE items SET preview_key = ?2, display_key = ?3,
-          original_bytes = ?4, image_width = coalesce(?5, image_width),
-          image_height = coalesce(?6, image_height), variants_at = ?7
-          WHERE id = ?1 RETURNING id`)
-        .bind(
-          id,
-          preview ? keys.preview : null,
-          display ? keys.display : null,
-          originalBytes,
-          width ?? null,
-          height ?? null,
-          Date.now(),
+      ].flatMap(({ bytes, key }) => (bytes ? [{ bytes, key }] : []))
+      let recorded = false
+      try {
+        // Every put settles before the cleanup, so none lands after it.
+        const puts = await Promise.allSettled(
+          files.map(({ bytes, key }) =>
+            bucket.put(key, bytes, {
+              httpMetadata: { contentType: 'image/webp' },
+            }),
+          ),
         )
-        .all()
-      if (results.length === 0) {
-        await bucket.delete(Object.values(keys))
-        return null
+        const failed = puts.find(put => put.status === 'rejected')
+        if (failed) {
+          throw failed.reason
+        }
+        const { results } = await db
+          .prepare(`UPDATE items SET preview_key = ?2, display_key = ?3,
+            original_bytes = ?4, image_width = coalesce(?5, image_width),
+            image_height = coalesce(?6, image_height), variants_at = ?7
+            WHERE id = ?1 RETURNING id`)
+          .bind(
+            id,
+            preview ? keys.preview : null,
+            display ? keys.display : null,
+            originalBytes,
+            width ?? null,
+            height ?? null,
+            Date.now(),
+          )
+          .all()
+        recorded = results.length > 0
+      } finally {
+        if (!recorded) {
+          // A rejected put may still have stored its file, so all keys go.
+          await deleteUnusedFiles(
+            id,
+            files.map(({ key }) => key),
+          )
+        }
       }
-      return get(id)
+      return recorded ? get(id) : null
     },
 
     /**

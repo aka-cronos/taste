@@ -48,6 +48,43 @@ const failing = () => {
   return binding
 }
 
+/** R2 stores previews, after `beforePreview`, and rejects display versions. */
+const failDisplayPut = (beforePreview?: () => Promise<unknown>) => {
+  const put = test.bucket.put.getMockImplementation()
+  test.bucket.put.mockImplementation(async (key, ...rest) => {
+    if (key.endsWith('/display') || !put) {
+      throw new Error('R2')
+    }
+    if (key.endsWith('/preview')) {
+      await beforePreview?.()
+    }
+    return put(key, ...rest)
+  })
+}
+
+/** D1 rejects the write that records variants, before or after it commits. */
+const failVariantUpdate = ({ commits }: { commits: boolean }) => {
+  const prepare = test.db.prepare.bind(test.db)
+  vi.spyOn(test.db, 'prepare').mockImplementation(sql => {
+    const statement = prepare(sql)
+    if (sql.startsWith('UPDATE items SET preview_key')) {
+      const bind = statement.bind.bind(statement)
+      statement.bind = (...values) => {
+        const bound = bind(...values)
+        const all = bound.all.bind(bound)
+        bound.all = async () => {
+          if (commits) {
+            await all()
+          }
+          throw new Error('D1')
+        }
+        return bound
+      }
+    }
+    return statement
+  })
+}
+
 describe('saving an image', () => {
   it.each(['image/png', 'image/jpeg', 'image/webp'] as const)(
     'stores the original %s with a preview and a display version',
@@ -167,15 +204,11 @@ describe('saving an image', () => {
   })
 
   it('saves the item when only its variants cannot be stored', async () => {
-    const put = test.bucket.put.getMockImplementation()
-    test.bucket.put.mockImplementation((key, ...rest) =>
-      key.endsWith('/display') || !put
-        ? Promise.reject(new Error('R2'))
-        : put(key, ...rest),
-    )
+    failDisplayPut()
     const { item } = await intake({ image: imageOf('image/png') })
     expect(await test.store.get(item.id)).toEqual(item)
     expect(item.image).not.toHaveProperty('previewUrl')
+    expect(keys()).toEqual([`items/${item.id}`])
   })
 
   it('transforms nothing for a duplicate', async () => {
@@ -377,6 +410,54 @@ describe('the backfill', () => {
     expect(result.failed.sort()).toEqual([broken.item.id, missing.id].sort())
     expect(await pass()).toEqual({ failed: [missing.id], processed: 1 })
     expect(keys()).toEqual(allKeys(broken.item.id))
+  })
+
+  it('leaves no variant files behind when D1 cannot record them', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    failVariantUpdate({ commits: false })
+    expect(await pass()).toEqual({ failed: [id], processed: 0 })
+    expect(keys()).toEqual([`items/${id}`])
+  })
+
+  it('keeps the variant files when D1 fails after recording them', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    failVariantUpdate({ commits: true })
+    expect(await pass()).toEqual({ failed: [id], processed: 0 })
+    expect((await test.store.get(id))?.image).toHaveProperty('previewUrl')
+    expect(keys()).toEqual(allKeys(id))
+  })
+
+  it('leaves no files behind when the item is deleted and a variant fails', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    failDisplayPut(() => test.store.remove([id]))
+    expect(await pass()).toEqual({ failed: [id], processed: 0 })
+    expect(await test.store.get(id)).toBeNull()
+    expect(keys()).toEqual([])
+  })
+
+  it('reports why the variants failed even when the cleanup fails too', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    failDisplayPut()
+    test.bucket.delete.mockRejectedValue(new Error('R2 delete'))
+    await expect(
+      test.store.addVariants(id, {
+        display: new Uint8Array(1),
+        originalBytes: 1000,
+        preview: new Uint8Array(1),
+      }),
+    ).rejects.toThrow(new Error('R2'))
   })
 
   it('leaves no files behind when the item is deleted meanwhile', async () => {
