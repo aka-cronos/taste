@@ -39,6 +39,70 @@ async function openDrawer({ screen }: Ui, label: string) {
 
 const discardDialog = 'Discard 1 item?'
 
+type Drawer = ReturnType<Ui['screen']['getByRole']>
+
+/** Labels of the rendered inbox rows, top to bottom. */
+function inboxOrder({ browser }: Ui) {
+  return browser.evaluate(() =>
+    Array.from(
+      document.querySelectorAll(
+        'ul[aria-label="Inbox items"] > li > [aria-label^="Select "]',
+      ),
+      row => row.getAttribute('aria-label')?.slice('Select '.length) ?? '',
+    ),
+  )
+}
+
+/**
+ * Runs `act` on the open drawer for `label` and checks the drawer moves to
+ * the row below it, or closes when it was the last row. `/inbox` is shared
+ * with items other tests and agents save, so the next row is read from the
+ * rendered list instead of assumed. Returns the label it moved to.
+ */
+async function actAndAdvance(
+  ui: Ui,
+  label: string,
+  act: (drawer: Drawer) => Promise<void>,
+) {
+  const drawer = ui.screen.getByRole('dialog', label)
+  await drawer.waitFor()
+  const order = await inboxOrder(ui)
+  expect(order).toContain(label)
+  const next = order[order.indexOf(label) + 1]
+  await act(drawer)
+  if (next === undefined) {
+    await expect(ui.browser).toHaveURL('/inbox')
+    await expect(drawer).toBeHidden()
+    return
+  }
+  await ui.screen.getByRole('dialog', next, { exact: true }).waitFor()
+  return next
+}
+
+/** Closes the drawer on `current`, when one is open. */
+async function closeDrawer(ui: Ui, current?: string) {
+  if (current === undefined) {
+    return
+  }
+  await ui.screen
+    .getByRole('dialog', current, { exact: true })
+    .getByRole('button', 'Close', { exact: true })
+    .tap()
+  await expect(ui.browser).toHaveURL('/inbox')
+}
+
+/** Shows the drawer for `label`, closing the drawer on `current` first. */
+async function showDrawer(ui: Ui, label: string, current?: string) {
+  if (current === label) {
+    return
+  }
+  await closeDrawer(ui, current)
+  await openDrawer(ui, label)
+}
+
+const publishItem = (drawer: Drawer) =>
+  drawer.getByRole('button', 'Publish item').tap()
+
 describe('inbox item drawer', { session: 'owner' }, () => {
   ownedTest(
     'gallery and inbox open the shared item panel',
@@ -162,23 +226,30 @@ describe('inbox item drawer', { session: 'owner' }, () => {
       const middle = await createNote(ui)
       const first = await createNote(ui)
       await open(ui, '/inbox')
-      const firstDrawer = await openDrawer(ui, first.label)
+      await openDrawer(ui, first.label)
 
-      await firstDrawer.getByRole('button', 'Publish item').tap()
-      const middleDrawer = screen.getByRole('dialog', middle.label)
-      await middleDrawer.getByRole('button', 'Discard item').tap()
-      await screen
-        .getByRole('alertdialog', discardDialog)
-        .getByRole('button', 'Discard', { exact: true })
-        .tap()
-      await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
+      const afterFirst = await actAndAdvance(ui, first.label, publishItem)
+      await showDrawer(ui, middle.label, afterFirst)
+      const afterMiddle = await actAndAdvance(
+        ui,
+        middle.label,
+        async drawer => {
+          await drawer.getByRole('button', 'Discard item').tap()
+          await screen
+            .getByRole('alertdialog', discardDialog)
+            .getByRole('button', 'Discard', { exact: true })
+            .tap()
+          await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
+        },
+      )
       ui.ownedPaths.splice(ui.ownedPaths.indexOf(middle.path), 1)
-      const lastDrawer = screen.getByRole('dialog', last.label)
-      await lastDrawer.getByRole('button', 'Publish item').tap()
+      await showDrawer(ui, last.label, afterMiddle)
+      const afterLast = await actAndAdvance(ui, last.label, publishItem)
+      await closeDrawer(ui, afterLast)
 
-      await expect(ui.browser).toHaveURL('/inbox')
-      await expect(lastDrawer).toBeHidden()
       await expect(screen.getByRole('link', last.label)).toHaveCount(0)
+      await expect(screen.getByRole('link', middle.label)).toHaveCount(0)
+      await expect(screen.getByRole('link', first.label)).toHaveCount(0)
     },
   )
 
@@ -230,10 +301,8 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         .poll(() => browser.evaluate(() => window.scrollY))
         .toBe(originalScroll)
 
-      const publishDrawer = await openDrawer(ui, publish.label)
-      await publishDrawer.getByRole('button', 'Publish item').tap()
-      const next = screen.getByRole('dialog', keep.label)
-      await next.getByRole('button', 'Close', { exact: true }).tap()
+      await openDrawer(ui, publish.label)
+      await closeDrawer(ui, await actAndAdvance(ui, publish.label, publishItem))
 
       await expect(browser).toHaveURL('/inbox')
       await expect(keepCheckbox).toBeChecked()
