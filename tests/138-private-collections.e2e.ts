@@ -12,6 +12,7 @@ const test = ownedTest.extend<{
     checkRequiredName?: boolean,
   ) => Promise<string>
   addToCollection: (path: string, name: string) => Promise<void>
+  expectMembershipSaved: (name: string, member: boolean) => Promise<void>
 }>({
   createCollection: async ({ app, browser, screen }, use) => {
     const paths = new Set<string>()
@@ -73,16 +74,25 @@ const test = ownedTest.extend<{
       await removeNext(0)
     }
   },
-  addToCollection: async ({ app, browser, screen }, use) => {
+  addToCollection: async ({ app, expectMembershipSaved, screen }, use) => {
     await use(async (path, name) => {
       await app.open(path)
       const field = screen.getByRole('combobox', 'Collections')
       await expect(field).toBeEditable()
       await field.fill(name)
       await screen.getByRole('option', name, { exact: true }).tap()
-      await expect(
-        browser.locator(`[aria-label="Remove from ${name}"]`),
-      ).toBeVisible()
+      await expectMembershipSaved(name, true)
+    })
+  },
+  // The chip changes while the write is still pending, and navigating then can
+  // cancel it. The field stays read-only until the write settles, and a failed
+  // write brings the old chip state back, so check the chip again afterwards.
+  expectMembershipSaved: async ({ browser, screen }, use) => {
+    await use(async (name, member) => {
+      const chip = browser.locator(`[aria-label="Remove from ${name}"]`)
+      await expect(chip).toHaveCount(member ? 1 : 0)
+      await expect(screen.getByRole('combobox', 'Collections')).toBeEditable()
+      await expect(chip).toHaveCount(member ? 1 : 0)
     })
   },
 })
@@ -108,8 +118,14 @@ describe('private collections', { session: 'owner' }, () => {
     await browser.goto(new URL(path, app.baseUrl).href, {
       waitUntil: 'networkidle',
     })
-    await screen.getByRole('button', 'Edit collection').tap()
+    const editButton = screen.getByRole('button', 'Edit collection')
     const edit = screen.getByRole('dialog', 'Edit collection')
+    await expect(async () => {
+      if (!(await edit.isVisible())) {
+        await editButton.tap()
+      }
+      await expect(edit).toBeVisible({ timeout: 1000 })
+    }).toPass()
     await edit.getByRole('textbox', 'Name').fill(renamed)
     await edit
       .getByRole('textbox', 'Description (optional)')
@@ -150,6 +166,7 @@ describe('private collections', { session: 'owner' }, () => {
     ownedPaths,
     createCollection,
     addToCollection,
+    expectMembershipSaved,
   }) => {
     const first = `First shelf ${randomUUID()}`
     const second = `Second shelf ${randomUUID()}`
@@ -179,9 +196,7 @@ describe('private collections', { session: 'owner' }, () => {
     ).toBeVisible()
 
     await browser.locator(`[aria-label="Remove from ${first}"] button`).tap()
-    await expect(
-      browser.locator(`[aria-label="Remove from ${first}"]`),
-    ).toHaveCount(0)
+    await expectMembershipSaved(first, false)
     await app.open(firstPath)
     await expect(
       screen.getByText('0 items · Private, only you can see this'),
