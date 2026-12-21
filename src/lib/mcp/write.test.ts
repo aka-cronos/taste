@@ -9,7 +9,7 @@ import {
   updateMcpItem,
 } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
-import { addItem, fakeBucket } from '@/test/items'
+import { addItem, fakeBucket, fakeImages } from '@/test/items'
 
 const fakeFetch: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -29,7 +29,11 @@ describe('MCP writes', () => {
       tags: ['POST'],
       type: 'link',
     })
-    const saved = await saveMcpItem({ bucket, db }, input, fakeFetch)
+    const saved = await saveMcpItem(
+      { bucket, db, images: fakeImages() },
+      input,
+      fakeFetch,
+    )
     expect(saved.item).toMatchObject({
       credit: { label: 'Artist' },
       description: 'Agent description',
@@ -43,7 +47,11 @@ describe('MCP writes', () => {
     await store.discard([saved.item.id])
     const [discarded] = (await store.discards()).entries
     expect(discarded).toBeDefined()
-    const rejected = saveMcpItem({ bucket, db }, input, fakeFetch)
+    const rejected = saveMcpItem(
+      { bucket, db, images: fakeImages() },
+      input,
+      fakeFetch,
+    )
     await expect(rejected).rejects.toThrow('Skip it')
     await expect(rejected).rejects.toThrow('title: Post')
     await expect(rejected).rejects.toThrow(
@@ -72,7 +80,11 @@ describe('MCP writes', () => {
       tags: ['new'],
       type: 'link',
     })
-    const saved = await saveMcpItem({ bucket, db }, input, fakeFetch)
+    const saved = await saveMcpItem(
+      { bucket, db, images: fakeImages() },
+      input,
+      fakeFetch,
+    )
     expect(saved).toMatchObject({
       duplicate: true,
       item: {
@@ -114,13 +126,13 @@ describe('MCP writes', () => {
     }
     await expect(
       saveMcpItem(
-        { bucket, db },
+        { bucket, db, images: fakeImages() },
         saveItemSchema.parse({ ...note, sourceUrl }),
         fakeFetch,
       ),
     ).rejects.toThrow('Use creditUrl')
     const saved = await saveMcpItem(
-      { bucket, db },
+      { bucket, db, images: fakeImages() },
       saveItemSchema.parse({ ...note, creditUrl: sourceUrl }),
       fakeFetch,
     )
@@ -134,7 +146,7 @@ describe('MCP writes', () => {
       },
     })
     const link = await saveMcpItem(
-      { bucket, db },
+      { bucket, db, images: fakeImages() },
       saveItemSchema.parse({ description: 'Post', sourceUrl, type: 'link' }),
       fakeFetch,
     )
@@ -144,12 +156,12 @@ describe('MCP writes', () => {
     })
     const otherUrl = 'https://example.com/other'
     await saveMcpItem(
-      { bucket, db },
+      { bucket, db, images: fakeImages() },
       saveItemSchema.parse({ ...note, creditUrl: otherUrl }),
       fakeFetch,
     )
     const otherLink = await saveMcpItem(
-      { bucket, db },
+      { bucket, db, images: fakeImages() },
       saveItemSchema.parse({
         description: 'Other post',
         sourceUrl: otherUrl,
@@ -180,7 +192,7 @@ describe('MCP writes', () => {
       const parsed = saveItemSchema.parse({ ...base, ...extra })
       // biome-ignore lint/performance/noAwaitInLoops: check each invalid payload
       await expect(
-        saveMcpItem({ bucket, db }, parsed, fakeFetch),
+        saveMcpItem({ bucket, db, images: fakeImages() }, parsed, fakeFetch),
       ).rejects.toThrow()
     }
   })
@@ -193,7 +205,7 @@ describe('MCP writes', () => {
       .mockRejectedValue(new Error('The URL could not be fetched (HTTP 404).'))
     await expect(
       saveMcpItem(
-        { bucket, db },
+        { bucket, db, images: fakeImages() },
         saveItemSchema.parse({
           description: 'Missing poster',
           imageUrl: 'https://cdn.example.com/missing.png',
@@ -217,7 +229,7 @@ describe('MCP writes', () => {
     try {
       await expect(
         saveMcpItem(
-          { bucket, db: brokenDb },
+          { bucket, db: brokenDb, images: fakeImages() },
           saveItemSchema.parse({
             description: 'A note',
             note: 'Hello',

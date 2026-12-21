@@ -8,7 +8,7 @@ import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { IMAGE_ERROR } from '@/lib/items/intake-schema'
 import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])
 const JPEG = new Uint8Array([255, 216, 255, 224, 0, 16])
@@ -19,6 +19,7 @@ const MEDIA_PATH = /^\/media\/items\//u
 
 let db: D1Database
 let bucket: ReturnType<typeof fakeBucket>
+let images: ReturnType<typeof fakeImages>
 let responses: Map<string, FetchedResource | Error>
 let fetchUrl: ReturnType<typeof vi.fn<PublicFetcher>>
 
@@ -32,6 +33,7 @@ function htmlResource(html: string): FetchedResource {
 beforeEach(() => {
   ;({ db } = createTestD1())
   bucket = fakeBucket()
+  images = fakeImages()
   responses = new Map()
   fetchUrl = vi.fn<PublicFetcher>(url => {
     const entry = responses.get(url)
@@ -49,7 +51,7 @@ beforeEach(() => {
 
 const store = () => ownerItems({ bucket, db })
 const save = (request: unknown) =>
-  intakeItem({ fetchUrl, storage: { bucket, db } }, request)
+  intakeItem({ fetchUrl, storage: { bucket, db, images } }, request)
 
 describe('intakeItem', () => {
   it('parses real HTML link metadata, resolves relative cover art, and strips URL fragments', async () => {

@@ -5,7 +5,7 @@ import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { intakeItem } from '@/lib/items/intake'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
@@ -25,7 +25,7 @@ async function saveLink(sourceUrl: string) {
   const { db } = createTestD1()
   const bucket = fakeBucket()
   const saved = await intakeItem(
-    { fetchUrl: fetchPublicUrl, storage: { bucket, db } },
+    { fetchUrl: fetchPublicUrl, storage: { bucket, db, images: fakeImages() } },
     { by: 'owner', sourceUrl, type: 'link' },
   )
   return { bucket, saved }

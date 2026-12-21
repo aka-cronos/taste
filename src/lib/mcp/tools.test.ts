@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages, imageOf, shrinkingImages } from '@/test/items'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -19,15 +19,17 @@ const PROTOCOL = '2026-07-28'
 
 let db: D1Database
 let bucket: ReturnType<typeof fakeBucket>
+let images: ReturnType<typeof fakeImages>
 
 beforeEach(() => {
   ;({ db } = createTestD1())
   bucket = fakeBucket()
+  images = fakeImages()
   vi.clearAllMocks()
 })
 
 async function tool<T>(name: string, args: object = {}): Promise<T> {
-  const response = await createTools({ bucket, db }, ORIGIN, {
+  const response = await createTools({ bucket, db, images }, ORIGIN, {
     fetchUrl,
     writes: true,
   }).fetch(
@@ -209,5 +211,24 @@ describe('MCP item tools', () => {
     await expect(
       tool('update_item', { id: 'missing', title: 'x' }),
     ).rejects.toThrow('Item not found')
+  })
+
+  it('returns absolute URLs for the lighter versions of an image', async () => {
+    images = shrinkingImages()
+    const { bytes, contentType } = imageOf('image/png')
+    const { item } = await tool<{ item: { id: string; image: object } }>(
+      'save_item',
+      {
+        description: 'Poster',
+        imageBase64: Buffer.from(bytes).toString('base64'),
+        imageContentType: contentType,
+        type: 'image',
+      },
+    )
+    expect(item.image).toMatchObject({
+      displayUrl: `${ORIGIN}/media/items/${item.id}/display`,
+      previewUrl: `${ORIGIN}/media/items/${item.id}/preview`,
+      url: `${ORIGIN}/media/items/${item.id}`,
+    })
   })
 })

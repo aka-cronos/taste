@@ -31,6 +31,8 @@
       "bucket_name": "taste-images"
     }
   ],
+  // Makes the lighter versions of saved images.
+  "images": { "binding": "IMAGES" },
   "previews": {
     "vars": {
       "CONTACT_URL": "",
@@ -51,6 +53,7 @@
         "binding": "BUCKET",
         "bucket_name": "taste-images-preview"
       }
-    ]
+    ],
+    "images": { "binding": "IMAGES" }
   }
 }

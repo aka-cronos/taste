@@ -37,8 +37,18 @@ export interface OwnerItem extends GalleryItem {
   status: ItemStatus
 }
 
+/**
+ * An item's image. The lighter versions are there only when they are smaller
+ * than the original, so views fall back to `url`.
+ */
 export interface GalleryImage {
+  /** For the item's detail: at most 2048 px on its long edge. */
+  displayUrl?: string
   height: number | null
+  originalBytes?: number
+  /** For lists: at most 800 px wide. */
+  previewUrl?: string
+  /** The original. */
   url: string
   width: number | null
 }

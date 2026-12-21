@@ -36,12 +36,15 @@ export interface ItemRow {
   credit_author: string | null
   credit_url: string | null
   description: string
+  display_key: string | null
   id: string
   image_height: number | null
   image_key: string | null
   image_width: number | null
   note: string | null
   origin: ItemOrigin
+  original_bytes: number | null
+  preview_key: string | null
   published_at: number
   /** What the list is ordered by, for its cursor. */
   sort_key: number | string
@@ -51,6 +54,23 @@ export interface ItemRow {
   tags: string
   title: string | null
   type: ItemType
+}
+
+const IMAGE_COLUMNS = [
+  'display_key',
+  'image_height',
+  'image_key',
+  'image_width',
+  'original_bytes',
+  'preview_key',
+] as const
+
+/** The columns `toGalleryImage` reads. */
+export type ImageRow = Pick<ItemRow, (typeof IMAGE_COLUMNS)[number]>
+
+/** Selects the columns of an `ImageRow` from the item alias `alias`. */
+export function imageColumns(alias: string) {
+  return IMAGE_COLUMNS.map(column => `${alias}.${column}`).join(', ')
 }
 
 /** What a list is ordered by. Ties are broken by id, in the same direction. */
@@ -73,8 +93,8 @@ export const BY_ACTIVITY: ItemOrder = {
 export function selectItems({ join = '', key }: ItemOrder = BY_ACTIVITY) {
   return `SELECT
     i.id, i.type, i.status, i.origin, i.title, i.description, i.note,
-    i.source_url, i.credit_author, i.credit_url, i.image_key, i.image_width,
-    i.image_height, coalesce(i.published_at, i.created_at) AS published_at,
+    i.source_url, i.credit_author, i.credit_url, ${imageColumns('i')},
+    coalesce(i.published_at, i.created_at) AS published_at,
     ${key} AS sort_key,
     (
       SELECT json_group_array(t.normalized_name)
@@ -84,16 +104,18 @@ export function selectItems({ join = '', key }: ItemOrder = BY_ACTIVITY) {
   FROM items i ${join}`
 }
 
-export function toGalleryImage(
-  row: Pick<ItemRow, 'image_height' | 'image_key' | 'image_width'>,
-): GalleryImage | null {
-  return row.image_key
-    ? {
-        height: row.image_height,
-        url: mediaUrl(row.image_key),
-        width: row.image_width,
-      }
-    : null
+export function toGalleryImage(row: ImageRow): GalleryImage | null {
+  if (!row.image_key) {
+    return null
+  }
+  return {
+    height: row.image_height,
+    url: mediaUrl(row.image_key),
+    width: row.image_width,
+    ...(row.display_key ? { displayUrl: mediaUrl(row.display_key) } : {}),
+    ...(row.original_bytes ? { originalBytes: row.original_bytes } : {}),
+    ...(row.preview_key ? { previewUrl: mediaUrl(row.preview_key) } : {}),
+  }
 }
 
 export function toGalleryItem(row: ItemRow): GalleryItem {

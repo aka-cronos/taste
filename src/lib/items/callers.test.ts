@@ -26,7 +26,7 @@ import {
 } from '@/lib/items/server'
 import { saveItemSchema, saveMcpItem } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 
 vi.mock('cloudflare:workers', async () =>
@@ -97,7 +97,7 @@ const pngFile = (byte = 1) =>
 /** Saves an inbox item the way an agent does over MCP. */
 async function agentSave(fields: Record<string, unknown>) {
   const saved = await saveMcpItem(
-    { bucket: storage.bucket, db: storage.db },
+    { bucket: storage.bucket, db: storage.db, images: fakeImages() },
     saveItemSchema.parse({ description: 'Agent find', ...fields }),
   )
   return saved.item.id

@@ -1,0 +1,368 @@
+// @vitest-environment node
+// Follows an image's lighter variants from the intake to /media, deletion and
+// the backfill, over a real (in-memory) D1 database, a fake R2 bucket and a
+// fake Images binding.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Images } from '@/lib/items/image-variants'
+import { handleVariantBackfill } from '@/lib/items/image-variants-backfill'
+import { intakeItem } from '@/lib/items/intake'
+import { serveMedia } from '@/lib/items/media'
+import { publicItems } from '@/lib/items/store'
+import {
+  addItem,
+  createTestStore,
+  fakeImages,
+  imageOf,
+  pngImage,
+  shrinkingImages,
+} from '@/test/items'
+
+let test: ReturnType<typeof createTestStore>
+let images: ReturnType<typeof fakeImages>
+
+beforeEach(() => {
+  test = createTestStore()
+  images = shrinkingImages()
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+})
+afterEach(() => vi.restoreAllMocks())
+
+const intake = (request: object, binding: Images = images) =>
+  intakeItem(
+    {
+      fetchUrl: () => Promise.reject(new Error('No network.')),
+      storage: { bucket: test.bucket, db: test.db, images: binding },
+    },
+    { by: 'owner', type: 'image', ...request },
+  )
+
+const keys = () => [...test.bucket.objects.keys()].sort()
+const allKeys = (id: string) => [
+  `items/${id}`,
+  `items/${id}/display`,
+  `items/${id}/preview`,
+]
+const failing = () => {
+  const binding = shrinkingImages()
+  binding.transform.mockRejectedValue(new Error('9422'))
+  return binding
+}
+
+describe('saving an image', () => {
+  it.each(['image/png', 'image/jpeg', 'image/webp'] as const)(
+    'stores the original %s with a preview and a display version',
+    async type => {
+      const image = imageOf(type)
+      const { item } = await intake({ image })
+      expect(item.image).toEqual({
+        displayUrl: `/media/items/${item.id}/display`,
+        height: 3000,
+        originalBytes: 1000,
+        previewUrl: `/media/items/${item.id}/preview`,
+        url: `/media/items/${item.id}`,
+        width: 4000,
+      })
+      expect(keys()).toEqual(allKeys(item.id))
+      expect(test.bucket.objects.get(`items/${item.id}`)).toEqual(image.bytes)
+      expect(test.bucket.types.get(`items/${item.id}/preview`)).toBe(
+        'image/webp',
+      )
+      expect(images.transform.mock.calls).toEqual([
+        [
+          { fit: 'scale-down', width: 800 },
+          { anim: true, format: 'image/webp', quality: 80 },
+        ],
+        [
+          { fit: 'scale-down', height: 2048, width: 2048 },
+          { anim: true, format: 'image/webp', quality: 80 },
+        ],
+      ])
+      expect((await publicItems(test.db).get(item.id))?.image).toEqual(
+        item.image,
+      )
+    },
+  )
+
+  it('gives link covers and agent saves the same variants', async () => {
+    const page = '<title>T</title><meta property="og:image" content="/c.png">'
+    const link = await intakeItem(
+      {
+        fetchUrl: url =>
+          Promise.resolve(
+            url.endsWith('.png')
+              ? imageOf('image/png')
+              : {
+                  bytes: new TextEncoder().encode(page),
+                  contentType: 'text/html',
+                },
+          ),
+        storage: { bucket: test.bucket, db: test.db, images },
+      },
+      {
+        by: 'agent',
+        description: 'Post',
+        sourceUrl: 'https://example.com/post',
+        type: 'link',
+      },
+    )
+    expect(link.item.status).toBe('inbox')
+    expect(keys()).toEqual(allKeys(link.item.id))
+  })
+
+  it('keeps only the variants that are smaller than the original', async () => {
+    images = fakeImages({
+      height: 3000,
+      outputBytes: width => (width === 800 ? 999 : 1000),
+      width: 4000,
+    })
+    const { item } = await intake({ image: imageOf('image/png') })
+    expect(item.image?.previewUrl).toBeDefined()
+    expect(item.image).not.toHaveProperty('displayUrl')
+    expect(keys()).toEqual([`items/${item.id}`, `items/${item.id}/preview`])
+  })
+
+  it('stores a small image alone', async () => {
+    images = fakeImages({ height: 20, width: 30 })
+    const { item } = await intake({ image: imageOf('image/png') })
+    expect(item.image).toEqual({
+      height: 20,
+      originalBytes: 1000,
+      url: `/media/items/${item.id}`,
+      width: 30,
+    })
+    expect(keys()).toEqual([`items/${item.id}`])
+  })
+
+  it('leaves GIFs alone, whatever the dimensions probe does', async () => {
+    const measured = await intake({ image: imageOf('image/gif') })
+    expect(measured.item.image).toMatchObject({ height: 3000, width: 4000 })
+    images.info.mockRejectedValue(new Error('unsupported'))
+    const unmeasured = await intake({ image: imageOf('image/gif', 1001) })
+    expect(unmeasured.item.image).toMatchObject({ height: null, width: null })
+    expect(images.transform).not.toHaveBeenCalled()
+    expect(test.bucket.objects.size).toBe(2)
+  })
+
+  it('stores the dimensions a rotated photo is shown with', async () => {
+    images = fakeImages({
+      encoded: { height: 3000, width: 4000 },
+      height: 4000,
+      outputBytes: () => 100,
+      width: 3000,
+    })
+    const { item } = await intake({ image: imageOf('image/jpeg') })
+    expect(item.image).toMatchObject({ height: 4000, width: 3000 })
+  })
+
+  it('saves the item without variants when the binding fails', async () => {
+    const binding = failing()
+    const { duplicate, item } = await intake(
+      { image: imageOf('image/png') },
+      binding,
+    )
+    expect(duplicate).toBe(false)
+    expect(item.image).toMatchObject({ url: `/media/items/${item.id}` })
+    expect(item.image).not.toHaveProperty('previewUrl')
+    expect(keys()).toEqual([`items/${item.id}`])
+  })
+
+  it('saves the item when only its variants cannot be stored', async () => {
+    const put = test.bucket.put.getMockImplementation()
+    test.bucket.put.mockImplementation((key, ...rest) =>
+      key.endsWith('/display') || !put
+        ? Promise.reject(new Error('R2'))
+        : put(key, ...rest),
+    )
+    const { item } = await intake({ image: imageOf('image/png') })
+    expect(await test.store.get(item.id)).toEqual(item)
+    expect(item.image).not.toHaveProperty('previewUrl')
+  })
+
+  it('transforms nothing for a duplicate', async () => {
+    const image = imageOf('image/png')
+    const [one, two] = await Promise.all([intake({ image }), intake({ image })])
+    expect([one.duplicate, two.duplicate].sort()).toEqual([false, true])
+    expect(images.transform).toHaveBeenCalledTimes(2)
+    expect(keys()).toEqual(allKeys(one.item.id))
+  })
+})
+
+describe('variant files', () => {
+  const serve = (key: string, owner: boolean) =>
+    serveMedia({
+      bucket: {
+        get: () =>
+          Promise.resolve({
+            body: 'bytes',
+            httpEtag: '"e"',
+            writeHttpMetadata: () => undefined,
+          }),
+      } as unknown as R2Bucket,
+      db: test.db,
+      isOwner: () => Promise.resolve(owner),
+      key,
+      request: new Request(`https://taste.test/media/${key}`),
+    })
+
+  it('are as private as their item', async () => {
+    const { item } = await intake({
+      by: 'agent',
+      description: 'Found',
+      image: imageOf('image/png'),
+    })
+    for (const key of allKeys(item.id)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one key at a time
+      expect((await serve(key, false)).status).toBe(404)
+      expect((await serve(key, true)).status).toBe(200)
+    }
+    await test.store.setStatus([item.id], 'published')
+    for (const key of allKeys(item.id)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one key at a time
+      expect((await serve(key, false)).status).toBe(200)
+    }
+  })
+
+  it('are not served when the item has none', async () => {
+    const { id } = await addItem(test.store, { type: 'image' })
+    expect((await serve(`items/${id}/preview`, true)).status).toBe(404)
+  })
+
+  it.each(['remove', 'discard'] as const)(
+    'go away when %s takes one or many items',
+    async action => {
+      const save = async (size: number) =>
+        (
+          await intake({
+            by: 'agent',
+            description: 'Found',
+            image: imageOf('image/png', size),
+          })
+        ).item.id
+      const [one, two, three, kept] = [
+        await save(1001),
+        await save(1002),
+        await save(1003),
+        await save(1004),
+      ]
+      expect(await test.store[action]([one])).toBe(1)
+      expect(test.bucket.objects.size).toBe(9)
+      expect(await test.store[action]([two, three])).toBe(2)
+      expect(keys()).toEqual(allKeys(kept))
+    },
+  )
+})
+
+describe('the backfill', () => {
+  const run = async (
+    after?: string,
+    isOwner = true,
+    binding: Images = images,
+  ) =>
+    handleVariantBackfill({
+      bucket: test.bucket,
+      db: test.db,
+      images: binding,
+      isOwner: () => Promise.resolve(isOwner),
+      request: new Request(
+        `https://taste.test/api/image-variants${after ? `?after=${after}` : ''}`,
+        { method: 'POST' },
+      ),
+    })
+  const pass = async (binding: Images = images) => {
+    const total = { failed: [] as string[], processed: 0 }
+    let after: string | null | undefined
+    do {
+      // biome-ignore lint/performance/noAwaitInLoops: each batch starts where the last one ended
+      const result = (await (
+        await run(after ?? undefined, true, binding)
+      ).json()) as { failed: string[]; next: string | null; processed: number }
+      total.failed.push(...result.failed)
+      total.processed += result.processed
+      after = result.next
+    } while (after)
+    return total
+  }
+
+  it('is for the owner only', async () => {
+    await addItem(test.store, { image: imageOf('image/png'), type: 'image' })
+    expect((await run(undefined, false)).status).toBe(401)
+    expect(images.info).not.toHaveBeenCalled()
+  })
+
+  it('gives saved images their variants once, over several batches', async () => {
+    const saved: string[] = []
+    for (let n = 0; n < 12; n += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: items are added in order
+      const { id } = await addItem(test.store, {
+        image: imageOf('image/png'),
+        type: 'image',
+      })
+      saved.push(id)
+    }
+    const gif = await addItem(test.store, {
+      image: imageOf('image/gif'),
+      type: 'image',
+    })
+    await addItem(test.store)
+    expect(await pass()).toEqual({ failed: [], processed: 13 })
+    expect(keys()).toEqual(
+      [...saved.flatMap(allKeys), `items/${gif.id}`].sort(),
+    )
+    expect((await test.store.get(saved[0] ?? ''))?.image).toMatchObject({
+      displayUrl: expect.any(String),
+      height: 3000,
+      previewUrl: expect.any(String),
+      width: 4000,
+    })
+    expect(images.transform).toHaveBeenCalledTimes(24)
+
+    expect(await pass()).toEqual({ failed: [], processed: 0 })
+    expect(images.transform).toHaveBeenCalledTimes(24)
+  })
+
+  it('fills in the original size of images saved before it was stored', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    test.sqlite.exec('UPDATE items SET original_bytes = NULL')
+    await pass()
+    expect((await test.store.get(id))?.image?.originalBytes).toBe(1000)
+  })
+
+  it('does not try an image that gains nothing again', async () => {
+    images = fakeImages()
+    await intake({ image: pngImage() })
+    images.transform.mockClear()
+    expect(await pass()).toEqual({ failed: [], processed: 0 })
+    expect(images.transform).not.toHaveBeenCalled()
+  })
+
+  it('reports failures, goes on, and retries them on the next run', async () => {
+    const broken = await intake({ image: imageOf('image/png') }, failing())
+    const missing = await addItem(test.store, {
+      image: imageOf('image/png', 1001),
+      type: 'image',
+    })
+    test.bucket.objects.delete(`items/${missing.id}`)
+    const result = await pass(failing())
+    expect(result.processed).toBe(0)
+    expect(result.failed.sort()).toEqual([broken.item.id, missing.id].sort())
+    expect(await pass()).toEqual({ failed: [missing.id], processed: 1 })
+    expect(keys()).toEqual(allKeys(broken.item.id))
+  })
+
+  it('leaves no files behind when the item is deleted meanwhile', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/png'),
+      type: 'image',
+    })
+    const put = test.bucket.put.getMockImplementation()
+    test.bucket.put.mockImplementationOnce(async (key, ...rest) => {
+      await test.store.remove([id])
+      return put ? put(key, ...rest) : ({} as R2Object)
+    })
+    await pass()
+    expect(keys()).toEqual([])
+  })
+})

@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import type { fakeBucket } from '@/test/items'
+import { fakeImages } from '@/test/items'
 
 /**
  * The storage a server function under test sees as `env.DB` and
@@ -32,7 +33,10 @@ export const ownerFromHeaders = vi.fn()
  * ```
  */
 
-/** `cloudflare:workers`: `env.DB` and `env.BUCKET` read from `storage`. */
+/**
+ * `cloudflare:workers`: `env.DB` and `env.BUCKET` read from `storage`, and an
+ * `env.IMAGES` that never makes an image smaller.
+ */
 export function createWorkersFake() {
   return {
     env: {
@@ -42,6 +46,7 @@ export function createWorkersFake() {
       get DB() {
         return storage.db
       },
+      IMAGES: fakeImages(),
     },
   }
 }

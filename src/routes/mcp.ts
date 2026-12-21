@@ -16,6 +16,7 @@ async function handle({ request }: { request: Request }) {
     env.OWNER_EMAIL,
     baseURL,
     env.BUCKET,
+    env.IMAGES,
   )(request)
 }
 

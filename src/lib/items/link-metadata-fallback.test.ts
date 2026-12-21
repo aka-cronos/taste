@@ -6,7 +6,7 @@ import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
@@ -42,7 +42,10 @@ it.each([301, 302, 307, 308, 403, 404, 429, 500])(
       title: 'My title',
       type: 'link' as const,
     }
-    const result = await intakeItem({ storage: { bucket, db } }, input)
+    const result = await intakeItem(
+      { storage: { bucket, db, images: fakeImages() } },
+      input,
+    )
     expect(await publicItems(db).get(result.item.id)).toMatchObject({
       description: 'My description',
       note: 'My note',
@@ -52,7 +55,7 @@ it.each([301, 302, 307, 308, 403, 404, 429, 500])(
       type: 'link',
     })
     const duplicate = await intakeItem(
-      { storage: { bucket, db } },
+      { storage: { bucket, db, images: fakeImages() } },
       { ...input, tags: ['new'] },
     )
     expect(duplicate.duplicate).toBe(true)
@@ -68,7 +71,7 @@ it('publishes a URL-only link with no user title or description', async () => {
   const bucket = fakeBucket()
   fetcher.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
   const result = await intakeItem(
-    { storage: { bucket, db } },
+    { storage: { bucket, db, images: fakeImages() } },
     {
       by: 'owner',
       sourceUrl,
@@ -123,7 +126,7 @@ it('rejects private DNS answers as unreachable before fetching or saving the ite
   const bucket = fakeBucket()
   vi.mocked(resolve6).mockResolvedValueOnce(['::1'])
   const attempt = intakeItem(
-    { storage: { bucket, db } },
+    { storage: { bucket, db, images: fakeImages() } },
     { by: 'owner', sourceUrl, type: 'link' },
   )
   await expect(attempt).rejects.toBeInstanceOf(IntakeError)

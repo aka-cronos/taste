@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
+import { fakeImages } from '@/test/items'
 
 const ORIGIN = 'https://taste.example.com'
 const PROTOCOL = '2026-07-28'
@@ -37,9 +38,13 @@ function rpc(method: string, params: object = {}) {
 async function call<T>(writes: boolean, method: string, params?: object) {
   const { db } = createTestD1()
   const bucket = { delete: vi.fn(), put: vi.fn() }
-  const response = await createTools({ bucket, db }, ORIGIN, {
-    writes,
-  }).fetch(rpc(method, params))
+  const response = await createTools(
+    { bucket, db, images: fakeImages() },
+    ORIGIN,
+    {
+      writes,
+    },
+  ).fetch(rpc(method, params))
   expect(response.status, await response.clone().text()).toBe(200)
   return ((await response.json()) as { result: T }).result
 }
@@ -48,7 +53,7 @@ describe('MCP agent guidance', () => {
   it('teaches curation in the server instructions', async () => {
     const { db } = createTestD1()
     const response = await createTools(
-      { bucket: { delete: vi.fn(), put: vi.fn() }, db },
+      { bucket: { delete: vi.fn(), put: vi.fn() }, db, images: fakeImages() },
       ORIGIN,
       { writes: false },
     ).fetch(

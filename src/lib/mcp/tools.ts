@@ -1,8 +1,8 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
+import type { IntakeStorage } from '@/lib/items/intake'
 import { ITEM_TYPES } from '@/lib/items/model'
-import type { OwnerStorage } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
 import {
   registerReadPrompts,
@@ -16,9 +16,13 @@ import {
   updateMcpItem,
 } from '@/lib/mcp/write'
 
+const IMAGE_URLS = new Set(['displayUrl', 'previewUrl', 'url'])
+
 function result(value: unknown, origin: string) {
   const text = JSON.stringify(value, (key, entry) =>
-    key === 'url' && typeof entry === 'string' && entry.startsWith('/media/')
+    IMAGE_URLS.has(key) &&
+    typeof entry === 'string' &&
+    entry.startsWith('/media/')
       ? new URL(entry, origin).href
       : entry,
   )
@@ -30,7 +34,7 @@ function result(value: unknown, origin: string) {
  * the access token grants writes.
  */
 export function createTools(
-  storage: OwnerStorage,
+  storage: IntakeStorage,
   origin: string,
   { fetchUrl, writes }: { fetchUrl?: PublicFetcher; writes: boolean },
 ) {
