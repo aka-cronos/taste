@@ -27,6 +27,21 @@ Stored images are served from R2 at `/media/<key>`: images of published items
 are public, images of inbox items are visible to the owner only. Media responses
 are not cached, so hiding or deleting an item takes effect on subsequent requests.
 
+Saving a PNG, JPEG or WebP image also stores two lighter WebP versions next to
+the original, each only when it is smaller: a preview (up to 800 px wide) for
+lists and a display version (up to 2048 px on its long edge) for the item's
+detail, where **Load original** shows the original. GIFs keep only the original.
+The [Cloudflare Images](https://developers.cloudflare.com/images/) binding
+(`IMAGES`) makes them; `pnpm dev` simulates it offline and free of charge, without
+WebP animation or the exact quality.
+
+Each saved image uses two transformations. Cloudflare's free plan includes 5,000
+unique transformations a month and never charges beyond them: images saved after
+that keep only their original until you
+[generate the missing versions](docs/deployment.md#image-versions-of-existing-items).
+On the Images Paid plan, further ones cost $0.50 per 1,000 (see
+[pricing](https://developers.cloudflare.com/images/pricing/)).
+
 Checks: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 After changing `wrangler.jsonc`, run `pnpm cf-typegen` to refresh the binding types.
 
@@ -64,7 +79,7 @@ Sign in and open an item to edit its title, description, note, tags and credit
 in place. Tag suggestions include existing inbox tags and are owner-only.
 Move an item to the inbox to hide it; its detail URL stays accessible to the
 owner, who can publish it again. Deleting an item requires confirmation and
-permanently removes its stored image or link cover, tag links and search entry.
+permanently removes its stored image or link cover with its lighter versions, tag links and search entry.
 
 Group items by theme or project in **Collections**. Create one from the header
 link, then add items to it from their detail view; inbox items can be in
