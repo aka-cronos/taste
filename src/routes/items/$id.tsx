@@ -2,8 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { z } from 'zod'
-import { ItemDetail } from '@/components/gallery/item-detail'
-import { ItemEditor } from '@/components/gallery/item-editor'
+import { ItemPanelContent } from '@/components/gallery/item-panel-content'
 import { NotFound } from '@/components/not-found'
 import type { Owner } from '@/lib/auth/owner'
 import { useOwner } from '@/lib/auth/use-owner'
@@ -71,24 +70,20 @@ function ItemPage() {
   if (!data) {
     throw notFound()
   }
-  const { item, editor, published, tags } = data
   return (
-    <ItemDetail
-      editor={
-        owner && editor ? (
-          <ItemEditor
-            initial={editor}
-            key={JSON.stringify(editor)}
-            onEditingEnd={() =>
-              edit ? navigate({ replace: true, search: {} }) : undefined
-            }
-            startEditing={edit}
-            tags={tags}
-          />
-        ) : null
+    <ItemPanelContent
+      onActed={action =>
+        action === 'publish'
+          ? undefined
+          : navigate({ ignoreBlocker: true, to: '/' })
       }
-      item={item}
-      published={published}
+      onEditingEnd={() =>
+        edit
+          ? navigate({ ignoreBlocker: true, replace: true, search: {} })
+          : undefined
+      }
+      startEditing={edit}
+      view={data}
     />
   )
 }

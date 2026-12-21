@@ -1,16 +1,9 @@
 import { Link } from '@tanstack/react-router'
 import { LinkIcon } from 'lucide-react'
+import { itemPanelLink } from '@/components/gallery/item-panel'
 import { ShareButton } from '@/components/gallery/share-button'
 import type { GalleryImage, GalleryItem } from '@/lib/items/model'
 import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
-
-/**
- * Shows `/items/<id>` in the address bar while the item is open in the
- * gallery drawer. A reload or a direct visit opens the full item page.
- */
-export function itemMask(id: string) {
-  return { params: { id }, to: '/items/$id', unmaskOnReload: true } as const
-}
 
 function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
   return (
@@ -78,7 +71,7 @@ const BODIES = { image: ImageBody, link: LinkBody, note: NoteBody } as const
 
 /**
  * One item in the gallery grid, which only shows published items. Opens the
- * item in the gallery drawer, with the item page's URL in the address bar.
+ * item in the Item panel of the route it is on.
  * Its Share button shows on hover or keyboard focus; touch screens have no
  * hover, so they share from the drawer instead.
  */
@@ -92,11 +85,7 @@ export function ItemCard({ item }: { item: GalleryItem }) {
       <Link
         aria-label={itemLabel(item)}
         className='bg-card text-card-foreground focus-visible:ring-ring/50 hover:border-foreground/30 data-[status=active]:border-foreground/50 block overflow-hidden rounded-xl border transition-colors outline-none focus-visible:ring-3'
-        mask={itemMask(item.id)}
-        // Preloading would reload the gallery, not the item.
-        resetScroll={false}
-        search={search => ({ ...search, add: undefined, item: item.id })}
-        to='/'
+        {...itemPanelLink(item.id)}
       >
         <Body item={item} />
       </Link>

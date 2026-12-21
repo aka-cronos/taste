@@ -16,6 +16,14 @@ import type { OwnerItem } from '@/lib/items/model'
 import { renderWithRouter } from '@/test/router'
 import { InboxView } from './inbox-view'
 
+vi.mock('@/lib/items/manage-server', () => ({
+  changeItemVisibility: vi.fn(),
+  getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
+  permanentlyDeleteItem: vi.fn(),
+  saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
 vi.mock('@/lib/items/inbox-server', () => ({
   deleteInbox: vi.fn(),
   discardInbox: vi.fn(),

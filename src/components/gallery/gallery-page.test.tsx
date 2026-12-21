@@ -30,6 +30,11 @@ vi.mock('@/lib/items/server', () => ({
   listGallery: vi.fn(),
   listGalleryTags: vi.fn(),
 }))
+vi.mock('@/lib/items/inbox-server', () => ({
+  deleteInbox: vi.fn(),
+  discardInbox: vi.fn(),
+  publishInbox: vi.fn(),
+}))
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),

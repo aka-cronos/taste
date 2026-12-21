@@ -19,6 +19,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
+import { discardInbox, publishInbox } from '@/lib/items/inbox-server'
 import {
   changeItemVisibility,
   getOwnerItem,
@@ -38,6 +39,11 @@ vi.mock('@/lib/items/manage-server', () => ({
   getOwnerTags: vi.fn(),
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/items/inbox-server', () => ({
+  deleteInbox: vi.fn(),
+  discardInbox: vi.fn(),
+  publishInbox: vi.fn(),
 }))
 vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
 vi.mock('@/lib/request-origin', () => ({
@@ -181,6 +187,10 @@ it('hides and republishes from the same detail page', async () => {
     editor = { ...editor, status: data.status }
     return Promise.resolve()
   })
+  vi.mocked(publishInbox).mockImplementation(() => {
+    editor = { ...editor, status: 'published' }
+    return Promise.resolve(1)
+  })
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Move to inbox' }))
   expect(
@@ -190,6 +200,56 @@ it('hides and republishes from the same detail page', async () => {
   expect(
     await screen.findByRole('button', { name: 'Move to inbox' }),
   ).toBeTruthy()
+})
+it('asks before leaving the full page with unsaved changes', async () => {
+  const router = await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Unsaved' },
+  })
+  fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+  let confirm = await screen.findByRole('alertdialog', {
+    name: 'Discard changes?',
+  })
+  expect(router.state.location.pathname).toBe('/items/item')
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+    'Unsaved',
+  )
+  fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+  confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+})
+it('deletes from the full page without asking about unsaved changes', async () => {
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Unsaved' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Delete permanently' }),
+  )
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+})
+it('offers Discard on inbox items only and leaves the page after it', async () => {
+  vi.mocked(discardInbox).mockResolvedValue(1)
+  editor = { ...editor, status: 'inbox' }
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard item' }))
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Discard 1 item?',
+  })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+  expect(discardInbox).toHaveBeenCalledWith({ data: { ids: ['item'] } })
+})
+it('does not offer Discard on published items', async () => {
+  await open()
+  expect(screen.getByRole('button', { name: 'Delete item' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Discard item' })).toBeNull()
 })
 it('requires confirmation and navigates away only after deleting', async () => {
   await open()

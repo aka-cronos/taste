@@ -6,6 +6,7 @@ Private curation queues for the owner. Agents save references into the inbox (`/
 
 - Inbox queue (`/inbox`) showing pending items saved by agents, with count badge in the header.
 - Item review actions: publish, edit, or discard.
+- Item drawer (`/inbox?item=<id>`, masked to `/items/<id>`), opened from an item's title: Publish and Discard advance to the next item in the list and close after the last one; Delete closes. Reloading the masked URL opens the full `/items/<id>` page, as from the gallery.
 - Discarded list (`/inbox/discarded`) showing previously rejected sources.
 - Signed-out protection: both routes render `Page not found` when accessed without an owner session.
 

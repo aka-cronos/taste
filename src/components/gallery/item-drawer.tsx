@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { GalleryDrawer } from '@/components/gallery/gallery-drawer'
-import { ItemDetail } from '@/components/gallery/item-detail'
-import { ItemEditor } from '@/components/gallery/item-editor'
+import { LEAVE_ACTED_ITEM, useItemPanel } from '@/components/gallery/item-panel'
+import { ItemPanelContent } from '@/components/gallery/item-panel-content'
+import type { InboxAction } from '@/components/inbox/inbox-actions'
 import { useOwner } from '@/lib/auth/use-owner'
 import { itemLabel } from '@/lib/items/model'
 import { itemQuery } from '@/lib/queries'
@@ -12,17 +13,16 @@ function DrawerMessage({ children }: { children: string }) {
 }
 
 /**
- * The item detail in a drawer over the gallery, opened from a card. The owner
- * can edit the item in place. `id` is the open item, or undefined when
- * closed; `onClose` asks to close it through navigation.
+ * The open item of the Item panel, in a drawer over the route that hosts it.
+ * The owner can edit the item in place. `onActed` replaces what follows an
+ * action on it; by default the drawer closes once the item is gone.
  */
 export function ItemDrawer({
-  id,
-  onClose,
+  onActed,
 }: {
-  id: string | undefined
-  onClose: (options?: { ignoreBlocker?: boolean }) => Promise<unknown>
+  onActed?: (action: InboxAction) => unknown
 }) {
+  const { close, item: id } = useItemPanel()
   const owner = useOwner()
   const [lastId, setLastId] = useState(id)
   if (id && lastId !== id) {
@@ -39,24 +39,16 @@ export function ItemDrawer({
     title = 'Could not load the item'
     body = <DrawerMessage>Please try again.</DrawerMessage>
   } else if (view) {
-    const { editor, item, published, tags } = view
-    title = itemLabel(item)
+    title = itemLabel(view.item)
     body = (
-      <ItemDetail
-        editor={
-          owner && editor ? (
-            <ItemEditor
-              confirmDiscard
-              initial={editor}
-              key={JSON.stringify(editor)}
-              onDeleted={() => onClose({ ignoreBlocker: true })}
-              tags={tags}
-            />
-          ) : null
+      <ItemPanelContent
+        onActed={
+          onActed ??
+          (action =>
+            action === 'publish' ? undefined : close(LEAVE_ACTED_ITEM))
         }
-        item={item}
-        published={published}
         variant='drawer'
+        view={view}
       />
     )
   } else if (view === null) {
@@ -64,7 +56,12 @@ export function ItemDrawer({
     body = <DrawerMessage>This item is no longer available.</DrawerMessage>
   }
   return (
-    <GalleryDrawer onClose={() => onClose()} open={Boolean(id)} title={title}>
+    <GalleryDrawer
+      contentKey={id ?? lastId}
+      onClose={() => close()}
+      open={Boolean(id)}
+      title={title}
+    >
       {body}
     </GalleryDrawer>
   )
