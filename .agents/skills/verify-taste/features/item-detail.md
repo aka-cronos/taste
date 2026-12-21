@@ -8,6 +8,7 @@ Each published item can be viewed either in a drawer over the gallery or the inb
 - Standalone item page (`/items/<id>`) with title, image/link/note body, description, credit, tags, and Open Graph / Twitter share metadata for published items.
 - Not-found state (`Item not found` with `Back to the gallery` link) for unknown IDs or inbox items when signed out.
 - Owner editor (`/items/<id>?edit=true` or edit toggle) for updating metadata, tags, status, or deleting an item; inbox items can also be discarded. Leaving with unsaved edits asks first, in the drawer and on the full page.
+- Collections field (owner only), above the editor: picking or removing a collection saves at once, for published and inbox items.
 
 ## How to get to it (user POV)
 

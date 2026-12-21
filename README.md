@@ -66,6 +66,12 @@ Move an item to the inbox to hide it; its detail URL stays accessible to the
 owner, who can publish it again. Deleting an item requires confirmation and
 permanently removes its stored image or link cover, tag links and search entry.
 
+Group items by theme or project in **Collections**. Create one from the header
+link, then add items to it from their detail view; inbox items can be in
+collections too. A collection has its own page with search, tag and type filters
+and a choice of order. Collections are private: only the owner can see them.
+Deleting one keeps its items.
+
 Set `CONTACT_URL` in `wrangler.jsonc` (`vars`) to an `https://` contact page or a
 `mailto:` address to show a “Request removal” link in the site footer. Leave it
 empty to omit the link. Locally, it can be overridden in `.dev.vars`.

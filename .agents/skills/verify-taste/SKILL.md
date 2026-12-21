@@ -9,7 +9,7 @@ Project-specific facts for verifying Taste. Follow the verify playbook for the p
 
 ## Surface
 
-- **Primary**: Web app (TanStack Start on Cloudflare Workers) — public gallery (`/`), item pages (`/items/$id`), owner inbox (`/inbox`, `/inbox/discarded`), and MCP OAuth consent (`/mcp/authorize`).
+- **Primary**: Web app (TanStack Start on Cloudflare Workers) — public gallery (`/`), item pages (`/items/$id`), owner inbox (`/inbox`, `/inbox/discarded`), private collections (`/collections`, `/collections/$id`), and MCP OAuth consent (`/mcp/authorize`).
 - **Secondary**: Private MCP server (`/mcp`) with OAuth 2.1 discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`) and health endpoint (`/api/health`).
 - **Isolation**: Each worktree has its own local D1 database and R2 bucket under `.wrangler/state/` and can run on its own port (`3000`–`3009`). Local auth follows the request's loopback origin, so cookie POSTs and MCP consent work on `127.0.0.1:<port>`; Google sign-in itself only completes on `http://localhost:3000`–`3009`.
 
@@ -83,7 +83,7 @@ Production URL is in `.agents/process.json` (`https://taste.akacronos.com`); the
 - `GET /api/health` returns `{"d1":true,"ok":true,"r2":true}`.
 - `/` renders the public gallery, search input, type filter, tags filter, theme toggle, and item drawer.
 - `/items/<id>` renders a published item with its metadata and share tags; unknown IDs render `Item not found`.
-- `/inbox` and `/inbox/discarded` render `Page not found` when signed out.
+- `/inbox`, `/inbox/discarded` and `/collections` render `Page not found` when signed out.
 - `POST /mcp` without a bearer token returns `401` with `WWW-Authenticate`.
 
 ## Cleanup
