@@ -49,6 +49,24 @@ function clearVariantsInDb(id: string) {
   )
 }
 
+/** The stored variants of an item, as `/media` paths; null without one. */
+function variantPaths(id: string) {
+  const [row] = executeLocalSql(
+    `SELECT preview_key, display_key FROM items WHERE id = '${id}';`,
+  )
+  const path = (key: unknown) => (key ? `/media/${key}` : null)
+  return { display: path(row?.display_key), preview: path(row?.preview_key) }
+}
+
+/** Like `variantPaths`, for an item that must have both variants. */
+function bothVariantPaths(id: string) {
+  const { display, preview } = variantPaths(id)
+  if (!(display && preview)) {
+    throw new Error(`Item ${id} has no variants`)
+  }
+  return { display, preview }
+}
+
 describe('image variants (#65)', { session: 'owner' }, () => {
   ownedTest(
     'Saving a large PNG stores preview and display WebP variants within size limits; small images that would not shrink get no variant',
@@ -60,41 +78,44 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         largeLabel,
       )
 
-      const largeStats = await browser.evaluate(async id => {
-        const [orig, prev, disp] = await Promise.all([
-          fetch(`/media/items/${id}`),
-          fetch(`/media/items/${id}/preview`),
-          fetch(`/media/items/${id}/display`),
-        ])
-        const [origBuf, prevBuf, dispBuf] = await Promise.all([
-          orig.arrayBuffer(),
-          prev.arrayBuffer(),
-          disp.arrayBuffer(),
-        ])
-        const dims = async (buf: ArrayBuffer, type: string) => {
-          const url = URL.createObjectURL(new Blob([buf], { type }))
-          try {
-            const img = new Image()
-            img.src = url
-            await img.decode()
-            return { height: img.naturalHeight, width: img.naturalWidth }
-          } finally {
-            URL.revokeObjectURL(url)
+      const largeStats = await browser.evaluate(
+        async paths => {
+          const [orig, prev, disp] = await Promise.all([
+            fetch(paths.original),
+            fetch(paths.preview),
+            fetch(paths.display),
+          ])
+          const [origBuf, prevBuf, dispBuf] = await Promise.all([
+            orig.arrayBuffer(),
+            prev.arrayBuffer(),
+            disp.arrayBuffer(),
+          ])
+          const dims = async (buf: ArrayBuffer, type: string) => {
+            const url = URL.createObjectURL(new Blob([buf], { type }))
+            try {
+              const img = new Image()
+              img.src = url
+              await img.decode()
+              return { height: img.naturalHeight, width: img.naturalWidth }
+            } finally {
+              URL.revokeObjectURL(url)
+            }
           }
-        }
-        return {
-          displayBytes: dispBuf.byteLength,
-          displayDims: await dims(dispBuf, 'image/webp'),
-          displayStatus: disp.status,
-          displayType: disp.headers.get('content-type'),
-          originalBytes: origBuf.byteLength,
-          originalStatus: orig.status,
-          previewBytes: prevBuf.byteLength,
-          previewDims: await dims(prevBuf, 'image/webp'),
-          previewStatus: prev.status,
-          previewType: prev.headers.get('content-type'),
-        }
-      }, largeId)
+          return {
+            displayBytes: dispBuf.byteLength,
+            displayDims: await dims(dispBuf, 'image/webp'),
+            displayStatus: disp.status,
+            displayType: disp.headers.get('content-type'),
+            originalBytes: origBuf.byteLength,
+            originalStatus: orig.status,
+            previewBytes: prevBuf.byteLength,
+            previewDims: await dims(prevBuf, 'image/webp'),
+            previewStatus: prev.status,
+            previewType: prev.headers.get('content-type'),
+          }
+        },
+        { original: `/media/items/${largeId}`, ...bothVariantPaths(largeId) },
+      )
 
       expect(largeStats.originalStatus).toBe(200)
       expect(largeStats.previewStatus).toBe(200)
@@ -114,16 +135,13 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       ownedPaths.push(tinyPath)
       const tinyId = tinyPath.replace('/items/', '')
 
-      const tinyStats = await browser.evaluate(async id => {
-        const [orig, prev, disp] = await Promise.all([
-          fetch(`/media/items/${id}`).then(r => r.status),
-          fetch(`/media/items/${id}/preview`).then(r => r.status),
-          fetch(`/media/items/${id}/display`).then(r => r.status),
-        ])
-        return { disp, orig, prev }
-      }, tinyId)
+      const tinyStatus = await browser.evaluate(
+        async id => await fetch(`/media/items/${id}`).then(r => r.status),
+        tinyId,
+      )
 
-      expect(tinyStats).toEqual({ disp: 404, orig: 200, prev: 404 })
+      expect(tinyStatus).toBe(200)
+      expect(variantPaths(tinyId)).toEqual({ display: null, preview: null })
     },
   )
 
@@ -136,6 +154,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         ownedPaths,
         label,
       )
+      const variants = bothVariantPaths(id)
 
       const cardSrc = await browser.evaluate(async itemLabel => {
         const link = [...document.querySelectorAll('article a')].find(
@@ -152,7 +171,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
           src: new URL(img.src).pathname,
         }
       }, label)
-      expect(cardSrc.src).toBe(`/media/items/${id}/preview`)
+      expect(cardSrc.src).toBe(variants.preview)
       expect(cardSrc.naturalWidth).toBeLessThanOrEqual(800)
 
       await screen.getByRole('link', label).tap()
@@ -173,7 +192,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
           src: new URL(img.src).pathname,
         }
       })
-      expect(displaySrc.src).toBe(`/media/items/${id}/display`)
+      expect(displaySrc.src).toBe(variants.display)
       expect(displaySrc.naturalWidth).toBeLessThanOrEqual(2048)
 
       await loadOriginal.tap()
@@ -214,7 +233,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         await img.decode()
         return new URL(img.src).pathname
       }, id)
-      expect(inboxSrc).toBe(`/media/items/${id}/preview`)
+      expect(inboxSrc).toBe(variants.preview)
     },
   )
 
@@ -257,29 +276,22 @@ describe('image variants (#65)', { session: 'owner' }, () => {
           throw new Error('GIF detail image missing')
         }
         await img.decode()
-        const [orig, prev, disp] = await Promise.all([
-          fetch(`/media/items/${itemId}`),
-          fetch(`/media/items/${itemId}/preview`),
-          fetch(`/media/items/${itemId}/display`),
-        ])
+        const orig = await fetch(`/media/items/${itemId}`)
         const hasLoadOriginal = [...document.querySelectorAll('button')].some(
           b => b.textContent?.trim().startsWith('Load original'),
         )
         return {
           contentType: orig.headers.get('content-type'),
-          displayStatus: disp.status,
           hasLoadOriginal,
-          previewStatus: prev.status,
           src: new URL(img.src).pathname,
         }
       }, id)
       expect(detailInfo).toEqual({
         contentType: 'image/gif',
-        displayStatus: 404,
         hasLoadOriginal: false,
-        previewStatus: 404,
         src: `/media/items/${id}`,
       })
+      expect(variantPaths(id)).toEqual({ display: null, preview: null })
     },
   )
 
@@ -348,25 +360,19 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         screen.getByText('Inbox · only you can see this'),
       ).toBeVisible()
 
-      const visitorStatuses = await Promise.all([
-        fetch(new URL(`/media/items/${id}`, app.baseUrl)).then(r => r.status),
-        fetch(new URL(`/media/items/${id}/preview`, app.baseUrl)).then(
-          r => r.status,
+      const { display, preview } = bothVariantPaths(id)
+      const imagePaths = [`/media/items/${id}`, preview, display]
+      const visitorStatuses = await Promise.all(
+        imagePaths.map(url =>
+          fetch(new URL(url, app.baseUrl)).then(r => r.status),
         ),
-        fetch(new URL(`/media/items/${id}/display`, app.baseUrl)).then(
-          r => r.status,
-        ),
-      ])
+      )
       expect(visitorStatuses).toEqual([404, 404, 404])
 
       const ownerStatuses = await browser.evaluate(
-        async itemId =>
-          await Promise.all([
-            fetch(`/media/items/${itemId}`).then(r => r.status),
-            fetch(`/media/items/${itemId}/preview`).then(r => r.status),
-            fetch(`/media/items/${itemId}/display`).then(r => r.status),
-          ]),
-        id,
+        async urls =>
+          await Promise.all(urls.map(url => fetch(url).then(r => r.status))),
+        imagePaths,
       )
       expect(ownerStatuses).toEqual([200, 200, 200])
 
@@ -376,13 +382,9 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       ownedPaths.pop()
 
       const afterDelete = await browser.evaluate(
-        async itemId =>
-          await Promise.all([
-            fetch(`/media/items/${itemId}`).then(r => r.status),
-            fetch(`/media/items/${itemId}/preview`).then(r => r.status),
-            fetch(`/media/items/${itemId}/display`).then(r => r.status),
-          ]),
-        id,
+        async urls =>
+          await Promise.all(urls.map(url => fetch(url).then(r => r.status))),
+        imagePaths,
       )
       expect(afterDelete).toEqual([404, 404, 404])
     },
@@ -470,7 +472,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         }
         return new URL(img.src).pathname
       })
-      expect(srcAfter).toBe(`/media/items/${id}/display`)
+      expect(srcAfter).toBe(bothVariantPaths(id).display)
     },
   )
 })

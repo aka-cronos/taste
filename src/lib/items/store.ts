@@ -162,9 +162,14 @@ const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
   SELECT 1 FROM item_tags WHERE item_tags.tag_id = tags.id
 )`
 
-/** Where an item's image versions are stored; originals are `items/<id>`. */
-function variantKeys(id: string) {
-  return { display: `items/${id}/display`, preview: `items/${id}/preview` }
+/**
+ * New keys for an item's image versions; originals are `items/<id>`. Every
+ * attempt to store them gets its own, so cleaning up after one never touches
+ * the files of another.
+ */
+function newVariantKeys(id: string) {
+  const folder = `items/${id}/${crypto.randomUUID()}`
+  return { display: `${folder}/display`, preview: `${folder}/preview` }
 }
 
 /** A tag is its normalized name. */
@@ -223,10 +228,12 @@ export function publicItems(db: D1Database) {
   }
 }
 
-interface DeletedRow {
-  id: string
-  image_key: string | null
-}
+/** Columns with the keys of an item's stored files. */
+const FILE_KEYS = 'image_key, preview_key, display_key'
+type FileKeysRow = Record<
+  'display_key' | 'image_key' | 'preview_key',
+  string | null
+>
 
 export interface OwnerStorage {
   bucket: Pick<R2Bucket, 'delete' | 'put'>
@@ -267,13 +274,13 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
    * Deletes stored files after their rows are gone, and only the files of
    * rows a batch did delete, so a failed batch or an item published in the
    * meantime keeps its file. A failure in R2 leaves orphaned files, never a
-   * row without its file. Variants go by the keys they would have, so those
-   * stored but not yet recorded go too.
+   * row without its file. Variants stored but not yet recorded are deleted by
+   * the `addVariants` call that stored them.
    */
-  async function deleteFiles(rows: DeletedRow[]) {
-    const keys = rows.flatMap(({ id, image_key }) =>
-      image_key ? [image_key, ...Object.values(variantKeys(id))] : [],
-    )
+  async function deleteFiles(rows: FileKeysRow[]) {
+    const keys = rows
+      .flatMap(row => [row.image_key, row.preview_key, row.display_key])
+      .filter(key => key !== null)
     if (keys.length > 0) {
       await bucket.delete(keys)
     }
@@ -330,11 +337,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   async function deleteUnusedFiles(id: string, keys: string[]) {
     try {
       const row = await db
-        .prepare(
-          'SELECT image_key, preview_key, display_key FROM items WHERE id = ?',
-        )
+        .prepare(`SELECT ${FILE_KEYS} FROM items WHERE id = ?`)
         .bind(id)
-        .first<Record<string, string | null>>()
+        .first<FileKeysRow>()
       const used = Object.values(row ?? {})
       const unused = keys.filter(key => !used.includes(key))
       if (unused.length > 0) {
@@ -485,15 +490,16 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
     /**
      * Stores the variants of an item's image and settles them, so the
-     * backfill skips the item from then on. Returns the item, or null when it
-     * was deleted in the meantime. Files that end up unrecorded, because of
-     * that or a failure in R2 or D1, are deleted again.
+     * backfill skips the item from then on. When another call settled them
+     * first, its variants stay. Returns the item, or null when it was deleted
+     * in the meantime. Files that end up unrecorded, because of either or a
+     * failure in R2 or D1, are deleted again.
      */
     async addVariants(
       id: string,
       { display, height, originalBytes, preview, width }: ImageVariants,
     ): Promise<OwnerItem | null> {
-      const keys = variantKeys(id)
+      const keys = newVariantKeys(id)
       const files = [
         { bytes: preview, key: keys.preview },
         { bytes: display, key: keys.display },
@@ -516,7 +522,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .prepare(`UPDATE items SET preview_key = ?2, display_key = ?3,
             original_bytes = ?4, image_width = coalesce(?5, image_width),
             image_height = coalesce(?6, image_height), variants_at = ?7
-            WHERE id = ?1 RETURNING id`)
+            WHERE id = ?1 AND variants_at IS NULL RETURNING id`)
           .bind(
             id,
             preview ? keys.preview : null,
@@ -537,7 +543,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           )
         }
       }
-      return recorded ? get(id) : null
+      return get(id)
     },
 
     /**
@@ -612,10 +618,10 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       if (ids.length === 0) {
         return 0
       }
-      const [deleted] = await db.batch<DeletedRow>([
+      const [deleted] = await db.batch<FileKeysRow>([
         db
           .prepare(
-            `DELETE FROM items WHERE id ${IN_JSON} RETURNING id, image_key`,
+            `DELETE FROM items WHERE id ${IN_JSON} RETURNING ${FILE_KEYS}`,
           )
           .bind(JSON.stringify(ids)),
         db.prepare(DELETE_ORPHAN_TAGS),
@@ -660,7 +666,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       const selected = `SELECT json_extract(value, '$.id') FROM json_each(?1)`
       // Rows are read again inside the batch, so an item published in the
       // meantime is neither recorded nor deleted, and keeps its file.
-      const [, deleted] = await db.batch<DeletedRow>([
+      const [, deleted] = await db.batch<FileKeysRow>([
         db
           .prepare(`INSERT INTO discards (source_url, content_hash, title,
             source_host, discarded_at)
@@ -672,7 +678,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .bind(labels, Date.now()),
         db
           .prepare(`DELETE FROM items WHERE status = 'inbox'
-            AND id IN (${selected}) RETURNING id, image_key`)
+            AND id IN (${selected}) RETURNING ${FILE_KEYS}`)
           .bind(labels),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])

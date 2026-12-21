@@ -37,11 +37,22 @@ const intake = (request: object, binding: Images = images) =>
   )
 
 const keys = () => [...test.bucket.objects.keys()].sort()
-const allKeys = (id: string) => [
-  `items/${id}`,
-  `items/${id}/display`,
-  `items/${id}/preview`,
-]
+/** The files an item's row points at: its original and both variants. */
+const allKeys = (id: string) => {
+  const row = test.sqlite
+    .prepare(
+      'SELECT image_key, display_key, preview_key FROM items WHERE id = ?',
+    )
+    .get(id)
+  return Object.values(row ?? {})
+    .map(key => {
+      expect(key).toEqual(expect.stringContaining(`items/${id}`))
+      return String(key)
+    })
+    .sort()
+}
+const variantUrl = (id: string, name: 'display' | 'preview') =>
+  expect.stringMatching(new RegExp(`^/media/items/${id}/[\\w-]+/${name}$`, 'u'))
 const failing = () => {
   const binding = shrinkingImages()
   binding.transform.mockRejectedValue(new Error('9422'))
@@ -92,18 +103,17 @@ describe('saving an image', () => {
       const image = imageOf(type)
       const { item } = await intake({ image })
       expect(item.image).toEqual({
-        displayUrl: `/media/items/${item.id}/display`,
+        displayUrl: variantUrl(item.id, 'display'),
         height: 3000,
         originalBytes: 1000,
-        previewUrl: `/media/items/${item.id}/preview`,
+        previewUrl: variantUrl(item.id, 'preview'),
         url: `/media/items/${item.id}`,
         width: 4000,
       })
       expect(keys()).toEqual(allKeys(item.id))
       expect(test.bucket.objects.get(`items/${item.id}`)).toEqual(image.bytes)
-      expect(test.bucket.types.get(`items/${item.id}/preview`)).toBe(
-        'image/webp',
-      )
+      const preview = item.image?.previewUrl?.replace('/media/', '') ?? ''
+      expect(test.bucket.types.get(preview)).toBe('image/webp')
       expect(images.transform.mock.calls).toEqual([
         [
           { fit: 'scale-down', width: 800 },
@@ -155,7 +165,10 @@ describe('saving an image', () => {
     const { item } = await intake({ image: imageOf('image/png') })
     expect(item.image?.previewUrl).toBeDefined()
     expect(item.image).not.toHaveProperty('displayUrl')
-    expect(keys()).toEqual([`items/${item.id}`, `items/${item.id}/preview`])
+    expect(keys()).toEqual([
+      `items/${item.id}`,
+      item.image?.previewUrl?.replace('/media/', ''),
+    ])
   })
 
   it('stores a small image alone', async () => {
@@ -458,6 +471,53 @@ describe('the backfill', () => {
         preview: new Uint8Array(1),
       }),
     ).rejects.toThrow(new Error('R2'))
+  })
+
+  describe('when two attempts give one item its variants', () => {
+    const variants = () => ({
+      display: new Uint8Array(2),
+      originalBytes: 1000,
+      preview: new Uint8Array(1),
+    })
+    const addImage = async () =>
+      (
+        await addItem(test.store, {
+          image: imageOf('image/png'),
+          type: 'image',
+        })
+      ).id
+
+    it('a failed one never deletes the files the other recorded', async () => {
+      const id = await addImage()
+      const put = test.bucket.put.getMockImplementation()
+      const remove = test.bucket.delete.getMockImplementation()
+      failDisplayPut()
+      // The other attempt records its files after the cleanup read the row.
+      test.bucket.delete.mockImplementationOnce(async unused => {
+        test.bucket.put.mockImplementation(
+          put ?? (() => Promise.resolve({} as R2Object)),
+        )
+        await test.store.addVariants(id, variants())
+        await remove?.(unused)
+      })
+      await expect(test.store.addVariants(id, variants())).rejects.toThrow('R2')
+      expect(test.bucket.delete).toHaveBeenCalledTimes(1)
+      expect(allKeys(id)).toHaveLength(3)
+      expect(keys()).toEqual(allKeys(id))
+    })
+
+    it('the first one recorded stays and the other leaves no files', async () => {
+      const id = await addImage()
+      const [one, two] = await Promise.all([
+        test.store.addVariants(id, variants()),
+        test.store.addVariants(id, variants()),
+      ])
+      expect(one?.image).toHaveProperty('previewUrl')
+      expect(two).toEqual(one)
+      expect(await test.store.get(id)).toEqual(one)
+      expect(allKeys(id)).toHaveLength(3)
+      expect(keys()).toEqual(allKeys(id))
+    })
   })
 
   it('leaves no files behind when the item is deleted meanwhile', async () => {

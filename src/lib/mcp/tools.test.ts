@@ -226,8 +226,12 @@ describe('MCP item tools', () => {
       },
     )
     expect(item.image).toMatchObject({
-      displayUrl: `${ORIGIN}/media/items/${item.id}/display`,
-      previewUrl: `${ORIGIN}/media/items/${item.id}/preview`,
+      displayUrl: expect.stringMatching(
+        new RegExp(`^${ORIGIN}/media/items/${item.id}/[\\w-]+/display$`, 'u'),
+      ),
+      previewUrl: expect.stringMatching(
+        new RegExp(`^${ORIGIN}/media/items/${item.id}/[\\w-]+/preview$`, 'u'),
+      ),
       url: `${ORIGIN}/media/items/${item.id}`,
     })
   })

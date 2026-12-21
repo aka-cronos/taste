@@ -163,14 +163,13 @@ describe('the cover', () => {
 it('covers a collection with the preview of its image', async () => {
   const id = await create('One')
   const { id: itemId } = await addItem(test.store, { type: 'image' })
-  await test.store.addVariants(itemId, {
+  const item = await test.store.addVariants(itemId, {
     originalBytes: 9,
     preview: new Uint8Array([1]),
   })
   await put(id, itemId)
-  expect((await collections.list())[0]?.cover?.previewUrl).toBe(
-    `/media/items/${itemId}/preview`,
-  )
+  expect(item?.image?.previewUrl).toBeDefined()
+  expect((await collections.list())[0]?.cover).toEqual(item?.image)
 })
 
 describe('the items of a collection', () => {
