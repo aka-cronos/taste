@@ -1,3 +1,4 @@
+import type { AnyRouter } from '@tanstack/react-router'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -52,32 +53,38 @@ export async function renderWithRouter(ui: ReactNode) {
   return render(<RouterProvider router={router as never} />)
 }
 
+/** Hydrates `ui` inside the minimal router; see `hydrateRouter`. */
+export function hydrateWithRouter(
+  ui: ReactNode,
+  beforeHydrate?: (container: HTMLElement) => void,
+) {
+  return hydrateRouter(() => createTestRouter(ui), beforeHydrate)
+}
+
 /**
- * Renders `ui` to HTML as the server does, once its data has loaded, then
+ * Renders a router to HTML as the server does, once its data has loaded, then
  * calls `beforeHydrate` with the server markup and hydrates it in the
  * browser. Each side has its own router and query cache, like a page load.
  * Resolves with the container and the errors React recovered from, such as
  * hydration mismatches.
  */
-export async function hydrateWithRouter(
-  ui: ReactNode,
+export async function hydrateRouter(
+  createPageRouter: () => AnyRouter,
   beforeHydrate: (container: HTMLElement) => void = () => undefined,
 ) {
-  const server = createTestRouter(ui)
+  const server = createPageRouter()
   await server.load()
-  const { prelude } = await prerender(
-    <RouterProvider router={server as never} />,
-  )
+  const { prelude } = await prerender(<RouterProvider router={server} />)
   const container = document.createElement('div')
   container.innerHTML = await new Response(prelude).text()
   document.body.appendChild(container)
   beforeHydrate(container)
 
-  const client = createTestRouter(ui)
+  const client = createPageRouter()
   await client.load()
   const errors: unknown[] = []
   await act(() => {
-    hydrateRoot(container, <RouterProvider router={client as never} />, {
+    hydrateRoot(container, <RouterProvider router={client} />, {
       onRecoverableError: error => errors.push(error),
     })
   })

@@ -32,6 +32,7 @@ import type { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { ownerItemFor } from '@/test/owner-item'
+import { hydrateRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/items/inbox-server', () => ({
@@ -112,13 +113,12 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-async function openInbox({
-  history,
-  url = '/inbox',
-}: {
+interface InboxLocation {
   history?: RouterHistory
   url?: string
-} = {}) {
+}
+
+function createInboxRouter({ history, url = '/inbox' }: InboxLocation = {}) {
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
     beforeLoad: (async () => {
@@ -151,6 +151,11 @@ async function openInbox({
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
+  return router
+}
+
+async function openInbox(location?: InboxLocation) {
+  const router = createInboxRouter(location)
   await act(() => router.load())
   const view = render(<RouterProvider router={router as never} />)
   return { router, view }
@@ -198,6 +203,24 @@ it('opens an item in a drawer over the inbox with the item URL in the address ba
   expect(dialog.getByRole('button', { name: 'Publish item' })).toBeTruthy()
   expect(dialog.getByRole('button', { name: 'Discard item' })).toBeTruthy()
   expect(dialog.getByRole('button', { name: 'Delete item' })).toBeTruthy()
+})
+
+it('opens the drawer from a click before hydration, then masks the link', async () => {
+  let servedHref = ''
+  const { container, errors } = await hydrateRouter(createInboxRouter, html => {
+    const link = within(html).getByRole('link', { name: 'Alpha' })
+    // Nothing handles the click yet: the browser follows the served href.
+    expect(fireEvent.click(link)).toBe(true)
+    servedHref = link.getAttribute('href') ?? ''
+  })
+  expect(servedHref).toBe('/inbox?item=a')
+  expect(errors).toEqual([])
+  expect(
+    within(container).getByRole('link', { name: 'Alpha' }).getAttribute('href'),
+  ).toBe('/items/a')
+  container.remove()
+  await openInbox({ url: servedHref })
+  expect(await drawer('Alpha')).toBeTruthy()
 })
 
 it('restores the drawer from a linked inbox URL and ignores a malformed one', async () => {

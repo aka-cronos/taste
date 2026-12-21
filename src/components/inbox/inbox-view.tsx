@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { BotIcon, FileTextIcon, LinkIcon, UserIcon } from 'lucide-react'
 import { useState } from 'react'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
@@ -70,6 +70,7 @@ const mutationKey = ['owner', 'inbox-actions'] as const
 /** The owner's review queue: publish, discard or delete what agents saved. */
 export function InboxView({ count, items }: InboxViewProps) {
   const panel = useItemPanel()
+  const hydrated = useHydrated()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState<{
     action: InboxRemoval
@@ -199,6 +200,7 @@ export function InboxView({ count, items }: InboxViewProps) {
           <ul aria-label='Inbox items' className='flex flex-col gap-3'>
             {items.map(item => {
               const label = itemLabel(item)
+              const { mask, ...panelLink } = itemPanelLink(item.id)
               return (
                 <li
                   className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3'
@@ -216,7 +218,10 @@ export function InboxView({ count, items }: InboxViewProps) {
                     <div className='flex flex-wrap items-center gap-2'>
                       <Link
                         className='leading-snug font-medium wrap-anywhere hover:underline'
-                        {...itemPanelLink(item.id)}
+                        {...panelLink}
+                        // The browser follows a click before hydration, and
+                        // only the unmasked URL opens the drawer.
+                        mask={hydrated ? mask : undefined}
                       >
                         {label}
                       </Link>
