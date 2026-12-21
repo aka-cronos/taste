@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { test } from '@e2e-dev/web'
 import { credentials, expect } from 'e2e'
-import { z } from 'zod'
+import { startAuthorization } from './support/mcp'
 import { ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -146,44 +146,12 @@ test.describe('shared submit button hydration', () => {
   test('consent keeps its authorization request before hydration and approves afterwards', {
     session: 'owner',
   }, async ({ app, browser, screen }) => {
-    const callbackPath = '/e2e/oauth-callback'
-    const redirectUri = new URL(callbackPath, app.baseUrl).href
-    const registration = await fetch(
-      new URL('/api/auth/oauth2/register', app.baseUrl),
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          client_name: 'Hydration test client',
-          redirect_uris: [redirectUri],
-          scope: 'mcp:read',
-          token_endpoint_auth_method: 'none',
-        }),
-      },
-    )
-    expect(registration.status).toBe(201)
-    const { client_id: clientId } = z
-      .object({ client_id: z.string() })
-      .parse(await registration.json())
-    const state = randomBytes(16).toString('base64url')
-    const query = new URLSearchParams({
-      client_id: clientId,
-      code_challenge: createHash('sha256')
-        .update(randomBytes(32).toString('base64url'))
-        .digest('base64url'),
-      code_challenge_method: 'S256',
-      redirect_uri: redirectUri,
-      resource: new URL('/mcp', app.baseUrl).href,
-      response_type: 'code',
-      scope: 'mcp:read',
-      state,
-    })
-    const authorizeUrl = new URL(
-      `/api/auth/oauth2/authorize?${query}`,
-      app.baseUrl,
+    const { authorizeUrl, clientId, receiveCode } = await startAuthorization(
+      { app, browser },
+      'mcp:read',
     )
     const submit = screen.getByRole('button', 'Allow read access')
-    await openWithoutHydration(browser, authorizeUrl.href)
+    await openWithoutHydration(browser, authorizeUrl)
     const consentUrl = new URL(await browser.url())
     expect(consentUrl.pathname).toBe('/mcp/authorize')
     expect(consentUrl.searchParams.get('client_id')).toBe(clientId)
@@ -191,15 +159,10 @@ test.describe('shared submit button hydration', () => {
     await expect(submit).toBeDisabled()
     await tryNativeSubmit(browser)
 
-    await browser.route(`**${callbackPath}**`, route =>
-      route.fulfill({ body: 'Connected.', contentType: 'text/plain' }),
-    )
     await browser.reload()
     await expect(submit).toBeEnabled()
     await submit.tap()
     await expect(screen.getByText('Connected.')).toBeVisible()
-    const callback = new URL(await browser.url())
-    expect(callback.searchParams.get('state')).toBe(state)
-    expect(callback.searchParams.get('code')).toBeTruthy()
+    expect(await receiveCode()).toBeTruthy()
   })
 })

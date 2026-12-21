@@ -12,13 +12,13 @@ interface Screen {
 const CALLBACK_PATH = '/e2e/oauth-callback'
 
 /**
- * Connects an MCP client the way a real one does, as the signed-in owner:
- * dynamic registration, authorization with PKCE, approval on the consent page,
- * and the code exchange. Needs a test restored with the `owner` session.
+ * Registers an MCP client and prepares its authorization request with PKCE.
+ * Open `authorizeUrl` and approve the consent page, then `receiveCode` waits
+ * for the redirect, checks its state and returns the authorization code.
  */
-export async function mcpAccessToken(
-  { app, browser, screen }: { app: WebApp; browser: Browser; screen: Screen },
-  scope = 'mcp:read mcp:write',
+export async function startAuthorization(
+  { app, browser }: { app: WebApp; browser: Browser },
+  scope: string,
 ) {
   const origin = app.baseUrl
   const redirectUri = `${origin}${CALLBACK_PATH}`
@@ -54,7 +54,32 @@ export async function mcpAccessToken(
     scope,
     state,
   })
-  await app.open(`/api/auth/oauth2/authorize?${query}`)
+  return {
+    authorizeUrl: `${origin}/api/auth/oauth2/authorize?${query}`,
+    clientId,
+    receiveCode: async () => {
+      await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy()
+      expect(callback?.searchParams.get('state')).toBe(state)
+      return callback?.searchParams.get('code') ?? ''
+    },
+    redirectUri,
+    verifier,
+  }
+}
+
+/**
+ * Connects an MCP client the way a real one does, as the signed-in owner:
+ * dynamic registration, authorization with PKCE, approval on the consent page,
+ * and the code exchange. Needs a test restored with the `owner` session.
+ */
+export async function mcpAccessToken(
+  { app, browser, screen }: { app: WebApp; browser: Browser; screen: Screen },
+  scope = 'mcp:read mcp:write',
+) {
+  const origin = app.baseUrl
+  const { authorizeUrl, clientId, receiveCode, redirectUri, verifier } =
+    await startAuthorization({ app, browser }, scope)
+  await app.open(authorizeUrl)
   await screen
     .getByRole(
       'button',
@@ -63,13 +88,12 @@ export async function mcpAccessToken(
         : 'Allow read access',
     )
     .tap()
-  await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy()
-  expect(callback?.searchParams.get('state')).toBe(state)
+  const code = await receiveCode()
 
   const token = await fetch(`${origin}/api/auth/oauth2/token`, {
     body: new URLSearchParams({
       client_id: clientId,
-      code: callback?.searchParams.get('code') ?? '',
+      code,
       code_verifier: verifier,
       grant_type: 'authorization_code',
       redirect_uri: redirectUri,
