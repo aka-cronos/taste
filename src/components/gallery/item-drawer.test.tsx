@@ -40,6 +40,10 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { ownerItemFor } from '@/test/owner-item'
+import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
+
+/** The share button's name in either mode. */
+const SHARE_NAME = /^(?:Share|Copy link)$/u
 
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 vi.mock('@/lib/items/server', () => ({
@@ -580,8 +584,14 @@ it('closes after a pending delete succeeds without offering to discard or blocki
 
 describe('Share', () => {
   const share = vi.fn<(data: ShareData) => Promise<void>>()
+  const writeText = vi.fn<(text: string) => Promise<void>>()
   beforeEach(() => {
     share.mockResolvedValue(undefined)
+    writeText.mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
     Object.defineProperty(navigator, 'share', {
       configurable: true,
       value: share,
@@ -589,17 +599,15 @@ describe('Share', () => {
   })
   afterEach(() => {
     Reflect.deleteProperty(navigator, 'share')
+    Reflect.deleteProperty(navigator, 'clipboard')
   })
 
-  it('shares the item page from a card without opening the drawer', async () => {
+  it('copies the item link from a card without opening the drawer', async () => {
     const { router } = await openApp({ url: '/?q=alpha' })
     const card = screen.getByRole('link', { name: 'Alpha' })
     const article = card.closest('article') as HTMLElement
-    fireEvent.click(within(article).getByRole('button', { name: 'Share' }))
-    expect(share).toHaveBeenCalledWith({
-      title: 'Alpha',
-      url: `${window.location.origin}/items/a`,
-    })
+    fireEvent.click(within(article).getByRole('button', { name: 'Copy link' }))
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/items/a`)
     await act(() => Promise.resolve())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(router.state.location.search).toEqual({ q: 'alpha' })
@@ -610,8 +618,9 @@ describe('Share', () => {
     ['visitors', false],
     ['the owner', true],
   ])(
-    'shares the canonical item URL from the drawer, for %s',
+    'shares the canonical item URL from the drawer on touch devices, for %s',
     async (_, signedIn) => {
+      setViewport(DESKTOP_WIDTH, { coarse: true })
       await openApp({ signedIn })
       fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
       const dialog = await drawer('Alpha')
@@ -627,27 +636,29 @@ describe('Share', () => {
     ['visitors', false],
     ['the owner', true],
   ])(
-    'shows Share on the full page of a published item, for %s',
+    'shows Copy link on the full page of a published item, for %s',
     async (_, signedIn) => {
       await openApp({ signedIn, url: '/items/a' })
-      expect(screen.getByRole('button', { name: 'Share' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
     },
   )
 
-  it('never shows Share on inbox items, in the drawer or the full page', async () => {
+  it('never shows Share or Copy link on inbox items, in the drawer or the full page', async () => {
     inbox.add('a')
     const { view } = await openApp({ signedIn: true, url: '/?item=a' })
     const dialog = await drawer('Alpha')
     expect(
       within(dialog).getByRole('button', { name: 'Edit item' }),
     ).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: 'Share' })).toBeNull()
+    expect(
+      within(dialog).queryByRole('button', { name: SHARE_NAME }),
+    ).toBeNull()
     view.unmount()
     await openApp({ signedIn: true, url: '/items/a' })
     expect(
       screen.getByRole('heading', { level: 1, name: 'Alpha' }),
     ).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+    expect(screen.queryByRole('button', { name: SHARE_NAME })).toBeNull()
   })
 })
 

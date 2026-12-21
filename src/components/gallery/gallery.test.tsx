@@ -8,6 +8,9 @@ import { listGallery } from '@/lib/items/server'
 import { hydrateWithRouter, renderWithRouter } from '@/test/router'
 import { setViewport } from '@/test/viewport'
 
+/** The share button's name in either mode. */
+const SHARE_NAME = /^(?:Share|Copy link)$/u
+
 vi.mock('@/lib/items/server', () => ({ listGallery: vi.fn() }))
 afterEach(cleanup)
 
@@ -73,10 +76,10 @@ describe('ItemCard', () => {
     expect(screen.getAllByText('blog.example')).toHaveLength(1)
   })
 
-  it('puts its Share button beside the link, revealed on hover or focus', async () => {
+  it('puts its Copy link button beside the link, revealed on hover or focus', async () => {
     await renderWithRouter(<ItemCard item={image} />)
     const card = screen.getByRole('link', { name: 'Orange disc poster' })
-    const share = screen.getByRole('button', { name: 'Share' })
+    const share = screen.getByRole('button', { name: 'Copy link' })
     // Buttons can't nest inside links.
     expect(card.contains(share)).toBe(false)
     // A wrapper beside the link carries the reveal; the button keeps its
@@ -182,12 +185,12 @@ describe('ItemDetail', () => {
     expect(screen.getByText('On restraint')).toBeTruthy()
   })
 
-  it('offers Share on published items only', async () => {
+  it('offers Copy link on published items only', async () => {
     const view = await renderWithRouter(<ItemDetail item={note} published />)
-    expect(screen.getByRole('button', { name: 'Share' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
     view.unmount()
     await renderWithRouter(<ItemDetail item={note} published={false} />)
-    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+    expect(screen.queryByRole('button', { name: SHARE_NAME })).toBeNull()
   })
 })
 
