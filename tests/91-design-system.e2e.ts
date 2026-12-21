@@ -112,14 +112,16 @@ describe('design system user paths', { session: 'owner' }, () => {
   }
 
   referenceTest(
-    'tag toggles filter the gallery to matching items',
+    'selecting a tag filters the gallery to matching items',
     async ({ reference, screen }) => {
-      await screen.getByRole('button', reference.tag).tap()
+      await screen
+        .getByRole('combobox', 'Tags (match all selected)')
+        .fill(reference.tag)
+      await screen.getByRole('option', reference.tag).tap()
 
-      await expect(screen.getByRole('button', reference.tag)).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(
+        screen.getByRole('button', `Remove ${reference.tag}`),
+      ).toBeVisible()
       await expect(screen.getByRole('button', 'Clear filters')).toBeVisible()
       await expect(screen.getByRole('link', reference.label)).toBeVisible()
       await expect(screen.getByRole('article')).toHaveCount(1)
