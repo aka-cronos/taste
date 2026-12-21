@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GalleryGrid } from '@/components/gallery/gallery-grid'
 import { ItemCard } from '@/components/gallery/item-card'
@@ -142,6 +143,87 @@ describe('ItemCard', () => {
       expect(img.classList.contains('h-auto')).toBe(true)
       expect(img.classList.contains('w-full')).toBe(true)
     }
+  })
+})
+
+/** The image item with a preview and a display version. */
+const optimized: GalleryItem = {
+  ...image,
+  image: {
+    displayUrl: '/media/k/img/display',
+    height: 1200,
+    originalBytes: 4_200_000,
+    previewUrl: '/media/k/img/preview',
+    url: '/media/k/img.png',
+    width: 900,
+  },
+}
+const ANY_ORIGINAL = /original/iu
+const LOAD_ORIGINAL = /^Load original/u
+const shownImage = () => screen.getByRole('img', { name: 'Orange disc poster' })
+
+function Items() {
+  const [item, setItem] = useState(optimized)
+  return (
+    <>
+      <button
+        onClick={() => setItem({ ...optimized, id: 'other' })}
+        type='button'
+      >
+        Next
+      </button>
+      <ItemDetail item={item} published />
+    </>
+  )
+}
+
+describe('image versions', () => {
+  it('shows the preview on cards', async () => {
+    await renderWithRouter(<ItemCard item={optimized} />)
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img/preview')
+  })
+
+  it('shows the display version until the original is asked for', async () => {
+    await renderWithRouter(<ItemDetail item={optimized} published />)
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img/display')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Load original (4.2 MB)' }),
+    )
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img.png')
+    expect(
+      screen.getByRole('button', { name: 'Loading original…' }),
+    ).toBeTruthy()
+    fireEvent.load(shownImage())
+    expect(screen.queryByRole('button', { name: ANY_ORIGINAL })).toBeNull()
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img.png')
+  })
+
+  it('goes back to the display version when the original fails', async () => {
+    await renderWithRouter(<ItemDetail item={optimized} published />)
+    fireEvent.click(screen.getByRole('button', { name: LOAD_ORIGINAL }))
+    fireEvent.error(shownImage())
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img/display')
+    expect(screen.getByRole('button', { name: LOAD_ORIGINAL })).toBeTruthy()
+  })
+
+  it('starts over with the display version of another item', async () => {
+    await renderWithRouter(<Items />)
+    fireEvent.click(screen.getByRole('button', { name: LOAD_ORIGINAL }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(shownImage().getAttribute('src')).toBe('/media/k/img/display')
+  })
+
+  it('keeps the button out of the link around a cover', async () => {
+    await renderWithRouter(
+      <ItemDetail item={{ ...link, image: optimized.image }} published />,
+    )
+    const button = screen.getByRole('button', { name: LOAD_ORIGINAL })
+    expect(button.closest('a')).toBeNull()
+  })
+
+  it('offers no original when it is what shows already', async () => {
+    await renderWithRouter(<ItemDetail item={image} published />)
+    expect(screen.queryByRole('button', { name: LOAD_ORIGINAL })).toBeNull()
   })
 })
 

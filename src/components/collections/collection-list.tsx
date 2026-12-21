@@ -31,7 +31,7 @@ function CollectionCard({
             decoding='async'
             height={cover.height ?? undefined}
             loading='lazy'
-            src={cover.url}
+            src={cover.previewUrl ?? cover.url}
             width={cover.width ?? undefined}
           />
         ) : (
