@@ -50,7 +50,8 @@ export function CollectionForm({
   })
   const guard = useDiscardGuard({
     enabled: open,
-    isDirty: () => form.state.isDirty && !form.state.isSubmitting,
+    isBusy: () => form.state.isSubmitting,
+    isDirty: () => form.state.isDirty,
   })
   function close() {
     setOpen(false)
@@ -111,6 +112,9 @@ export function CollectionForm({
       </GalleryDrawer>
       <DiscardChangesDialog
         onDiscard={() => {
+          if (form.state.isSubmitting) {
+            return
+          }
           close()
           guard.resolve(true)
         }}

@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { RouterHistory } from '@tanstack/react-router'
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRouteWithContext,
   createRoute,
@@ -129,9 +131,24 @@ beforeEach(async () => {
     type: 'image',
   })
 })
-afterEach(cleanup)
+let browserHistory: RouterHistory | undefined
+afterEach(() => {
+  cleanup()
+  browserHistory?.destroy()
+  browserHistory = undefined
+})
 
-async function open(url: string) {
+/** Opens a page on the window's own history, which also guards reloads. */
+function openInBrowser(url: string) {
+  window.history.replaceState(null, '', url)
+  browserHistory = createBrowserHistory()
+  return open(url, browserHistory)
+}
+
+async function open(
+  url: string,
+  history: RouterHistory = createMemoryHistory({ initialEntries: [url] }),
+) {
   const queryClient = createQueryClient()
   // The document shell can't nest inside the test's container.
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -140,7 +157,7 @@ async function open(url: string) {
   })
   const router = createRouter({
     context: { queryClient },
-    history: createMemoryHistory({ initialEntries: [url] }),
+    history,
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: '/' }),
       createRoute({ getParentRoute: () => root, path: '/inbox' }),
@@ -264,6 +281,92 @@ it('keeps the drawer and what was typed when saving fails', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain(
     'Could not save the collection.',
   )
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+    'Posters',
+  )
+})
+
+/** Whether reloading or closing the tab would ask the browser to confirm. */
+const reloadAsks = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+function deferred() {
+  let resolve: () => void = () => undefined
+  let reject: (error: Error) => void = () => undefined
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, reject, resolve }
+}
+
+/** Starts a navigation; a blocked one never settles, so it isn't awaited. */
+const leave = (router: Awaited<ReturnType<typeof open>>) =>
+  act(() => {
+    router.navigate({ to: '/inbox' } as never)
+  })
+
+it('holds navigation and reload while a new collection is saving', async () => {
+  const saving = deferred()
+  vi.mocked(createCollection).mockReturnValueOnce(
+    saving.promise as Promise<never>,
+  )
+  const router = await openInBrowser('/collections')
+  press('New collection')
+  await screen.findByLabelText('Name')
+  type('Name', 'Posters')
+  press('Create collection')
+  await waitFor(() => expect(createCollection).toHaveBeenCalledOnce())
+  await leave(router)
+  expect(router.state.location.pathname).toBe('/collections')
+  expect(screen.queryByText('Discard changes?')).toBeNull()
+  expect(reloadAsks()).toBe(true)
+  await act(async () => saving.reject(new Error('offline')))
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Could not save the collection.',
+  )
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+    'Posters',
+  )
+})
+
+it('holds navigation while an edit is saving, even one that changes nothing', async () => {
+  const id = await seed('Posters')
+  const saving = deferred()
+  vi.mocked(updateCollection).mockReturnValueOnce(saving.promise)
+  const router = await openInBrowser(`/collections/${id}`)
+  press('Edit collection')
+  await screen.findByLabelText('Name')
+  press('Save changes')
+  await waitFor(() => expect(updateCollection).toHaveBeenCalledOnce())
+  await leave(router)
+  expect(router.state.location.pathname).toBe(`/collections/${id}`)
+  expect(reloadAsks()).toBe(true)
+  await act(async () => saving.resolve())
+  await waitFor(() => expect(screen.queryByLabelText('Name')).toBeNull())
+  expect(reloadAsks()).toBe(false)
+  await leave(router)
+  expect(router.state.location.pathname).toBe('/inbox')
+})
+
+it('does not discard a draft whose save started behind the dialog', async () => {
+  const saving = deferred()
+  vi.mocked(createCollection).mockReturnValueOnce(
+    saving.promise as Promise<never>,
+  )
+  await open('/collections')
+  press('New collection')
+  const name = await screen.findByLabelText('Name')
+  type('Name', 'Posters')
+  press('Close')
+  const discard = await screen.findByRole('button', { name: 'Discard' })
+  fireEvent.submit(name.closest('form') as HTMLFormElement)
+  await waitFor(() => expect(createCollection).toHaveBeenCalledOnce())
+  fireEvent.click(discard)
+  await act(async () => saving.reject(new Error('offline')))
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
     'Posters',
   )
