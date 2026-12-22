@@ -3,7 +3,7 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
-import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
@@ -104,7 +104,7 @@ const publishItem = (drawer: Drawer) =>
   drawer.getByRole('button', 'Publish item').tap()
 
 describe('inbox item drawer', { session: 'owner' }, () => {
-  ownedTest(
+  ownedInboxWriterTest(
     'gallery and inbox open the shared item panel',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -127,7 +127,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'the full item page asks before discarding edits',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -150,7 +150,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'clicking an inbox item opens the drawer',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -169,7 +169,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'an inbox title click before hydration opens the drawer',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -204,7 +204,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'inbox links mask the drawer and query links survive reload',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -229,7 +229,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'the drawer offers Publish, Discard with the inbox confirmation, and Delete',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -253,7 +253,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'Publish and Discard advance in list order and close after the last item',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -288,7 +288,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'Delete closes the drawer and removes the item from the inbox',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
@@ -307,7 +307,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'closing preserves scroll and the selection of remaining items',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }

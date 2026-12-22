@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { describe, test } from '@e2e-dev/web'
+import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { inboxWriterTest } from './support/inbox'
 import { callTool, mcpAccessToken } from './support/mcp'
 import { publishNote } from './support/publish-note'
 
@@ -22,7 +23,7 @@ const pixel =
 let accessToken: string | undefined
 
 type Call = (name: string, args?: Record<string, unknown>) => Promise<unknown>
-const itemTest = test.extend<{ api: Call; ownedIds: Set<string> }>({
+const itemTest = inboxWriterTest.extend<{ api: Call; ownedIds: Set<string> }>({
   ownedIds: async ({ app, browser, screen }, use) => {
     const ids = new Set<string>()
     const cookies = await browser.cookies()
