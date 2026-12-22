@@ -9,6 +9,9 @@ import { fakeImages } from '@/test/items'
 export const ORIGIN = 'https://taste.example.com'
 export const OWNER = 'owner@example.com'
 
+const REDIRECT_URI = 'https://client.example.com/callback'
+const CODE_VERIFIER = 'test-code-verifier-that-is-long-enough-for-pkce-12345'
+
 type Mode = 'direct' | 'local' | 'preview'
 
 const AUTH_URLS: Record<Mode, string> = {
@@ -52,20 +55,7 @@ export async function setup(
   })
   const cookie = cookieHeader(await signInWithGoogle(OWNER))
   const headers = new Headers({ cookie, origin })
-  const registration = await auth.handler(
-    new Request(`${origin}/api/auth/oauth2/register`, {
-      body: JSON.stringify({
-        client_name: 'Test MCP',
-        redirect_uris: ['https://client.example.com/callback'],
-        scope,
-        token_endpoint_auth_method: 'none',
-      }),
-      headers: { 'content-type': 'application/json' },
-      method: 'POST',
-    }),
-  )
-  expect(registration.status, await registration.clone().text()).toBe(201)
-  const client = (await registration.json()) as { client_id: string }
+  const client = await registerClient(auth, origin, scope, 'Test MCP')
   const clock = { now: Date.now() }
   const mcpAccess = createMcpAccess({
     auth,
@@ -93,17 +83,51 @@ export async function setup(
   }
 }
 
-/** Approves the state's client as the owner; returns the exchange of its code. */
-export async function approve(
-  state: State,
-  extraQuery: Record<string, string> = {},
+async function registerClient(
+  auth: Awaited<ReturnType<typeof createTestAuth>>['auth'],
+  origin: string,
+  scope: string,
+  client_name?: string,
 ) {
-  const verifier = 'test-code-verifier-that-is-long-enough-for-pkce-12345'
-  const query = new URLSearchParams({
+  const registration = await auth.handler(
+    new Request(`${origin}/api/auth/oauth2/register`, {
+      body: JSON.stringify({
+        client_name,
+        redirect_uris: [REDIRECT_URI],
+        scope,
+        token_endpoint_auth_method: 'none',
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }),
+  )
+  expect(registration.status, await registration.clone().text()).toBe(201)
+  return (await registration.json()) as { client_id: string }
+}
+
+/** Parameters to add to a request, or to leave out when undefined. */
+type Params = Record<string, string | undefined>
+
+function searchParams(params: Params) {
+  return new URLSearchParams(
+    Object.entries(params).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  )
+}
+
+/**
+ * Starts authorizing the state's client as the owner; returns where it is
+ * sent: the consent screen, or its callback when it is already approved.
+ */
+export async function authorize(state: State, extraQuery: Params = {}) {
+  const query = searchParams({
     client_id: state.client.client_id,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge: createHash('sha256')
+      .update(CODE_VERIFIER)
+      .digest('base64url'),
     code_challenge_method: 'S256',
-    redirect_uri: 'https://client.example.com/callback',
+    redirect_uri: REDIRECT_URI,
     resource: `${state.origin}/mcp`,
     response_type: 'code',
     scope: state.scope,
@@ -116,7 +140,34 @@ export async function approve(
     }),
   )
   expect(response.status).toBe(302)
-  const consent = new URL(response.headers.get('location') ?? '', state.origin)
+  return new URL(response.headers.get('location') ?? '', state.origin)
+}
+
+/** The request that exchanges the code in a callback URL. */
+export function exchangeCode(
+  state: State,
+  callback: URL,
+  extraBody: Params = {},
+) {
+  return state.auth.handler(
+    new Request(`${state.origin}/api/auth/oauth2/token`, {
+      body: searchParams({
+        client_id: state.client.client_id,
+        code: callback.searchParams.get('code') ?? '',
+        code_verifier: CODE_VERIFIER,
+        grant_type: 'authorization_code',
+        redirect_uri: REDIRECT_URI,
+        resource: `${state.origin}/mcp`,
+        ...extraBody,
+      }),
+      method: 'POST',
+    }),
+  )
+}
+
+/** Approves the state's client as the owner; returns the exchange of its code. */
+export async function approve(state: State, extraQuery: Params = {}) {
+  const consent = await authorize(state, extraQuery)
   expect(consent.pathname).toBe('/mcp/authorize')
   expect(consent.searchParams.get('scope')).toBe(state.scope)
   // Consent goes through the handler, as the browser posts it with the
@@ -136,21 +187,7 @@ export async function approve(
   )
   expect(approval.status, await approval.clone().text()).toBe(200)
   const { url } = (await approval.json()) as { url: string }
-  const code = new URL(url).searchParams.get('code')
-  return () =>
-    state.auth.handler(
-      new Request(`${state.origin}/api/auth/oauth2/token`, {
-        body: new URLSearchParams({
-          client_id: state.client.client_id,
-          code: code ?? '',
-          code_verifier: verifier,
-          grant_type: 'authorization_code',
-          redirect_uri: 'https://client.example.com/callback',
-          resource: `${state.origin}/mcp`,
-        }),
-        method: 'POST',
-      }),
-    )
+  return (extraBody?: Params) => exchangeCode(state, new URL(url), extraBody)
 }
 
 /** Approves the state's client as the owner and exchanges its code. */
@@ -198,36 +235,24 @@ export function rpc(
 
 /** Registers another client of the same owner over the same database. */
 export async function anotherAgent(state: State, client_name?: string) {
-  const registration = await state.auth.handler(
-    new Request(`${ORIGIN}/api/auth/oauth2/register`, {
-      body: JSON.stringify({
-        client_name,
-        redirect_uris: ['https://client.example.com/callback'],
-        scope: state.scope,
-        token_endpoint_auth_method: 'none',
-      }),
-      headers: { 'content-type': 'application/json' },
-      method: 'POST',
-    }),
-  )
-  expect(registration.status).toBe(201)
   return {
     ...state,
-    client: (await registration.json()) as { client_id: string },
+    client: await registerClient(state.auth, ORIGIN, state.scope, client_name),
   }
 }
 
 export const listTools = (state: State, token: string) =>
   state.handle(rpc(token, 'tools/list'))
 
-export const refresh = (state: State, token: string) =>
+export const refresh = (state: State, token: string, extraBody: Params = {}) =>
   state.auth.handler(
     new Request(`${ORIGIN}/api/auth/oauth2/token`, {
-      body: new URLSearchParams({
+      body: searchParams({
         client_id: state.client.client_id,
         grant_type: 'refresh_token',
         refresh_token: token,
         resource: `${ORIGIN}/mcp`,
+        ...extraBody,
       }),
       method: 'POST',
     }),
