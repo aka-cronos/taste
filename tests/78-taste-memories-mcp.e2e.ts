@@ -163,15 +163,22 @@ async function rpc(
 
 // Each run issues one real token per scope for this file. The registration
 // endpoint limits clients per minute, and every criterion needs its own data.
+// A failed authorization is not kept, so the next test or retry starts a new one.
 type OAuthUi = Parameters<typeof mcpAccessToken>[0]
 let writeToken: Promise<string> | undefined
 let readToken: Promise<string> | undefined
 const writeAccess = (ui: OAuthUi) => {
-  writeToken ??= mcpAccessToken(ui)
+  writeToken ??= mcpAccessToken(ui).catch((error: unknown) => {
+    writeToken = undefined
+    throw error
+  })
   return writeToken
 }
 const readAccess = (ui: OAuthUi) => {
-  readToken ??= mcpAccessToken(ui, 'mcp:read')
+  readToken ??= mcpAccessToken(ui, 'mcp:read').catch((error: unknown) => {
+    readToken = undefined
+    throw error
+  })
   return readToken
 }
 
