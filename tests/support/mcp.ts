@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Browser, WebApp } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { inboxCountTest, inboxWriterTest } from './inbox'
 
 // The slice of `screen` the consent step uses; e2e does not export its type.
 interface Screen {
@@ -12,22 +13,38 @@ interface Screen {
 // so the browser never leaves the app's origin, and hands over the code.
 const CALLBACK_PATH = '/e2e/oauth-callback'
 
+/** A dynamically registered OAuth client. */
+export interface McpClient {
+  clientId: string
+  name: string
+}
+
+// Auth limits registrations and token requests per minute, and local requests
+// all count as one caller. So each worker keeps its clients and its last access
+// token here, for all its test files.
+const clients = new Map<string, McpClient>()
+let lastAccess: { origin: string; scope: string; token: string } | undefined
+
 /**
- * Registers an MCP client and prepares its authorization request with PKCE.
- * Open `authorizeUrl` and approve the consent page, then `receiveCode` waits
- * for the redirect, checks its state and returns the authorization code.
+ * The worker's MCP client for `role`, registered on first use. It may ask for
+ * any scope: each authorization picks its own. Flows share the default role;
+ * add another only for a flow that needs a second client.
  */
-export async function startAuthorization(
-  { app, browser }: { app: WebApp; browser: Browser },
-  scope: string,
-) {
-  const origin = app.baseUrl
-  const redirectUri = `${origin}${CALLBACK_PATH}`
-  const registration = await fetch(`${origin}/api/auth/oauth2/register`, {
+export async function mcpClient(
+  app: WebApp,
+  role = 'shared',
+): Promise<McpClient> {
+  const key = `${app.baseUrl} ${role}`
+  const known = clients.get(key)
+  if (known) {
+    return known
+  }
+  const name = `e2e MCP client ${role} ${randomBytes(8).toString('hex')}`
+  const registration = await fetch(`${app.baseUrl}/api/auth/oauth2/register`, {
     body: JSON.stringify({
-      client_name: 'e2e MCP client',
-      redirect_uris: [redirectUri],
-      scope,
+      client_name: name,
+      redirect_uris: [`${app.baseUrl}${CALLBACK_PATH}`],
+      scope: 'mcp:read mcp:write offline_access',
       token_endpoint_auth_method: 'none',
     }),
     headers: { 'content-type': 'application/json' },
@@ -37,11 +54,32 @@ export async function startAuthorization(
   const { client_id: clientId } = (await registration.json()) as {
     client_id: string
   }
+  const client = { clientId, name }
+  clients.set(key, client)
+  return client
+}
+
+/**
+ * Prepares an MCP client's authorization request with PKCE. Open
+ * `authorizeUrl` and approve the consent page, then `receiveCode` waits for
+ * the redirect, checks its state and returns the authorization code.
+ */
+export async function startAuthorization(
+  { app, browser }: { app: WebApp; browser: Browser },
+  scope: string,
+  client?: McpClient,
+) {
+  const origin = app.baseUrl
+  const redirectUri = `${origin}${CALLBACK_PATH}`
+  const { clientId } = client ?? (await mcpClient(app))
+  // A new approval can change what the client's earlier tokens may do.
+  lastAccess = undefined
 
   const verifier = randomBytes(32).toString('base64url')
   const state = randomBytes(16).toString('base64url')
+  const callbackRoute = `**${CALLBACK_PATH}**`
   let callback: URL | undefined
-  await browser.route(`**${CALLBACK_PATH}**`, async route => {
+  await browser.route(callbackRoute, async route => {
     callback = new URL(route.request.url)
     await route.fulfill({ body: 'Connected.', contentType: 'text/plain' })
   })
@@ -49,6 +87,8 @@ export async function startAuthorization(
     client_id: clientId,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
+    // Shows the consent page even when the client was approved before.
+    prompt: 'consent',
     redirect_uri: redirectUri,
     resource: `${origin}/mcp`,
     response_type: 'code',
@@ -61,6 +101,7 @@ export async function startAuthorization(
     receiveCode: async () => {
       await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy()
       expect(callback?.searchParams.get('state')).toBe(state)
+      await browser.unroute(callbackRoute)
       return callback?.searchParams.get('code') ?? ''
     },
     redirectUri,
@@ -68,18 +109,25 @@ export async function startAuthorization(
   }
 }
 
+const tokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().positive(),
+  refresh_token: z.string().min(1).optional(),
+})
+
 /**
  * Connects an MCP client the way a real one does, as the signed-in owner:
- * dynamic registration, authorization with PKCE, approval on the consent page,
- * and the code exchange. Needs a test restored with the `owner` session.
+ * authorization with PKCE, approval on the consent page, and the code
+ * exchange. Needs a test restored with the `owner` session.
  */
-export async function mcpAccessToken(
+export async function connectMcpClient(
   { app, browser, screen }: { app: WebApp; browser: Browser; screen: Screen },
-  scope = 'mcp:read mcp:write',
+  scope: string,
+  client?: McpClient,
 ) {
   const origin = app.baseUrl
   const { authorizeUrl, clientId, receiveCode, redirectUri, verifier } =
-    await startAuthorization({ app, browser }, scope)
+    await startAuthorization({ app, browser }, scope, client)
   await app.open(authorizeUrl)
   await screen
     .getByRole(
@@ -91,7 +139,7 @@ export async function mcpAccessToken(
     .tap()
   const code = await receiveCode()
 
-  const token = await fetch(`${origin}/api/auth/oauth2/token`, {
+  const response = await fetch(`${origin}/api/auth/oauth2/token`, {
     body: new URLSearchParams({
       client_id: clientId,
       code,
@@ -102,12 +150,80 @@ export async function mcpAccessToken(
     }),
     method: 'POST',
   })
-  expect(token.status).toBe(200)
-  const { access_token: accessToken } = (await token.json()) as {
-    access_token: string
+  expect(response.status).toBe(200)
+  const tokens = expect(await response.json()).toMatchSchema(tokenSchema)
+  return {
+    accessToken: tokens.access_token,
+    expiresAt: Date.now() + tokens.expires_in * 1000,
+    refreshToken: tokens.refresh_token,
   }
+}
+
+/**
+ * An access token for the worker's shared MCP client. Reuses the last one
+ * while it has the same scope and `/mcp` still accepts it; otherwise the
+ * client goes through approval again.
+ */
+export async function mcpAccessToken(
+  ui: { app: WebApp; browser: Browser; screen: Screen },
+  scope = 'mcp:read mcp:write',
+) {
+  const origin = ui.app.baseUrl
+  if (lastAccess?.origin === origin && lastAccess.scope === scope) {
+    const { token } = lastAccess
+    const { status } = await callTool(ui.app, token, 'list_tags')
+    if (status === 200) {
+      return token
+    }
+  }
+  const { accessToken } = await connectMcpClient(ui, scope)
+  lastAccess = { origin, scope, token: accessToken }
   return accessToken
 }
+
+/**
+ * Disconnects the owner's approved agents, or only `client`, through the same
+ * server functions Settings calls. Leaves the browser on Settings.
+ */
+export async function disconnectAgents(
+  { app, browser }: { app: WebApp; browser: Browser },
+  client?: McpClient,
+) {
+  await app.open('/settings')
+  await browser.evaluate(async name => {
+    const modulePath = '/src/lib/mcp/agents-server.ts'
+    const { disconnectAgent, getAgents } = await import(modulePath)
+    const agents: { id: string; name: string }[] = await getAgents()
+    await Promise.all(
+      agents
+        .filter(agent => name === null || agent.name === name)
+        .map(({ id }) => disconnectAgent({ data: { id } })),
+    )
+    return null
+  }, client?.name ?? null)
+}
+
+/**
+ * A test that approves an MCP client. It shares the inbox lock with the inbox
+ * writers, so a `noAgentsTest` never cuts its access midway. A test that also
+ * saves items builds on `inboxWriterTest`, which holds the same lock.
+ */
+export const mcpClientTest = inboxWriterTest
+
+/**
+ * A test that needs the owner to have no approved agents. Agents are global
+ * to the run's database, so it has the lock to itself and disconnects those
+ * that earlier flows left.
+ */
+export const noAgentsTest = inboxCountTest.extend<{ noAgents: undefined }>({
+  noAgents: [
+    async ({ app, browser, inboxAccess }, use) => {
+      await disconnectAgents({ app, browser })
+      await use(inboxAccess)
+    },
+    { auto: true },
+  ],
+})
 
 /** Sends one MCP request over the stateless HTTP transport. */
 export async function callMcp(

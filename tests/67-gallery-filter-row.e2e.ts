@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { callTool, mcpAccessToken } from './support/mcp'
-import { ownedTest } from './support/owned'
+import { ownedInboxWriterTest, ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 const tagName = 'Tags (match all selected)'
 
 describe('Gallery filter row', { session: 'owner' }, () => {
-  ownedTest(
+  // Uses an MCP client, so it holds the shared lock.
+  ownedInboxWriterTest(
     'keeps the filters in one desktop row with 200 tags',
     async ({ app, browser, ownedPaths, screen }) => {
       const prefix = `layout-${randomUUID().slice(0, 8)}`

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { test } from '@e2e-dev/web'
 import { credentials, expect } from 'e2e'
-import { startAuthorization } from './support/mcp'
+import { mcpClientTest, startAuthorization } from './support/mcp'
 import { ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -143,26 +143,30 @@ test.describe('shared submit button hydration', () => {
     },
   )
 
-  test('consent keeps its authorization request before hydration and approves afterwards', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const { authorizeUrl, clientId, receiveCode } = await startAuthorization(
-      { app, browser },
-      'mcp:read',
-    )
-    const submit = screen.getByRole('button', 'Allow read access')
-    await openWithoutHydration(browser, authorizeUrl)
-    const consentUrl = new URL(await browser.url())
-    expect(consentUrl.pathname).toBe('/mcp/authorize')
-    expect(consentUrl.searchParams.get('client_id')).toBe(clientId)
-    expect(consentUrl.searchParams.has('sig')).toBe(true)
-    await expect(submit).toBeDisabled()
-    await tryNativeSubmit(browser)
+  mcpClientTest(
+    'consent keeps its authorization request before hydration and approves afterwards',
+    {
+      session: 'owner',
+    },
+    async ({ app, browser, screen }) => {
+      const { authorizeUrl, clientId, receiveCode } = await startAuthorization(
+        { app, browser },
+        'mcp:read',
+      )
+      const submit = screen.getByRole('button', 'Allow read access')
+      await openWithoutHydration(browser, authorizeUrl)
+      const consentUrl = new URL(await browser.url())
+      expect(consentUrl.pathname).toBe('/mcp/authorize')
+      expect(consentUrl.searchParams.get('client_id')).toBe(clientId)
+      expect(consentUrl.searchParams.has('sig')).toBe(true)
+      await expect(submit).toBeDisabled()
+      await tryNativeSubmit(browser)
 
-    await browser.reload()
-    await expect(submit).toBeEnabled()
-    await submit.tap()
-    await expect(screen.getByText('Connected.')).toBeVisible()
-    expect(await receiveCode()).toBeTruthy()
-  })
+      await browser.reload()
+      await expect(submit).toBeEnabled()
+      await submit.tap()
+      await expect(screen.getByText('Connected.')).toBeVisible()
+      expect(await receiveCode()).toBeTruthy()
+    },
+  )
 })

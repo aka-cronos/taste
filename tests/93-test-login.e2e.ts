@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from '@e2e-dev/web'
 import { credentials, expect } from 'e2e'
 import { inboxWriterTest } from './support/inbox'
-import { callTool, mcpAccessToken } from './support/mcp'
+import { callTool, mcpAccessToken, mcpClientTest } from './support/mcp'
 
 test('with the gate on, a wrong password returns 401 and creates no session', async ({
   app,
@@ -65,12 +65,16 @@ inboxWriterTest(
   },
 )
 
-test('the MCP token helper completes OAuth and a read tool returns 200', {
-  session: 'owner',
-}, async ({ app, browser, screen }) => {
-  const token = await mcpAccessToken({ app, browser, screen }, 'mcp:read')
-  const tags = await callTool(app, token, 'list_tags')
-  expect(tags.status).toBe(200)
-  expect(tags.body.result?.isError).toBeFalsy()
-  expect(tags.body.result?.content.length).toBeGreaterThan(0)
-})
+mcpClientTest(
+  'the MCP token helper completes OAuth and a read tool returns 200',
+  {
+    session: 'owner',
+  },
+  async ({ app, browser, screen }) => {
+    const token = await mcpAccessToken({ app, browser, screen }, 'mcp:read')
+    const tags = await callTool(app, token, 'list_tags')
+    expect(tags.status).toBe(200)
+    expect(tags.body.result?.isError).toBeFalsy()
+    expect(tags.body.result?.content.length).toBeGreaterThan(0)
+  },
+)

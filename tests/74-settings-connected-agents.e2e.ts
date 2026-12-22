@@ -1,59 +1,50 @@
-import { createHash, randomBytes } from 'node:crypto'
 import type { Browser, WebApp, WebFixtures } from '@e2e-dev/web'
-import { test } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { test } from './support/inbox'
+import type { McpClient } from './support/mcp'
+import {
+  connectMcpClient,
+  disconnectAgents,
+  mcpClient,
+  mcpClientTest,
+  noAgentsTest,
+} from './support/mcp'
 
 type Fixtures = TestFixtures & WebFixtures
 
-const tokenSchema = z.object({
-  access_token: z.string().min(1),
-  expires_in: z.number().positive(),
-  refresh_token: z.string().min(1),
+const READ = 'mcp:read offline_access'
+const WRITE = 'mcp:read mcp:write offline_access'
+
+/**
+ * Two agents that start disconnected and end disconnected, pass or fail. The
+ * second is the client this worker's other flows use, to save a registration.
+ */
+const agentTest = mcpClientTest.extend<{
+  firstAgent: McpClient
+  otherAgent: McpClient
+}>({
+  firstAgent: async ({ app, browser }, use) => {
+    await useDisconnected({ app, browser }, 'settings', use)
+  },
+  otherAgent: async ({ app, browser }, use) => {
+    await useDisconnected({ app, browser }, 'shared', use)
+  },
 })
 
-const registeredClients = new Map<string, Agent>()
-
-async function register({ app }: { app: WebApp }, writes = false) {
-  const key = `${app.baseUrl}:${writes ? 'write' : 'read'}`
-  const existing = registeredClients.get(key)
-  if (existing) {
-    return existing
+async function useDisconnected(
+  ui: Pick<Fixtures, 'app' | 'browser'>,
+  role: string,
+  use: (client: McpClient) => Promise<void>,
+) {
+  const client = await mcpClient(ui.app, role)
+  await disconnectAgents(ui, client)
+  try {
+    await use(client)
+  } finally {
+    await disconnectAgents(ui, client)
   }
-  const suffix = randomBytes(8).toString('hex')
-  const name = `Settings test agent ${suffix}`
-  const callback = `/e2e/settings-oauth-${suffix}`
-  const redirectUri = app.baseUrl + callback
-  const scope = writes
-    ? 'mcp:read mcp:write offline_access'
-    : 'mcp:read offline_access'
-  const response = await fetch(`${app.baseUrl}/api/auth/oauth2/register`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      client_name: name,
-      redirect_uris: [redirectUri],
-      scope,
-      token_endpoint_auth_method: 'none',
-    }),
-  })
-  expect(response.status).toBe(201)
-  const { client_id: clientId } = expect(await response.json()).toMatchSchema(
-    z.object({ client_id: z.string().min(1) }),
-  )
-  const agent = { callback, clientId, name, redirectUri, scope, writes }
-  registeredClients.set(key, agent)
-  return agent
-}
-
-interface Agent {
-  callback: string
-  clientId: string
-  name: string
-  redirectUri: string
-  scope: string
-  writes: boolean
 }
 
 async function waitForHydration(browser: Browser, selector: string) {
@@ -70,62 +61,7 @@ async function waitForHydration(browser: Browser, selector: string) {
     .toBe(true)
 }
 
-async function approve(
-  { app, browser, screen }: Pick<Fixtures, 'app' | 'browser' | 'screen'>,
-  agent: Agent,
-) {
-  const verifier = randomBytes(32).toString('base64url')
-  const state = randomBytes(16).toString('base64url')
-  const resource = `${app.baseUrl}/mcp`
-  const query = new URLSearchParams({
-    client_id: agent.clientId,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-    redirect_uri: agent.redirectUri,
-    resource,
-    response_type: 'code',
-    scope: agent.scope,
-    state,
-  })
-  let received: URL | undefined
-  const routePattern = `**${agent.callback}**`
-  await browser.route(routePattern, async route => {
-    received = new URL(route.request.url)
-    await route.fulfill({
-      body: 'Authorization complete.',
-      contentType: 'text/plain',
-    })
-  })
-  try {
-    await app.open(`/api/auth/oauth2/authorize?${query}`)
-    await screen
-      .getByRole(
-        'button',
-        agent.writes ? 'Allow read and write access' : 'Allow read access',
-      )
-      .tap()
-    await expect.poll(() => received?.searchParams.get('state')).toBe(state)
-  } finally {
-    await browser.unroute(routePattern)
-  }
-
-  const response = await fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
-    method: 'POST',
-    body: new URLSearchParams({
-      client_id: agent.clientId,
-      code: received?.searchParams.get('code') ?? '',
-      code_verifier: verifier,
-      grant_type: 'authorization_code',
-      redirect_uri: agent.redirectUri,
-      resource,
-    }),
-  })
-  expect(response.status).toBe(200)
-  const tokens = expect(await response.json()).toMatchSchema(tokenSchema)
-  return { ...tokens, expiresAt: Date.now() + tokens.expires_in * 1000 }
-}
-
-function agentRow(screen: Fixtures['screen'], agent: Agent) {
+function agentRow(screen: Fixtures['screen'], agent: McpClient) {
   return screen.getByRole('listitem').filter({
     has: screen.getByText(agent.name, { exact: true }),
   })
@@ -133,7 +69,7 @@ function agentRow(screen: Fixtures['screen'], agent: Agent) {
 
 async function disconnect(
   { app, browser, screen }: Pick<Fixtures, 'app' | 'browser' | 'screen'>,
-  agent: Agent,
+  agent: McpClient,
 ) {
   await app.open('/settings')
   await waitForHydration(browser, 'button[aria-label^="Disconnect "]')
@@ -190,25 +126,32 @@ async function recordClipboard(browser: Browser) {
 }
 
 test.describe('Settings and connected MCP agents', () => {
-  test('MCP access rejects anonymous requests and grants tools by consent scope', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const reader = await register({ app })
-    const writer = await register({ app }, true)
-    const read = await approve({ app, browser, screen }, reader)
-    const write = await approve({ app, browser, screen }, writer)
+  agentTest(
+    'MCP access rejects anonymous requests and grants tools by consent scope',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, otherAgent, screen }) => {
+      const read = await connectMcpClient(
+        { app, browser, screen },
+        READ,
+        firstAgent,
+      )
+      const write = await connectMcpClient(
+        { app, browser, screen },
+        WRITE,
+        otherAgent,
+      )
 
-    expect((await listTools(app)).status).toBe(401)
-    const readTools = await toolNames(await listTools(app, read.access_token))
-    expect(readTools).toContain('search_items')
-    expect(readTools).not.toContain('save_item')
-    expect(await toolNames(await listTools(app, write.access_token))).toContain(
-      'save_item',
-    )
-
-    await disconnect({ app, browser, screen }, reader)
-    await disconnect({ app, browser, screen }, writer)
-  })
+      expect((await listTools(app)).status).toBe(401)
+      const readTools = await toolNames(await listTools(app, read.accessToken))
+      expect(readTools).toContain('search_items')
+      expect(readTools).not.toContain('save_item')
+      expect(
+        await toolNames(await listTools(app, write.accessToken)),
+      ).toContain('save_item')
+    },
+  )
 
   test('the header opens a desktop drawer or mobile sheet and reload opens a page', {
     session: 'owner',
@@ -244,114 +187,153 @@ test.describe('Settings and connected MCP agents', () => {
     await expect(screen.getByRole('heading', 'Page not found')).toBeVisible()
   })
 
-  test('Settings shows the copyable MCP URL and setup steps with no agents', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    await app.open('/settings')
-    await waitForHydration(browser, 'button[aria-label="Copy MCP URL"]')
-    await recordClipboard(browser)
-    const url = `${app.baseUrl}/mcp`
-    await screen.getByRole('button', 'Copy MCP URL').tap()
+  noAgentsTest(
+    'Settings shows the copyable MCP URL and setup steps with no agents',
+    {
+      session: 'owner',
+    },
+    async ({ app, browser, screen }) => {
+      await app.open('/settings')
+      await waitForHydration(browser, 'button[aria-label="Copy MCP URL"]')
+      await recordClipboard(browser)
+      const url = `${app.baseUrl}/mcp`
+      await screen.getByRole('button', 'Copy MCP URL').tap()
 
-    await expect(screen.getByText('No agents connected yet.')).toBeVisible()
-    await expect(screen.getByLabel('MCP URL')).toHaveValue(url)
-    await expect(
-      screen.getByText('MCP URL copied.', { exact: true }),
-    ).toBeVisible()
-    expect(
-      await browser.evaluate(
-        () => document.documentElement.dataset.copiedMcpUrl ?? null,
-      ),
-    ).toBe(url)
-    await Promise.all(
-      ['Claude', 'ChatGPT', 'Codex'].map(client =>
-        expect(screen.getByText(client, { exact: true })).toBeVisible(),
-      ),
-    )
-  })
+      await expect(screen.getByText('No agents connected yet.')).toBeVisible()
+      await expect(screen.getByLabel('MCP URL')).toHaveValue(url)
+      await expect(
+        screen.getByText('MCP URL copied.', { exact: true }),
+      ).toBeVisible()
+      expect(
+        await browser.evaluate(
+          () => document.documentElement.dataset.copiedMcpUrl ?? null,
+        ),
+      ).toBe(url)
+      await Promise.all(
+        ['Claude', 'ChatGPT', 'Codex'].map(client =>
+          expect(screen.getByText(client, { exact: true })).toBeVisible(),
+        ),
+      )
+    },
+  )
 
-  test('approval adds a Pending agent', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const agent = await register({ app })
-    await approve({ app, browser, screen }, agent)
-    await app.open('/settings')
+  agentTest(
+    'approval adds a Pending agent',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, screen }) => {
+      await connectMcpClient({ app, browser, screen }, READ, firstAgent)
+      await app.open('/settings')
 
-    await expect(agentRow(screen, agent).getByText('Pending')).toBeVisible()
-    await disconnect({ app, browser, screen }, agent)
-  })
+      await expect(
+        agentRow(screen, firstAgent).getByText('Pending'),
+      ).toBeVisible()
+    },
+  )
 
-  test('the first MCP call marks the agent Connected and records its last use', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const agent = await register({ app })
-    const tokens = await approve({ app, browser, screen }, agent)
+  agentTest(
+    'the first MCP call marks the agent Connected and records its last use',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, screen }) => {
+      const tokens = await connectMcpClient(
+        { app, browser, screen },
+        READ,
+        firstAgent,
+      )
 
-    await toolNames(await listTools(app, tokens.access_token))
-    await app.open('/settings')
-    const row = agentRow(screen, agent)
-    await expect(row.getByText('Connected')).toBeVisible()
-    await expect(row).toContainText('Last used')
-    await disconnect({ app, browser, screen }, agent)
-  })
+      await toolNames(await listTools(app, tokens.accessToken))
+      await app.open('/settings')
+      const row = agentRow(screen, firstAgent)
+      await expect(row.getByText('Connected')).toBeVisible()
+      await expect(row).toContainText('Last used')
+    },
+  )
 
-  test('disconnect rejects an unexpired access token and its refresh token', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const agent = await register({ app })
-    const tokens = await approve({ app, browser, screen }, agent)
-    expect((await listTools(app, tokens.access_token)).status).toBe(200)
+  agentTest(
+    'disconnect rejects an unexpired access token and its refresh token',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, screen }) => {
+      const tokens = await connectMcpClient(
+        { app, browser, screen },
+        READ,
+        firstAgent,
+      )
+      expect((await listTools(app, tokens.accessToken)).status).toBe(200)
 
-    await disconnect({ app, browser, screen }, agent)
-    expect(tokens.expiresAt).toBeGreaterThan(Date.now())
-    expect((await listTools(app, tokens.access_token)).status).toBe(401)
-    const refresh = await fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
-      method: 'POST',
-      body: new URLSearchParams({
-        client_id: agent.clientId,
-        grant_type: 'refresh_token',
-        refresh_token: tokens.refresh_token,
-        resource: `${app.baseUrl}/mcp`,
-      }),
-    })
-    expect(refresh.status).toBe(400)
-    expect(await refresh.json()).toMatchSchema(
-      z.object({ error: z.literal('invalid_grant') }),
-    )
-  })
+      await disconnect({ app, browser, screen }, firstAgent)
+      expect(tokens.refreshToken).toBeTruthy()
+      expect(tokens.expiresAt).toBeGreaterThan(Date.now())
+      expect((await listTools(app, tokens.accessToken)).status).toBe(401)
+      const refresh = await fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          client_id: firstAgent.clientId,
+          grant_type: 'refresh_token',
+          refresh_token: tokens.refreshToken ?? '',
+          resource: `${app.baseUrl}/mcp`,
+        }),
+      })
+      expect(refresh.status).toBe(400)
+      expect(await refresh.json()).toMatchSchema(
+        z.object({ error: z.literal('invalid_grant') }),
+      )
+    },
+  )
 
-  test('disconnecting one agent leaves another connected', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const first = await register({ app })
-    const other = await register({ app }, true)
-    await approve({ app, browser, screen }, first)
-    const otherTokens = await approve({ app, browser, screen }, other)
-    await toolNames(await listTools(app, otherTokens.access_token))
+  agentTest(
+    'disconnecting one agent leaves another connected',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, otherAgent, screen }) => {
+      await connectMcpClient({ app, browser, screen }, READ, firstAgent)
+      const otherTokens = await connectMcpClient(
+        { app, browser, screen },
+        WRITE,
+        otherAgent,
+      )
+      await toolNames(await listTools(app, otherTokens.accessToken))
 
-    await disconnect({ app, browser, screen }, first)
-    expect(
-      await toolNames(await listTools(app, otherTokens.access_token)),
-    ).toContain('search_items')
-    await expect(agentRow(screen, other).getByText('Connected')).toBeVisible()
-    await disconnect({ app, browser, screen }, other)
-  })
+      await disconnect({ app, browser, screen }, firstAgent)
+      expect(
+        await toolNames(await listTools(app, otherTokens.accessToken)),
+      ).toContain('search_items')
+      await expect(
+        agentRow(screen, otherAgent).getByText('Connected'),
+      ).toBeVisible()
+    },
+  )
 
-  test('the same client can reconnect through consent', {
-    session: 'owner',
-  }, async ({ app, browser, screen }) => {
-    const agent = await register({ app })
-    await approve({ app, browser, screen }, agent)
-    await disconnect({ app, browser, screen }, agent)
+  agentTest(
+    'the same client can reconnect through consent',
+    {
+      session: 'owner',
+    },
+    async ({ firstAgent, app, browser, screen }) => {
+      await connectMcpClient({ app, browser, screen }, READ, firstAgent)
+      await disconnect({ app, browser, screen }, firstAgent)
 
-    const tokens = await approve({ app, browser, screen }, agent)
-    await app.open('/settings')
-    await expect(agentRow(screen, agent).getByText('Pending')).toBeVisible()
-    expect(
-      await toolNames(await listTools(app, tokens.access_token)),
-    ).toContain('search_items')
-    await browser.reload()
-    await expect(agentRow(screen, agent).getByText('Connected')).toBeVisible()
-    await disconnect({ app, browser, screen }, agent)
-  })
+      const tokens = await connectMcpClient(
+        { app, browser, screen },
+        READ,
+        firstAgent,
+      )
+      await app.open('/settings')
+      await expect(
+        agentRow(screen, firstAgent).getByText('Pending'),
+      ).toBeVisible()
+      expect(
+        await toolNames(await listTools(app, tokens.accessToken)),
+      ).toContain('search_items')
+      await browser.reload()
+      await expect(
+        agentRow(screen, firstAgent).getByText('Connected'),
+      ).toBeVisible()
+    },
+  )
 })
