@@ -1,0 +1,243 @@
+import { createHash } from 'node:crypto'
+import { expect, vi } from 'vitest'
+import { createMcpAccess } from '@/lib/mcp/access'
+import { connectedAgents } from '@/lib/mcp/agents'
+import { handleMcp } from '@/lib/mcp/handler'
+import { cookieHeader, createTestAuth } from '@/test/auth'
+import { fakeImages } from '@/test/items'
+
+export const ORIGIN = 'https://taste.example.com'
+export const OWNER = 'owner@example.com'
+
+type Mode = 'direct' | 'local' | 'preview'
+
+const AUTH_URLS: Record<Mode, string> = {
+  direct: ORIGIN,
+  local: 'http://localhost:3000',
+  preview: 'https://auth-taste.example.workers.dev',
+}
+
+type State = Awaited<ReturnType<typeof setup>>
+
+/**
+ * The MCP server over the app's real auth, with the owner signed in and one
+ * registered client that is not approved yet.
+ */
+export async function setup(
+  origin = ORIGIN,
+  mode: Mode = 'direct',
+  write = false,
+) {
+  const preview = mode === 'preview'
+  const scope = write
+    ? 'mcp:read mcp:write offline_access'
+    : 'mcp:read offline_access'
+  const bucket = {
+    delete: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn().mockResolvedValue(null),
+    put: vi.fn().mockResolvedValue({}),
+  }
+  const { auth, db, signInWithGoogle, sqlite } = await createTestAuth({
+    checkOrigin: true,
+    env: {
+      ...(preview
+        ? {
+            AUTH_PREVIEW_HOST: '*-taste.example.workers.dev',
+            OAUTH_PROXY_URL: 'https://auth-taste.example.workers.dev',
+          }
+        : {}),
+      BETTER_AUTH_URL: AUTH_URLS[mode],
+    },
+    origin,
+  })
+  const cookie = cookieHeader(await signInWithGoogle(OWNER))
+  const headers = new Headers({ cookie, origin })
+  const registration = await auth.handler(
+    new Request(`${origin}/api/auth/oauth2/register`, {
+      body: JSON.stringify({
+        client_name: 'Test MCP',
+        redirect_uris: ['https://client.example.com/callback'],
+        scope,
+        token_endpoint_auth_method: 'none',
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }),
+  )
+  expect(registration.status, await registration.clone().text()).toBe(201)
+  const client = (await registration.json()) as { client_id: string }
+  const clock = { now: Date.now() }
+  const mcpAccess = createMcpAccess({
+    auth,
+    db,
+    now: () => clock.now,
+    ownerEmail: OWNER,
+  })
+  const storage = { bucket, db, images: fakeImages() }
+  const handle = (request: Request) => handleMcp(request, mcpAccess, storage)
+  const agents = connectedAgents({ auth, db, headers })
+  return {
+    agents,
+    auth,
+    bucket,
+    client,
+    clock,
+    db,
+    handle,
+    headers,
+    mcpAccess,
+    origin,
+    scope,
+    sqlite,
+    storage,
+  }
+}
+
+/** Approves the state's client as the owner; returns the exchange of its code. */
+export async function approve(
+  state: State,
+  extraQuery: Record<string, string> = {},
+) {
+  const verifier = 'test-code-verifier-that-is-long-enough-for-pkce-12345'
+  const query = new URLSearchParams({
+    client_id: state.client.client_id,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    redirect_uri: 'https://client.example.com/callback',
+    resource: `${state.origin}/mcp`,
+    response_type: 'code',
+    scope: state.scope,
+    state: 'client-state',
+    ...extraQuery,
+  })
+  const response = await state.auth.handler(
+    new Request(`${state.origin}/api/auth/oauth2/authorize?${query}`, {
+      headers: state.headers,
+    }),
+  )
+  expect(response.status).toBe(302)
+  const consent = new URL(response.headers.get('location') ?? '', state.origin)
+  expect(consent.pathname).toBe('/mcp/authorize')
+  expect(consent.searchParams.get('scope')).toBe(state.scope)
+  // Consent goes through the handler, as the browser posts it with the
+  // session cookie and its origin.
+  const approval = await state.auth.handler(
+    new Request(`${state.origin}/api/auth/oauth2/consent`, {
+      body: JSON.stringify({
+        accept: true,
+        oauth_query: consent.search.slice(1),
+      }),
+      headers: new Headers({
+        ...Object.fromEntries(state.headers),
+        'content-type': 'application/json',
+      }),
+      method: 'POST',
+    }),
+  )
+  expect(approval.status, await approval.clone().text()).toBe(200)
+  const { url } = (await approval.json()) as { url: string }
+  const code = new URL(url).searchParams.get('code')
+  return () =>
+    state.auth.handler(
+      new Request(`${state.origin}/api/auth/oauth2/token`, {
+        body: new URLSearchParams({
+          client_id: state.client.client_id,
+          code: code ?? '',
+          code_verifier: verifier,
+          grant_type: 'authorization_code',
+          redirect_uri: 'https://client.example.com/callback',
+          resource: `${state.origin}/mcp`,
+        }),
+        method: 'POST',
+      }),
+    )
+}
+
+/** Approves the state's client as the owner and exchanges its code. */
+export async function tokenFor(state: State) {
+  const exchange = await approve(state)
+  const response = await exchange()
+  expect(response.status, await response.clone().text()).toBe(200)
+  return (await response.json()) as {
+    access_token: string
+    refresh_token: string
+  }
+}
+
+/** A JSON-RPC request to `/mcp`. */
+export function rpc(
+  token: string,
+  method: string,
+  params: { name?: string; arguments?: object } = {},
+  origin = ORIGIN,
+) {
+  return new Request(`${origin}/mcp`, {
+    body: JSON.stringify({
+      id: 1,
+      jsonrpc: '2.0',
+      method,
+      params: {
+        ...params,
+        _meta: {
+          'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        },
+      },
+    }),
+    headers: {
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      'MCP-Protocol-Version': '2026-07-28',
+      'Mcp-Method': method,
+      ...(params.name ? { 'Mcp-Name': params.name } : {}),
+    },
+    method: 'POST',
+  })
+}
+
+/** Registers another client of the same owner over the same database. */
+export async function anotherAgent(state: State, client_name?: string) {
+  const registration = await state.auth.handler(
+    new Request(`${ORIGIN}/api/auth/oauth2/register`, {
+      body: JSON.stringify({
+        client_name,
+        redirect_uris: ['https://client.example.com/callback'],
+        scope: state.scope,
+        token_endpoint_auth_method: 'none',
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }),
+  )
+  expect(registration.status).toBe(201)
+  return {
+    ...state,
+    client: (await registration.json()) as { client_id: string },
+  }
+}
+
+export const listTools = (state: State, token: string) =>
+  state.handle(rpc(token, 'tools/list'))
+
+export const refresh = (state: State, token: string) =>
+  state.auth.handler(
+    new Request(`${ORIGIN}/api/auth/oauth2/token`, {
+      body: new URLSearchParams({
+        client_id: state.client.client_id,
+        grant_type: 'refresh_token',
+        refresh_token: token,
+        resource: `${ORIGIN}/mcp`,
+      }),
+      method: 'POST',
+    }),
+  )
+
+export async function onlyAgent(state: State) {
+  const [agent, ...others] = await state.agents.list()
+  expect(others).toEqual([])
+  if (!agent) {
+    throw new Error('Expected one agent')
+  }
+  return agent
+}
