@@ -3,10 +3,10 @@ import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { callTool, mcpAccessToken } from './support/mcp'
-import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
-const test = ownedTest.extend<{
+const test = ownedInboxWriterTest.extend<{
   createCollection: (
     name: string,
     checkRequiredName?: boolean,
