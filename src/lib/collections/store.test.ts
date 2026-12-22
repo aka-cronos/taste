@@ -242,7 +242,7 @@ describe('the items of a collection', () => {
     const start = 'Á'.repeat(150)
 
     /** Members titled in the reverse of their id order: A has the last id. */
-    async function addTitled(suffixes: string[]) {
+    async function addTitled(suffixes: string[], shared = start) {
       const id = await create('One')
       const ids: string[] = []
       for (const _ of suffixes) {
@@ -254,7 +254,7 @@ describe('the items of a collection', () => {
       ids.sort().reverse()
       for (const [index, suffix] of suffixes.entries()) {
         // biome-ignore lint/performance/noAwaitInLoops: one item per title
-        await test.store.update(ids[index] ?? '', { title: start + suffix })
+        await test.store.update(ids[index] ?? '', { title: shared + suffix })
       }
       return { id, ids }
     }
@@ -335,6 +335,30 @@ describe('the items of a collection', () => {
         expect(await next()).toEqual([second, first, third])
       },
     )
+
+    it('skip nothing in title-desc when the next characters are the highest', async () => {
+      // With the digit that sorts untitled items last, it fills the cursor.
+      const shared = 'x'.repeat(99)
+      const highest = '\u{10FFFF}'
+      const { id, ids } = await addTitled(
+        ['a', `${highest}a`, `${highest}z`],
+        shared,
+      )
+      const [last = '', second, third] = [...ids].reverse()
+      const above = await addItem(test.store, { title: 'y' })
+      await put(id, above.id)
+      const sort = 'title-desc'
+      const page = await collections.items(id, { limit: 2, sort })
+      expect(page.items.map(item => item.id)).toEqual([above.id, last])
+      expect(page.nextCursor?.startsWith(`1${shared}.`)).toBe(true)
+
+      await test.store.remove([last])
+      const { items } = await collections.items(id, {
+        cursor: page.nextCursor ?? '',
+        sort,
+      })
+      expect(items.map(item => item.id)).toEqual([second, third])
+    })
   })
 
   it('starts over on a cursor it cannot read', async () => {

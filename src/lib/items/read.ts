@@ -9,6 +9,7 @@ import type {
 import { creditFor, mediaUrl, safeHttpUrl } from '@/lib/items/model'
 import type { GalleryFilters } from '@/lib/items/search'
 import { normalizeGalleryFilters } from '@/lib/items/search'
+import { sha256Hex } from '@/lib/sha256'
 
 /**
  * How stores read items from D1: the columns, the gallery filters and the
@@ -20,8 +21,6 @@ const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
 /** Cursors travel in GET URLs, so they carry only the start of a long key. */
 const CURSOR_KEY_LENGTH = 100
-/** Sorts after any text that continues the text before it. */
-const LAST_CHARACTER = '\u{10FFFF}'
 
 export type ItemListInput = GalleryFilters & {
   cursor?: string
@@ -167,13 +166,7 @@ function filterConditions(input: GalleryFilters): Condition[] {
 
 /** Tells whether a key too long for the cursor is still the same. */
 async function fingerprint(key: string) {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(key),
-  )
-  return Array.from(new Uint8Array(digest).slice(0, 8), byte =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  return (await sha256Hex(new TextEncoder().encode(key))).slice(0, 16)
 }
 
 /**
@@ -248,7 +241,11 @@ async function afterCursor(
     if (item && (await fingerprint(item.sort_key)) === after.keyFingerprint) {
       place = item.sort_key
     } else if (descending) {
-      place = after.key + LAST_CHARACTER
+      // `after.key` sorts before the keys it starts, so compare only starts.
+      return {
+        sql: `substr(${key}, 1, ${CURSOR_KEY_LENGTH}) <= ?`,
+        values: [after.key],
+      }
     }
   }
   return {
