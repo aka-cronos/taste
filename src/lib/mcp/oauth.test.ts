@@ -409,10 +409,12 @@ describe('private MCP OAuth', () => {
       iss: `${ORIGIN}/api/auth`,
       scope: 'mcp:read',
       sub: user.id,
+      taste_consent: 'any',
     }
     for (const [overrides, status] of [
       [{ aud: 'https://another.example/mcp' }, 401],
       [{ azp: undefined }, 401],
+      [{ taste_consent: undefined }, 401],
       [{ scope: '' }, 403],
       [{ exp: 1 }, 401],
     ] as const) {

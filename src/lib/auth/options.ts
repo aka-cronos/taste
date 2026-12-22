@@ -15,6 +15,7 @@ import {
   NOT_AUTHORIZED_MESSAGE,
 } from '@/lib/auth/owner'
 import { testLoginPlugins } from '@/lib/auth/test-login'
+import { bindCodeToConsent, consentClaim } from '@/lib/mcp/access-binding'
 
 const PREVIEW_HOST = /^(?:\*-)?[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/u
 // Exact loopback host and port; `localhost.evil.example` and the like fall back.
@@ -114,6 +115,9 @@ function baseAuthOptions(env: AuthEnv) {
     basePath: '/api/auth',
     baseURL: env.BETTER_AUTH_URL,
     database: env.DB,
+    databaseHooks: {
+      verification: { create: { before: bindCodeToConsent } },
+    },
     disabledPaths: ['/token'],
     hooks: {
       before: createAuthMiddleware(async ctx => {
@@ -190,6 +194,7 @@ function mcpPlugins(env: AuthEnv) {
         }
         return {}
       },
+      extensions: [{ claims: { accessToken: consentClaim } }],
       grantTypes: ['authorization_code', 'refresh_token'],
       loginPage: '/mcp/authorize',
       rateLimit: { register: { max: 5, window: 60 } },

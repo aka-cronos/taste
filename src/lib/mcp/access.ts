@@ -6,6 +6,7 @@ import {
 } from 'better-auth/oauth2'
 import { isOwnerEmail } from '@/lib/auth/owner'
 import type { getAuth } from '@/lib/auth/server'
+import { CONSENT_CLAIM } from '@/lib/mcp/access-binding'
 import { agentUsage } from '@/lib/mcp/usage'
 
 type Auth = ReturnType<typeof getAuth>
@@ -31,8 +32,8 @@ export type CheckMcpAccess = (request: Request) => Promise<McpAccess | Response>
 /** Who a verified credential speaks for, whatever kind it is. */
 interface Credential {
   clientId: string
-  /** Unix epoch seconds. */
-  issuedAt: number
+  /** The approval it was issued under; an earlier one no longer counts. */
+  consentId: string
   scopes: string[]
   userId: string
 }
@@ -73,21 +74,19 @@ export function createMcpAccess({
         model: 'oauthClient',
         where: agent,
       }),
-      adapter.findOne<{ createdAt: Date; id: string; scopes: string[] }>({
+      adapter.findOne<{ id: string; scopes: string[] }>({
         model: 'oauthConsent',
-        where: [...agent, { field: 'userId', value: credential.userId }],
+        where: [
+          ...agent,
+          { field: 'id', value: credential.consentId },
+          { field: 'userId', value: credential.userId },
+        ],
       }),
     ])
     if (!isOwnerEmail(user?.email, ownerEmail)) {
       return Response.json({ error: 'Owner access required.' }, { status: 403 })
     }
-    if (
-      !client ||
-      client.disabled ||
-      !consent ||
-      // Issued under an earlier consent, which the owner has since withdrawn.
-      credential.issuedAt < Math.floor(consent.createdAt.getTime() / 1000)
-    ) {
+    if (!client || client.disabled || !consent) {
       return unauthorized(baseURL)
     }
     const allows = (scope: string) =>
@@ -130,14 +129,13 @@ async function oauthCredential(
       replayStore: createDpopReplayStore((await auth.$context).internalAdapter),
       url: request.url,
     })
-    const { azp, iat, scope, sub } = claims
-    if (typeof azp !== 'string' || !sub) {
+    const { azp, [CONSENT_CLAIM]: consentId, scope, sub } = claims
+    if (typeof azp !== 'string' || typeof consentId !== 'string' || !sub) {
       return null
     }
     return {
       clientId: azp,
-      // Without a date it cannot belong to the current consent.
-      issuedAt: iat ?? 0,
+      consentId,
       scopes: typeof scope === 'string' ? scope.split(' ') : [],
       userId: sub,
     }
