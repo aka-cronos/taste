@@ -71,12 +71,17 @@ export function mediaUrl(key: string) {
   return `/media/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
+/** Text without differences of case, width or spacing, to compare it by. */
+export function normalizeText(text: string) {
+  return text.normalize('NFKC').trim().replace(WHITESPACE, ' ').toLowerCase()
+}
+
 /**
  * Tags are unique per normalized name, so "Brutalism", " brutalism " and
  * "BRUTALISM" are the same tag.
  */
 export function normalizeTagName(name: string) {
-  return name.normalize('NFKC').trim().replace(WHITESPACE, ' ').toLowerCase()
+  return normalizeText(name)
 }
 
 /**
