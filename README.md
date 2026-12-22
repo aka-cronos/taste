@@ -146,6 +146,15 @@ token, along with up to 20 insights you discarded lately. It lists evidence as
 item ids only, so agents call `get_item` when they need an example. Visitors
 never see memories. The website has no screen to review them yet.
 
+## Connected agents
+
+Open **Settings** from the header to see the agents you approved. The page also
+has the MCP URL and the steps to add it to Claude, ChatGPT and Codex. An agent is
+**Pending** until its first call to `/mcp` and **Connected** after it.
+Disconnecting an agent removes its approval and its tokens: its next call is
+rejected even if its access token had not expired. To use it again, connect it
+and approve it like the first time. Other agents keep working.
+
 ## Agent guidance
 
 Taste has no AI of its own: the connected agent tags and describes what it
