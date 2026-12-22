@@ -3,46 +3,27 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { isMp4, mp4Size } from '@/lib/items/mp4'
-import { mp4Clip } from '@/test/items'
+import { mp4Box, mp4Clip, trackHeader } from '@/test/items'
 
 const text = (value: string) => new TextEncoder().encode(value)
 
-/** A box with its size in 32 bits; `size` overrides the real one. */
-function box(type: string, body = new Uint8Array(), size?: number) {
-  const bytes = new Uint8Array(8 + body.byteLength)
-  new DataView(bytes.buffer).setUint32(0, size ?? bytes.byteLength)
-  bytes.set(text(type), 4)
-  bytes.set(body, 8)
-  return bytes
-}
-
-/** The same box with its size in 64 bits, after the type. */
+/** An `mp4Box` with its size in 64 bits, after the type. */
 function box64(type: string, body = new Uint8Array(), size?: bigint) {
   const header = new Uint8Array(8)
   new DataView(header.buffer).setBigUint64(
     0,
     size ?? BigInt(16 + body.byteLength),
   )
-  return box(type, join(header, body), 1)
+  return mp4Box(type, join(header, body), 1)
 }
 
 function join(...parts: Uint8Array[]) {
   return new Uint8Array(Buffer.concat(parts))
 }
 
-const FTYP = box('ftyp', text('isom\0\0\0\0'))
+const FTYP = mp4Box('ftyp', text('isom\0\0\0\0'))
 
-/** The payload of a 1280×720 track header. */
-function trackHeader(version: 0 | 1 = 0) {
-  const matrix = version === 1 ? 52 : 40
-  const bytes = new Uint8Array(matrix + 44)
-  const view = new DataView(bytes.buffer)
-  view.setUint8(0, version)
-  view.setInt32(matrix, 65_536)
-  view.setUint32(matrix + 36, 1280 * 65_536)
-  view.setUint32(matrix + 40, 720 * 65_536)
-  return bytes
-}
+const SIZE = { height: 720, width: 1280 }
 
 describe('isMp4', () => {
   it('needs a well-formed ftyp box first', () => {
@@ -61,19 +42,19 @@ describe('isMp4', () => {
     expect(isMp4(box64('ftyp', brand, 15n))).toBe(false)
     expect(isMp4(box64('ftyp', brand, 2n ** 63n))).toBe(false)
     // Cut before the 64-bit size.
-    expect(isMp4(box('ftyp', text('isom'), 1))).toBe(false)
+    expect(isMp4(mp4Box('ftyp', text('isom'), 1))).toBe(false)
   })
 
   it('needs a brand and its version', () => {
     expect(isMp4(FTYP)).toBe(true)
-    expect(isMp4(box('ftyp'))).toBe(false)
-    expect(isMp4(box('ftyp', text('isom')))).toBe(false)
+    expect(isMp4(mp4Box('ftyp'))).toBe(false)
+    expect(isMp4(mp4Box('ftyp', text('isom')))).toBe(false)
     expect(isMp4(box64('ftyp'))).toBe(false)
   })
 
   it('rejects an ftyp box of size 0, which could hold anything', () => {
     const html = text('<html><script>alert(1)</script></html>')
-    expect(isMp4(box('ftyp', html, 0))).toBe(false)
+    expect(isMp4(mp4Box('ftyp', html, 0))).toBe(false)
   })
 })
 
@@ -106,22 +87,32 @@ describe('mp4Size', () => {
   })
 
   it.each([
-    ['moov', box64('moov', box('trak', box('tkhd', trackHeader())))],
-    ['trak', box('moov', box64('trak', box('tkhd', trackHeader())))],
-    ['tkhd', box('moov', box('trak', box64('tkhd', trackHeader())))],
-    ['tkhd v1', box('moov', box('trak', box64('tkhd', trackHeader(1))))],
+    ['moov', box64('moov', mp4Box('trak', mp4Box('tkhd', trackHeader(SIZE))))],
+    ['trak', mp4Box('moov', box64('trak', mp4Box('tkhd', trackHeader(SIZE))))],
+    ['tkhd', mp4Box('moov', mp4Box('trak', box64('tkhd', trackHeader(SIZE))))],
+    [
+      'tkhd v1',
+      mp4Box(
+        'moov',
+        mp4Box('trak', box64('tkhd', trackHeader({ ...SIZE, version: 1 }))),
+      ),
+    ],
   ])('reads headers with a 64-bit %s box', (_name, moov) => {
     expect(mp4Size(join(FTYP, moov))).toEqual({ height: 720, width: 1280 })
   })
 
   it('reads a version 1 track header', () => {
-    const moov = box('moov', box('trak', box('tkhd', trackHeader(1))))
+    const moov = mp4Box(
+      'moov',
+      mp4Box('trak', mp4Box('tkhd', trackHeader({ ...SIZE, version: 1 }))),
+    )
     expect(mp4Size(join(FTYP, moov))).toEqual({ height: 720, width: 1280 })
   })
 
   it('walks a clip of the largest size full of tracks in little memory', async () => {
     // A fresh Node with a heap smaller than a Worker's: collecting the boxes
-    // needs about 280 MB and kills it.
+    // needs about 280 MB and kills it. That Node resolves no `@/` imports, so
+    // `mp4.ts` must have none.
     const script = `
       const { isMp4, mp4Size } = await import(process.argv[1])
       const bytes = Buffer.alloc(15 * 1024 * 1024)

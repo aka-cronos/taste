@@ -157,6 +157,42 @@ export function imageOf(
   return { bytes, contentType }
 }
 
+/** An MP4 box with its size in 32 bits; `size` overrides the real one. */
+export function mp4Box(
+  type: string,
+  body: Uint8Array = new Uint8Array(),
+  size?: number,
+) {
+  const bytes = new Uint8Array(8 + body.byteLength)
+  new DataView(bytes.buffer).setUint32(0, size ?? bytes.byteLength)
+  bytes.set(new TextEncoder().encode(type), 4)
+  bytes.set(body, 8)
+  return bytes
+}
+
+/** The payload of a `tkhd` box; version 1 has 64-bit times. */
+export function trackHeader({
+  height,
+  turned = false,
+  version = 0,
+  width,
+}: {
+  height: number
+  turned?: boolean
+  version?: 0 | 1
+  width: number
+}) {
+  const matrix = version === 1 ? 52 : 40
+  const bytes = new Uint8Array(matrix + 44)
+  const view = new DataView(bytes.buffer)
+  view.setUint8(0, version)
+  view.setInt32(matrix, turned ? 0 : 65_536)
+  view.setInt32(matrix + 4, turned ? 65_536 : 0)
+  view.setUint32(matrix + 36, width * 65_536)
+  view.setUint32(matrix + 40, height * 65_536)
+  return bytes
+}
+
 /**
  * An MP4 of `size` bytes: its `ftyp` box, a silent track header, a video track
  * header with the given dimensions, and filler. `seed` makes it unique.
@@ -174,30 +210,21 @@ export function mp4Clip({
   turned?: boolean
   width?: number
 } = {}) {
-  const box = (type: string, body: Uint8Array) => {
-    const bytes = new Uint8Array(8 + body.byteLength)
-    new DataView(bytes.buffer).setUint32(0, bytes.byteLength)
-    bytes.set(new TextEncoder().encode(type), 4)
-    bytes.set(body, 8)
-    return bytes
-  }
-  const track = (w: number, h: number) => {
-    const header = new Uint8Array(84)
-    const view = new DataView(header.buffer)
-    view.setInt32(40, turned ? 0 : 65_536)
-    view.setInt32(44, turned ? 65_536 : 0)
-    view.setUint32(76, w * 65_536)
-    view.setUint32(80, h * 65_536)
-    return box('trak', box('tkhd', header))
-  }
+  const track = (header: Uint8Array) => mp4Box('trak', mp4Box('tkhd', header))
   const start = Buffer.concat([
-    box('ftyp', new TextEncoder().encode('isom\0\0\0\0')),
-    box('moov', Buffer.concat([track(0, 0), track(width, height)])),
+    mp4Box('ftyp', new TextEncoder().encode('isom\0\0\0\0')),
+    mp4Box(
+      'moov',
+      Buffer.concat([
+        track(trackHeader({ height: 0, turned, width: 0 })),
+        track(trackHeader({ height, turned, width })),
+      ]),
+    ),
   ])
   const filler = new Uint8Array(size - start.byteLength - 8)
   filler[0] = seed
   return {
-    bytes: new Uint8Array(Buffer.concat([start, box('mdat', filler)])),
+    bytes: new Uint8Array(Buffer.concat([start, mp4Box('mdat', filler)])),
     contentType: 'video/mp4',
   }
 }
