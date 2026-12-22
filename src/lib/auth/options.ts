@@ -115,9 +115,6 @@ function baseAuthOptions(env: AuthEnv) {
     basePath: '/api/auth',
     baseURL: env.BETTER_AUTH_URL,
     database: env.DB,
-    databaseHooks: {
-      verification: { create: { before: bindCodeToConsent } },
-    },
     disabledPaths: ['/token'],
     hooks: {
       before: createAuthMiddleware(async ctx => {
@@ -131,6 +128,14 @@ function baseAuthOptions(env: AuthEnv) {
           if (session && !isOwnerEmail(session.user.email, env.OWNER_EMAIL)) {
             throw new APIError('FORBIDDEN', { message: NOT_AUTHORIZED_MESSAGE })
           }
+        }
+        // Also runs when the consent screen or a sign-in resumes authorizing.
+        if (ctx.path === '/oauth2/authorize') {
+          return { context: { context: bindCodeToConsent(ctx.context) } }
+        }
+        // Every token is for the MCP server, whether or not the client says so.
+        if (ctx.path === '/oauth2/token' && ctx.body?.resource === undefined) {
+          return { context: { body: { resource: mcpResource(env) } } }
         }
       }),
     },
@@ -174,6 +179,10 @@ function baseAuthOptions(env: AuthEnv) {
   } satisfies BetterAuthOptions
 }
 
+function mcpResource(env: AuthEnv) {
+  return new URL('/mcp', env.BETTER_AUTH_URL).href
+}
+
 function mcpPlugins(env: AuthEnv) {
   return [
     jwt({ disableSettingJwtHeader: true }),
@@ -194,11 +203,11 @@ function mcpPlugins(env: AuthEnv) {
         }
         return {}
       },
-      extensions: [{ claims: { accessToken: consentClaim } }],
+      extensions: [{ claims: { accessToken: consentClaim(env.DB) } }],
       grantTypes: ['authorization_code', 'refresh_token'],
       loginPage: '/mcp/authorize',
       rateLimit: { register: { max: 5, window: 60 } },
-      resource: new URL('/mcp', env.BETTER_AUTH_URL).href,
+      resource: mcpResource(env),
       scopes: [
         'openid',
         'profile',

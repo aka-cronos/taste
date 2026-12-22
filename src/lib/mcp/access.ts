@@ -6,7 +6,7 @@ import {
 } from 'better-auth/oauth2'
 import { isOwnerEmail } from '@/lib/auth/owner'
 import type { getAuth } from '@/lib/auth/server'
-import { CONSENT_CLAIM } from '@/lib/mcp/access-binding'
+import { CONSENT_CLAIM, findConsent } from '@/lib/mcp/access-binding'
 import { agentUsage } from '@/lib/mcp/usage'
 
 type Auth = ReturnType<typeof getAuth>
@@ -67,21 +67,13 @@ export function createMcpAccess({
       return readScopeRequired()
     }
     const { adapter, internalAdapter } = await auth.$context
-    const agent = [{ field: 'clientId', value: credential.clientId }]
     const [user, client, consent] = await Promise.all([
       internalAdapter.findUserById(credential.userId),
       adapter.findOne<{ disabled?: boolean | null }>({
         model: 'oauthClient',
-        where: agent,
+        where: [{ field: 'clientId', value: credential.clientId }],
       }),
-      adapter.findOne<{ id: string; scopes: string[] }>({
-        model: 'oauthConsent',
-        where: [
-          ...agent,
-          { field: 'id', value: credential.consentId },
-          { field: 'userId', value: credential.userId },
-        ],
-      }),
+      findConsent(adapter, credential),
     ])
     if (!isOwnerEmail(user?.email, ownerEmail)) {
       return Response.json({ error: 'Owner access required.' }, { status: 403 })

@@ -1,5 +1,6 @@
 import { APIError } from 'better-auth/api'
 import type { getAuth } from '@/lib/auth/server'
+import { agentWithdrawals } from '@/lib/mcp/access-withdrawals'
 import { agentUsage } from '@/lib/mcp/usage'
 
 type Auth = ReturnType<typeof getAuth>
@@ -66,15 +67,17 @@ export function connectedAgents({
       if (!target) {
         return
       }
+      const { clientId, userId } = target
       const { adapter } = await auth.$context
       const where = [
-        { field: 'clientId', value: target.clientId },
-        { field: 'userId', value: target.userId },
+        { field: 'clientId', value: clientId },
+        { field: 'userId', value: userId },
       ]
       // Access tokens reference the refresh token they came from.
       await adapter.deleteMany({ model: 'oauthAccessToken', where })
       await adapter.deleteMany({ model: 'oauthRefreshToken', where })
       await usage.forget(id)
+      await agentWithdrawals(db).record({ clientId, userId })
       await auth.api.deleteOAuthConsent({ body: { id }, headers })
     },
     /** Every agent, the last approved first. */
