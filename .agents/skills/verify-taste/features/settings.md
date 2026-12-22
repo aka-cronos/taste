@@ -15,12 +15,13 @@ Sign in as the owner and click the gear (`Settings`) in the header.
 
 ## Driving it with e2e
 
-- **Preconditions**: the `owner` session. `startAuthorization` in `tests/support/mcp.ts` registers a client; approving it adds a `Pending` row.
+- **Preconditions**: the `owner` session. `connectMcpClient` in `tests/support/mcp.ts` approves the client `mcpClient` registers and returns its tokens; its row starts as `Pending`.
 - Call a tool with the token → the row reads `Connected` once the list loads again.
 - Disconnect it → its next `/mcp` call returns `401` with the same access token, and its refresh token returns `400` `invalid_grant`.
 
 ## Gotchas
 
-- The client registered by `tests/support/mcp.ts` is always named `e2e MCP client`, and every flow that connects one leaves a row, so names repeat in a shared database.
-- `receiveCode` keeps the last redirect: when approving the same client twice, wait for a code that differs from the first.
+- `mcpClient` registers one client per worker and role, named `e2e MCP client <role> <random>`: find its row by `client.name`. Reuse the default role; each registration counts against a limit of 5 a minute.
+- Approved agents are global to the database. A test that approves one builds on `mcpClientTest`, and a test that needs none on `noAgentsTest`.
+- Tokens belong to the approval they came from: after `Disconnect`, approving the same client again leaves its old tokens rejected.
 - The last use is stored at most once a minute.
