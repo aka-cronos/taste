@@ -20,6 +20,7 @@ import {
   DEFAULT_COLLECTION_SORT,
 } from '@/lib/collections/model'
 import { galleryFiltersSchema } from '@/lib/items/search'
+import { loadedData } from '@/lib/loaded-data'
 import { collectionItemsQuery, collectionQuery } from '@/lib/queries'
 
 const SORT_LABELS: Record<CollectionSort, string> = {
@@ -62,7 +63,7 @@ export const Route = createFileRoute('/collections/$id')({
     }
   },
   component: CollectionPage,
-  head: ({ loaderData }) => collectionHead(loaderData),
+  head: route => collectionHead(loadedData(route)),
   loader: async ({ context, deps, params }) => {
     if (!context.owner) {
       throw notFound()

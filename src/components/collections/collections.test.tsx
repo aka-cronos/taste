@@ -6,6 +6,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  HeadContent,
   RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
@@ -18,7 +19,9 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import type { ComponentType } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { authClient } from '@/lib/auth/client'
 import { getBootstrap } from '@/lib/bootstrap'
 import type { MembershipChange } from '@/lib/collections/model'
 import {
@@ -98,6 +101,9 @@ vi.mock('@/lib/items/inbox-server', () => ({
   discardInbox: vi.fn(),
   publishInbox: vi.fn(),
 }))
+vi.mock('@/lib/auth/client', () => ({
+  authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() },
+}))
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
@@ -149,11 +155,19 @@ async function open(
   url: string,
   history: RouterHistory = createMemoryHistory({ initialEntries: [url] }),
 ) {
-  const queryClient = createQueryClient()
-  // The document shell can't nest inside the test's container.
+  const queryClient = createQueryClient(() => router)
+  const Layout = RootRoute.options.component as ComponentType
+  // The document shell can't nest inside the test's container, so its head
+  // tags render next to the page; React moves the title to the document.
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
     beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
+    component: () => (
+      <>
+        <HeadContent />
+        <Layout />
+      </>
+    ),
+    head: RootRoute.options.head as never,
   })
   const router = createRouter({
     context: { queryClient },
@@ -242,6 +256,44 @@ it('shows visitors a plain not-found page without asking for collections', async
   ]) {
     expect(call).not.toHaveBeenCalled()
   }
+})
+
+/** Signs out from the header, as the server would see it from then on. */
+async function signOut() {
+  vi.mocked(authClient.signOut).mockImplementationOnce(() => {
+    signIn(false)
+    return Promise.resolve({ data: { success: true }, error: null })
+  })
+  press('Sign out')
+  await screen.findByRole('button', { name: 'Sign in' })
+}
+
+it('drops a private collection name from the tab title on sign-out', async () => {
+  const id = await seed('Secret', [alpha])
+  await open(`/collections/${id}`)
+  expect(document.title).toBe('Secret · Taste')
+  await signOut()
+  expect(
+    await screen.findByRole('heading', { name: 'Page not found' }),
+  ).toBeTruthy()
+  await waitFor(() => expect(document.title).toBe('Taste'))
+})
+
+it('drops an inbox item from the tab title on sign-out, and keeps a published one', async () => {
+  await open(`/items/${beta.id}`)
+  expect(document.title).toBe('Beta · Taste')
+  await signOut()
+  expect(
+    await screen.findByRole('heading', { name: 'Item not found' }),
+  ).toBeTruthy()
+  await waitFor(() => expect(document.title).toBe('Taste'))
+  cleanup()
+  signIn(true)
+  const router = await open(`/items/${alpha.id}`)
+  await signOut()
+  await waitFor(() => expect(router.state.status).toBe('idle'))
+  expect(screen.getByRole('heading', { name: 'Alpha' })).toBeTruthy()
+  expect(document.title).toBe('Alpha · Taste')
 })
 
 it('creates a collection, requires a name, and opens its page', async () => {
