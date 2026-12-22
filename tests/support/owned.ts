@@ -28,7 +28,10 @@ const removeOwnedItem = async (
   { discardedLabel, path }: OwnedItem,
 ) => {
   await app.open(path)
-  if (!(await screen.getByRole('heading', 'Item not found').isVisible())) {
+  // `isVisible` answers at once, so let the page show either outcome first.
+  const editor = screen.getByRole('region', 'Manage item')
+  await editor.or(screen.getByRole('heading', 'Item not found')).waitFor()
+  if (await editor.isVisible()) {
     await waitForItemInteractivity(browser)
     await screen.getByRole('button', 'Delete item').tap()
     await screen.getByRole('button', 'Delete permanently').tap()
@@ -37,6 +40,7 @@ const removeOwnedItem = async (
   }
   if (discardedLabel) {
     await app.open('/inbox/discarded')
+    await screen.getByRole('heading', 'Discarded').waitFor()
     const forget = screen.getByRole('button', `Forget ${discardedLabel}`)
     if (await forget.isVisible()) {
       await waitForHydration(browser, `[aria-label="Forget ${discardedLabel}"]`)
