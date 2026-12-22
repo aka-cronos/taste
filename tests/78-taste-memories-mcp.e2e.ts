@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { WebFixtures } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
-import { callTool, mcpAccessToken } from './support/mcp'
+import { callMcp, callTool, mcpAccessToken } from './support/mcp'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -134,32 +133,6 @@ const test = ownedTest.extend<{
     }
   },
 })
-
-async function rpc(
-  app: WebFixtures['app'],
-  token: string,
-  method: string,
-  params: object = {},
-) {
-  const response = await fetch(`${app.baseUrl}/mcp`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json, text/event-stream',
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  })
-  expect(response.status).toBe(200)
-  const raw = await response.text()
-  const payload = response.headers.get('content-type')?.includes('event-stream')
-    ? (raw
-        .split('\n')
-        .find(line => line.startsWith('data:'))
-        ?.slice(5) ?? '')
-    : raw
-  return JSON.parse(payload)
-}
 
 // Each run issues one real token per scope for this file. The registration
 // endpoint limits clients per minute, and every criterion needs its own data.
@@ -299,14 +272,15 @@ test('Guidance (instructions, prompts, skill) mentions both tools and when to us
   session: 'owner',
 }, async ({ app, browser, screen }) => {
   const token = await writeAccess({ app, browser, screen })
-  const initialization = await rpc(app, token, 'initialize', {
+  const initialization = await callMcp(app, token, 'initialize', {
     protocolVersion: '2025-11-25',
     capabilities: {},
     clientInfo: { name: 'Taste memory verifier', version: '1' },
   })
+  expect(initialization.status).toBe(200)
   const {
     result: { instructions },
-  } = expect(initialization).toMatchSchema(
+  } = expect(initialization.body).toMatchSchema(
     z.object({ result: z.object({ instructions: z.string() }) }),
   )
   expect(instructions).toContain('call get_taste_profile before curating')
@@ -317,13 +291,14 @@ test('Guidance (instructions, prompts, skill) mentions both tools and when to us
   ] as const
   await Promise.all(
     prompts.map(async ([name, args]) => {
-      const prompt = await rpc(app, token, 'prompts/get', {
+      const prompt = await callMcp(app, token, 'prompts/get', {
         name,
         arguments: args,
       })
+      expect(prompt.status).toBe(200)
       const {
         result: { messages },
-      } = expect(prompt).toMatchSchema(
+      } = expect(prompt.body).toMatchSchema(
         z.object({
           result: z.object({
             messages: z.array(
@@ -353,22 +328,27 @@ test('Tests for the repository, both tools, scopes and the guidance.', {
   const tools = z.object({
     result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
   })
-  const names = async (token: string) =>
-    expect(await rpc(app, token, 'tools/list'))
+  const names = async (token: string) => {
+    const { body, status } = await callMcp(app, token, 'tools/list')
+    expect(status).toBe(200)
+    return expect(body)
       .toMatchSchema(tools)
       .result.tools.map(tool => tool.name)
+  }
   expect(await names(write)).toEqual(
     expect.arrayContaining(['get_taste_profile', 'save_memory']),
   )
   expect(await names(read)).toContain('get_taste_profile')
   expect(await names(read)).not.toContain('save_memory')
-  const denied = expect(
-    await rpc(app, read, 'tools/call', {
-      name: 'save_memory',
-      arguments: { text: newInsight() },
-    }),
-  ).toMatchSchema(z.object({ error: z.object({ message: z.string() }) }))
-  expect(denied.error.message).toContain('save_memory')
+  const denied = await callMcp(app, read, 'tools/call', {
+    name: 'save_memory',
+    arguments: { text: newInsight() },
+  })
+  expect(denied.status).toBe(200)
+  const denial = expect(denied.body).toMatchSchema(
+    z.object({ error: z.object({ message: z.string() }) }),
+  )
+  expect(denial.error.message).toContain('save_memory')
 
   await app.open('/')
   const unauthorized = await browser.evaluate(async url => {
