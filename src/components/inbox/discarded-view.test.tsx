@@ -110,6 +110,13 @@ it('counts every entry, not only the listed ones', async () => {
   expect(screen.getByText('250 items remembered.')).toBeTruthy()
 })
 
+it('counts a single entry in the singular', async () => {
+  await renderWithRouter(
+    <DiscardedView count={1} entries={entries.slice(0, 1)} />,
+  )
+  expect(screen.getByText('1 item remembered.')).toBeTruthy()
+})
+
 it('explains an empty list', async () => {
   await renderWithRouter(<DiscardedView count={0} entries={[]} />)
   expect(screen.getByText(NOTHING_DISCARDED)).toBeTruthy()

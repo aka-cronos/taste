@@ -439,6 +439,26 @@ it('lists each collection with its cover, or a fallback without images', async (
   expect(words?.querySelector('[data-cover-fallback]')).toBeTruthy()
 })
 
+it.each([
+  [0, '0 items'],
+  [1, '1 item'],
+  [2, '2 items'],
+])(
+  'counts the items of a collection on its card and its page (%i)',
+  async (size, copy) => {
+    const id = await seed('Pictures', [alpha, beta].slice(0, size))
+    await open('/collections')
+    expect(
+      within(screen.getByRole('list', { name: 'Collections' })).getByText(copy),
+    ).toBeTruthy()
+    cleanup()
+    await open(`/collections/${id}`)
+    expect(
+      screen.getByText(`${copy} · Private, only you can see this`),
+    ).toBeTruthy()
+  },
+)
+
 it('renames a collection', async () => {
   const id = await seed('Posters', [alpha], 'Old')
   await open(`/collections/${id}`)
