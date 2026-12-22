@@ -238,6 +238,80 @@ describe('the items of a collection', () => {
     ])
   })
 
+  describe('with titles that share a long start', () => {
+    const start = 'Á'.repeat(150)
+
+    /** Members titled in the reverse of their id order: A has the last id. */
+    async function addTitled(suffixes: string[]) {
+      const id = await create('One')
+      const ids: string[] = []
+      for (const _ of suffixes) {
+        // biome-ignore lint/performance/noAwaitInLoops: one item per title
+        const item = await addItem(test.store)
+        await put(id, item.id)
+        ids.push(item.id)
+      }
+      ids.sort().reverse()
+      for (const [index, suffix] of suffixes.entries()) {
+        // biome-ignore lint/performance/noAwaitInLoops: one item per title
+        await test.store.update(ids[index] ?? '', { title: start + suffix })
+      }
+      return { id, ids }
+    }
+
+    it('page by the whole title in both directions', async () => {
+      const { id, ids } = await addTitled(['A', 'b', 'Z'])
+      expect(await pageThrough(id, 'title-asc')).toEqual(ids)
+      expect(await pageThrough(id, 'title-desc')).toEqual([...ids].reverse())
+    })
+
+    it('page equal titles by id', async () => {
+      const { id, ids } = await addTitled(['same', 'same', 'SAME'])
+      expect(await pageThrough(id, 'title-desc')).toEqual(ids)
+      expect(await pageThrough(id, 'title-asc')).toEqual([...ids].reverse())
+    })
+
+    it('keep the cursor short', async () => {
+      const long = '😀'.repeat(5000)
+      const { id, ids } = await addTitled([`${long}a`, `${long}b`])
+      for (const sort of ['title-asc', 'title-desc'] as const) {
+        // biome-ignore lint/performance/noAwaitInLoops: one read per order
+        const { nextCursor } = await collections.items(id, { limit: 1, sort })
+        expect(nextCursor?.length).toBeLessThan(250)
+      }
+      expect(await pageThrough(id, 'title-asc')).toEqual(ids)
+    })
+
+    it.each(['title-asc', 'title-desc'] as const)(
+      'skip nothing in %s when the last item read is gone or renamed',
+      async sort => {
+        const { id, ids } = await addTitled(['A', 'b', 'Z'])
+        const order = sort === 'title-asc' ? ids : [...ids].reverse()
+        const [first = '', ...rest] = order
+        const page = await collections.items(id, { limit: 1, sort })
+        const next = async () =>
+          (
+            await collections.items(id, {
+              cursor: page.nextCursor ?? '',
+              sort,
+            })
+          ).items.map(item => item.id)
+
+        // Leaving the collection keeps the exact place.
+        await collections.setMembership({
+          collectionId: id,
+          itemId: first,
+          member: false,
+        })
+        expect(await next()).toEqual(rest)
+        await test.store.update(first, { title: 'moved' })
+        expect(await next()).toEqual(rest)
+        await test.store.remove([first])
+        expect(await next()).toEqual(rest)
+      },
+    )
+  })
+
   it('starts over on a cursor it cannot read', async () => {
     const id = await create('One')
     const item = await addItem(test.store)

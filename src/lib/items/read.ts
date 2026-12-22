@@ -18,6 +18,11 @@ import { normalizeGalleryFilters } from '@/lib/items/search'
 
 const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
+/** Cursors travel in GET URLs, so they carry only the start of a long key. */
+const CURSOR_KEY_LENGTH = 100
+/** Sorts after any text that continues the text before it. */
+const LAST_CHARACTER = '\u{10FFFF}'
+
 export type ItemListInput = GalleryFilters & {
   cursor?: string
   limit?: number
@@ -54,7 +59,7 @@ export interface ItemOrder {
   direction: 'ASC' | 'DESC'
   /** A join the key needs, over the item alias `i`. */
   join?: string
-  /** SQL expression, never null. */
+  /** SQL expression, never null. A text key may only read the item, `i`. */
   key: string
   keyType: 'number' | 'text'
 }
@@ -160,7 +165,17 @@ function filterConditions(input: GalleryFilters): Condition[] {
   return conditions
 }
 
-/** `<key>.<id>`; a text key may hold dots, an id never does. */
+/** `<key>.<id>`, with a text key cut to `CURSOR_KEY_LENGTH` characters. */
+function encodeCursor({ id, sort_key: key }: ItemRow) {
+  // SQLite counts code points, and so does this.
+  const text =
+    typeof key === 'string'
+      ? Array.from(key).slice(0, CURSOR_KEY_LENGTH).join('')
+      : key
+  return `${text}.${id}`
+}
+
+/** Reads `encodeCursor`; a text key may hold dots, an id never does. */
 function decodeCursor(cursor: string, { keyType }: ItemOrder) {
   const dot = cursor.lastIndexOf('.')
   const id = cursor.slice(dot + 1)
@@ -170,6 +185,36 @@ function decodeCursor(cursor: string, { keyType }: ItemOrder) {
     return null
   }
   return { id, key }
+}
+
+/** The items that come after the cursor's. */
+function afterCursor(cursor: string, order: ItemOrder): Condition | null {
+  const after = decodeCursor(cursor, order)
+  if (!after) {
+    return null
+  }
+  const { direction, key } = order
+  const descending = direction === 'DESC'
+  const condition = (place: string, values: Condition['values']) => ({
+    sql: `(${key}, i.id) ${descending ? '<' : '>'} (${place}, ?)`,
+    values: [...values, after.id],
+  })
+  if (
+    typeof after.key === 'number' ||
+    Array.from(after.key).length < CURSOR_KEY_LENGTH
+  ) {
+    return condition('?', [after.key])
+  }
+  // The key may be cut, so compare with the item's whole key. If the item is
+  // gone or its key changed, go on from the first key with the same start:
+  // that can repeat items, but never skips one.
+  return condition(
+    `coalesce((
+      SELECT ${key} FROM items i
+      WHERE i.id = ? AND substr(${key}, 1, ${CURSOR_KEY_LENGTH}) = ?
+    ), ?)`,
+    [after.id, after.key, descending ? after.key + LAST_CHARACTER : after.key],
+  )
 }
 
 function pageSize(limit: number | undefined) {
@@ -188,13 +233,9 @@ export async function listItems(
   const size = pageSize(limit)
   const { direction, key } = order
   const all = [...conditions, ...filterConditions(filters)]
-  const after = cursor ? decodeCursor(cursor, order) : null
+  const after = cursor ? afterCursor(cursor, order) : null
   if (after) {
-    const beyond = direction === 'DESC' ? '<' : '>'
-    all.push({
-      sql: `(${key} ${beyond} ? OR (${key} = ? AND i.id ${beyond} ?))`,
-      values: [after.key, after.key, after.id],
-    })
+    all.push(after)
   }
   const where = all.length
     ? ` WHERE ${all.map(condition => condition.sql).join(' AND ')}`
@@ -209,7 +250,6 @@ export async function listItems(
   const last = items.at(-1)
   return {
     items,
-    nextCursor:
-      results.length > size && last ? `${last.sort_key}.${last.id}` : null,
+    nextCursor: results.length > size && last ? encodeCursor(last) : null,
   }
 }

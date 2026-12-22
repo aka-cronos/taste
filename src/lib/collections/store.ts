@@ -42,9 +42,7 @@ function folded(text: string) {
   return sql
 }
 
-// Titles can be very long, and the key travels in the cursor. Titles that
-// only differ after this many characters are ties, ordered by id.
-const TITLE = "substr(trim(coalesce(i.title, '')), 1, 100)"
+const TITLE = "trim(coalesce(i.title, ''))"
 
 /** Sorts by title; the prefix keeps untitled items last in both directions. */
 function byTitle(direction: ItemOrder['direction']): ItemOrder {
