@@ -115,9 +115,22 @@ configure it to request `mcp:read mcp:write` explicitly.
 - `update_item` takes `id` and any of `title`, `description`, `note`, `tags`,
   `creditAuthor`, or `creditUrl`. Only supplied fields change; `tags` replaces
   the tag list. Empty strings clear optional text and credit fields.
+- `save_memory` takes `text` (up to 500 characters), an insight about your taste,
+  and optional `evidence`, up to 5 ids of saved items that show it. New memories
+  wait in the inbox. A text that is already saved or that you discarded is
+  rejected.
 
-Neither write tool can change visibility, origin, or source, publish an item,
-or delete one. Read-only tokens cannot discover or call write tools.
+No write tool can change visibility, origin, or source, publish or delete
+anything, or edit a memory. Read-only tokens cannot discover or call write tools.
+
+## Taste memories
+
+Memories are short insights about your taste, such as “Light, almost monochrome
+dashboards with a single accent.” Agents propose them as they curate; the ones
+you approve form your taste profile, which `get_taste_profile` returns to any
+token, along with up to 20 insights you discarded lately. It lists evidence as
+item ids only, so agents call `get_item` when they need an example. Visitors
+never see memories. The website has no screen to review them yet.
 
 ## Agent guidance
 
@@ -125,8 +138,9 @@ Taste has no AI of its own: the connected agent tags and describes what it
 saves. Guidance comes in two layers.
 
 - **MCP** (any client, Grok included): the server instructions and tool
-  descriptions teach agents to call `list_tags` first, reuse existing tags,
-  write rich visual descriptions and always pass credit. The server also
+  descriptions teach agents to call `get_taste_profile` and `list_tags` first,
+  reuse existing tags, write rich visual descriptions, always pass credit and
+  propose a memory when at least 2 saved items show a pattern. The server also
   offers prompts: `find_references` for every token, plus `curate_likes` and
   `save_url` when the token has write access.
 - **Skill** (Claude Code, Codex and other skill-aware agents): install the
