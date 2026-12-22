@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
-import { ownedTest, waitForItemInteractivity } from './support/owned'
+import {
+  ownedInboxWriterTest,
+  ownedTest,
+  waitForItemInteractivity,
+} from './support/owned'
 import { publishImage } from './support/publish-image'
 
 const LOAD_ORIGINAL_BUTTON = /Load original \(/u
@@ -145,7 +149,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'Gallery cards and inbox thumbnails load preview; item detail loads display and swaps to original in place',
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-Views-${randomUUID()}`
@@ -234,6 +238,17 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         return new URL(img.src).pathname
       }, id)
       expect(inboxSrc).toBe(variants.preview)
+
+      await screen.getByRole('link', label).tap()
+      const drawer = screen.getByRole('dialog', label)
+      await drawer.waitFor()
+      const inboxImage = drawer.getByRole('img', label)
+      await expect(inboxImage).toHaveAttribute('src', variants.display)
+      await drawer.getByRole('button', LOAD_ORIGINAL_BUTTON).tap()
+      await expect(inboxImage).toHaveAttribute('src', `/media/items/${id}`)
+      await expect(
+        drawer.getByRole('button', LOAD_ORIGINAL_BUTTON),
+      ).toBeHidden()
     },
   )
 
@@ -343,7 +358,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'Inbox variants are denied to signed-out visitors and deleting an item removes its variants',
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Variants-Access-${randomUUID()}`
@@ -455,11 +470,13 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       expect(failed).toEqual([])
       expect(processed).toBeGreaterThanOrEqual(1)
 
-      expect(await runBackfill('')).toEqual({
-        failed: [],
-        next: null,
-        processed: 0,
-      })
+      // Settled images are never picked up again. A flow in another file may be
+      // between saving an image and settling it, so poll until none is.
+      const settled = bothVariantPaths(id)
+      await expect
+        .poll(() => runBackfill(''))
+        .toEqual({ failed: [], next: null, processed: 0 })
+      expect(bothVariantPaths(id)).toEqual(settled)
 
       await app.open(path)
       await expect(
