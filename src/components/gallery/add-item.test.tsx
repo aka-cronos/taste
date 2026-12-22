@@ -4,7 +4,6 @@ import {
   fireEvent,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -338,9 +337,7 @@ it('selects, creates and removes tag chips before publishing', async () => {
   await selectTag('warm')
   await selectTag('poster')
   await selectTag('new tag', true)
-  fireEvent.click(
-    within(screen.getByLabelText('Remove warm')).getByRole('button'),
-  )
+  fireEvent.click(screen.getByRole('button', { name: 'Remove warm' }))
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
   expect(vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('tags')).toBe(

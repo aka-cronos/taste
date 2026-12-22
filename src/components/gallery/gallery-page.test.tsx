@@ -14,6 +14,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
@@ -73,17 +74,35 @@ async function openGallery(url: string, owner: Owner | null = null) {
   return { router, view }
 }
 
+const tagsFilter = () =>
+  screen.getByRole<HTMLInputElement>('combobox', {
+    name: 'Tags (match all selected)',
+  })
+
+function openTags() {
+  act(() => tagsFilter().focus())
+  fireEvent.keyDown(tagsFilter(), { key: 'ArrowDown' })
+}
+
+async function pickTag(tag: string) {
+  openTags()
+  fireEvent.change(tagsFilter(), { target: { value: tag } })
+  fireEvent.click(await screen.findByRole('option', { name: tag }))
+}
+
+/** What the browser does when Enter is pressed in the search input. */
+function submitSearch() {
+  const { form } = screen.getByRole<HTMLInputElement>('searchbox')
+  form?.requestSubmit()
+}
+
 it('restores a shared filtered URL, including after a reload', async () => {
   const url = '/?q=warm&tags=%5B%22poster%22%2C%22warm%22%5D&type=image'
   const { view } = await openGallery(url)
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('warm')
   expect(screen.getByDisplayValue('Image')).toBeTruthy()
-  expect(
-    screen.getByRole('button', { name: 'poster' }).getAttribute('aria-pressed'),
-  ).toBe('true')
-  expect(
-    screen.getByRole('button', { name: 'warm' }).getAttribute('aria-pressed'),
-  ).toBe('true')
+  expect(screen.getByRole('button', { name: 'Remove poster' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Remove warm' })).toBeTruthy()
   expect(listGallery).toHaveBeenLastCalledWith(
     expect.objectContaining({
       data: { q: 'warm', tags: ['poster', 'warm'], type: 'image' },
@@ -102,17 +121,19 @@ it('restores a shared filtered URL, including after a reload', async () => {
 it('writes combined filters to the URL, supports back, and clears the view', async () => {
   const { router } = await openGallery('/')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'warm' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  submitSearch()
   await waitFor(() => expect(router.state.location.search.q).toBe('warm'))
-  fireEvent.click(screen.getByRole('button', { name: 'poster' }))
+  await pickTag('poster')
   await waitFor(() =>
     expect(router.state.location.search.tags).toEqual(['poster']),
   )
-  fireEvent.click(screen.getByRole('button', { name: 'warm' }))
+  await pickTag('warm')
   await waitFor(() =>
     expect(router.state.location.search.tags).toEqual(['poster', 'warm']),
   )
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'image' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), {
+    target: { value: 'image' },
+  })
   await waitFor(() => expect(router.state.location.search.type).toBe('image'))
   await act(() => router.history.back())
   await waitFor(() =>
@@ -121,6 +142,104 @@ it('writes combined filters to the URL, supports back, and clears the view', asy
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   await waitFor(() => expect(router.state.location.search).toEqual({}))
   expect(await screen.findByText('Nothing here yet.')).toBeTruthy()
+})
+
+it('narrows many tags by typing and lists them alphabetically with the selected ones', async () => {
+  vi.mocked(listGalleryTags).mockResolvedValue([
+    'zine',
+    ...Array.from({ length: 200 }, (_, index) => `tag ${index}`),
+    'amber',
+  ])
+  await openGallery('/?tags=%5B%22retired%22%5D')
+  expect(screen.queryByRole('listbox')).toBeNull()
+  openTags()
+  const list = await screen.findByRole('listbox')
+  const names = within(list)
+    .getAllByRole('option')
+    .map(option => option.textContent)
+  expect(names).toHaveLength(203)
+  expect(names[0]).toBe('amber')
+  expect(names[1]).toBe('retired')
+  expect(names.at(-1)).toBe('zine')
+  expect(
+    screen
+      .getByRole('option', { name: 'retired' })
+      .getAttribute('aria-selected'),
+  ).toBe('true')
+  fireEvent.change(tagsFilter(), { target: { value: 'zi' } })
+  await waitFor(() =>
+    expect(within(list).getAllByRole('option')).toHaveLength(1),
+  )
+  expect(screen.getByRole('option', { name: 'zine' })).toBeTruthy()
+  fireEvent.change(tagsFilter(), { target: { value: 'nothing' } })
+  expect(await screen.findByText('No tags found.')).toBeTruthy()
+})
+
+it('keeps every tag picked while the first results are still loading', async () => {
+  const { router } = await openGallery('/')
+  let finish: () => void = () => undefined
+  vi.mocked(listGallery).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () => resolve({ items: [], nextCursor: null })
+      }),
+  )
+  await pickTag('poster')
+  expect(
+    await screen.findByRole('button', { name: 'Remove poster' }),
+  ).toBeTruthy()
+  expect(router.state.resolvedLocation?.search).toEqual({})
+  await pickTag('warm')
+  await act(async () => finish())
+  await waitFor(() =>
+    expect(router.state.location.search.tags).toEqual(['poster', 'warm']),
+  )
+})
+
+it('removes one selected tag and keeps the other filters', async () => {
+  const { router } = await openGallery(
+    '/?q=warm&tags=%5B%22poster%22%2C%22warm%22%5D',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Remove poster' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ q: 'warm', tags: ['warm'] }),
+  )
+  expect(screen.queryByRole('button', { name: 'Remove poster' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove warm' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ q: 'warm' }),
+  )
+})
+
+it('picks a tag with the keyboard without submitting a search draft', async () => {
+  const { router } = await openGallery('/')
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'draft' },
+  })
+  openTags()
+  fireEvent.change(tagsFilter(), { target: { value: 'post' } })
+  await screen.findByRole('option', { name: 'poster' })
+  fireEvent.keyDown(tagsFilter(), { key: 'ArrowDown' })
+  fireEvent.keyDown(tagsFilter(), { key: 'Enter' })
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ tags: ['poster'] }),
+  )
+  expect(tagsFilter().value).toBe('')
+  // Enter without a highlighted option must not reach the search form.
+  expect(tagsFilter().form).toBeNull()
+})
+
+it('has a search input with a decorative icon and no search button', async () => {
+  await openGallery('/')
+  const input = screen.getByRole<HTMLInputElement>('searchbox', {
+    name: 'Search',
+  })
+  expect(input.placeholder).toBe('Search')
+  expect(input.closest('search')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Search' })).toBeNull()
+  expect(input.form?.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
+    'true',
+  )
 })
 
 it('keeps filters when paging and replaces accumulated items when filters change', async () => {
@@ -148,7 +267,7 @@ it('keeps filters when paging and replaces accumulated items when filters change
       data: { cursor: '1.first', q: 'warm', type: 'note' },
     }),
   )
-  fireEvent.click(screen.getByRole('button', { name: 'poster' }))
+  await pickTag('poster')
   expect(await screen.findByRole('link', { name: 'filtered' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'first' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'second' })).toBeNull()
@@ -182,7 +301,7 @@ it('renders the gallery for malformed search params and omits empty URL filters'
   )
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '   ' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  submitSearch()
   await waitFor(() => expect(router.state.location.searchStr).toBe(''))
 })
 

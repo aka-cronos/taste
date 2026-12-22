@@ -3,6 +3,7 @@ import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { callTool, mcpAccessToken } from './support/mcp'
+import { publishNote } from './support/publish-note'
 
 const ownerItem = z.object({
   id: z.string(),
@@ -194,7 +195,12 @@ describe('Item store user paths', { session: 'owner' }, () => {
 
   itemTest(
     'public gallery, detail, tags, inbox and media never expose an inbox image',
-    async ({ app, api, browser, screen }) => {
+    async ({ app, api, browser, ownedIds, screen }) => {
+      const publicTag = `public-${randomUUID()}`
+      const path = await publishNote({ app, screen }, publicTag, {
+        tags: [publicTag],
+      })
+      ownedIds.add(path.slice('/items/'.length))
       const title = `Private ${randomUUID()}`
       const tag = `private-${randomUUID()}`
       const { item } = expect(
@@ -224,7 +230,9 @@ describe('Item store user paths', { session: 'owner' }, () => {
       await browser.clearCookies()
       await browser.goto(`${app.baseUrl}/`, { waitUntil: 'networkidle' })
       const visible = await screen.getByRole('link', title).count()
-      const publicTag = await screen.getByRole('button', tag).count()
+      await screen.getByRole('combobox', 'Tags (match all selected)').tap()
+      await expect(screen.getByRole('option', publicTag)).toBeVisible()
+      const privateTagCount = await screen.getByRole('option', tag).count()
       await app.open(`/items/${item.id}`)
 
       expect(media.status).toBe(404)
@@ -233,7 +241,7 @@ describe('Item store user paths', { session: 'owner' }, () => {
       expect(discarded.status).toBe(404)
       expect(await filtered.text()).not.toContain(`/items/${item.id}`)
       expect(visible).toBe(0)
-      expect(publicTag).toBe(0)
+      expect(privateTagCount).toBe(0)
       await expect(screen.getByText('Item not found')).toBeVisible()
     },
   )

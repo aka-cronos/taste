@@ -317,7 +317,7 @@ function TagsField({
           <ComboboxValue>
             {(values: string[]) =>
               values.map(value => (
-                <ComboboxChip aria-label={`Remove ${value}`} key={value}>
+                <ComboboxChip key={value} removeLabel={`Remove ${value}`}>
                   {value}
                 </ComboboxChip>
               ))

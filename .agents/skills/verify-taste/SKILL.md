@@ -80,7 +80,7 @@ It checks that the recorded PID is alive (when `.e2e/app.pid` exists), `HEAD` ma
 Production URL is in `.agents/process.json` (`https://taste.akacronos.com`); there is no staging environment. Production walks are strictly read-only and signed out:
 
 - `GET /api/health` returns `{"d1":true,"ok":true,"r2":true}`.
-- `/` renders the public gallery, search input, type filter, tag toggles, theme toggle, and item drawer.
+- `/` renders the public gallery, search input, type filter, tags filter, theme toggle, and item drawer.
 - `/items/<id>` renders a published item with its metadata and share tags; unknown IDs render `Item not found`.
 - `/inbox` and `/inbox/discarded` render `Page not found` when signed out.
 - `POST /mcp` without a bearer token returns `401` with `WWW-Authenticate`.
