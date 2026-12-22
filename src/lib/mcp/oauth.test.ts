@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { toIssuerDiscovery } from '@/lib/auth/discovery'
 import { ownerItems } from '@/lib/items/store'
-import { protectedMcp } from '@/lib/mcp/handler'
+import { createMcpAccess } from '@/lib/mcp/access'
+import { connectedAgents } from '@/lib/mcp/agents'
+import { handleMcp } from '@/lib/mcp/handler'
 import { cookieHeader, createTestAuth } from '@/test/auth'
 import { addItem, fakeImages } from '@/test/items'
 
@@ -58,8 +60,31 @@ async function setup(origin = ORIGIN, mode: Mode = 'direct', write = false) {
   )
   expect(registration.status, await registration.clone().text()).toBe(201)
   const client = (await registration.json()) as { client_id: string }
-  const handle = protectedMcp(auth, db, OWNER, origin, bucket, fakeImages())
-  return { auth, bucket, client, db, handle, headers, origin, scope, sqlite }
+  const clock = { now: Date.now() }
+  const mcpAccess = createMcpAccess({
+    auth,
+    db,
+    now: () => clock.now,
+    ownerEmail: OWNER,
+  })
+  const storage = { bucket, db, images: fakeImages() }
+  const handle = (request: Request) => handleMcp(request, mcpAccess, storage)
+  const agents = connectedAgents({ auth, db, headers })
+  return {
+    agents,
+    auth,
+    bucket,
+    client,
+    clock,
+    db,
+    handle,
+    headers,
+    mcpAccess,
+    origin,
+    scope,
+    sqlite,
+    storage,
+  }
 }
 
 async function tokenFor(state: Awaited<ReturnType<typeof setup>>) {
@@ -518,16 +543,24 @@ describe('private MCP OAuth', () => {
         rpc(tokens.access_token, 'tools/list', {}, origin),
       )
       expect(response.status, await response.clone().text()).toBe(200)
+      const foreignAccess = createMcpAccess({
+        auth: {
+          ...state.auth,
+          options: {
+            ...state.auth.options,
+            baseURL: 'https://foreign-taste.example.workers.dev',
+          },
+        },
+        db: state.db,
+        ownerEmail: OWNER,
+      })
       expect(
         (
-          await protectedMcp(
-            state.auth,
-            state.db,
-            OWNER,
-            'https://foreign-taste.example.workers.dev',
-            state.bucket,
-            fakeImages(),
-          )(rpc(tokens.access_token, 'tools/list', {}, origin))
+          await handleMcp(
+            rpc(tokens.access_token, 'tools/list', {}, origin),
+            foreignAccess,
+            state.storage,
+          )
         ).status,
       ).toBe(401)
     },
@@ -757,5 +790,224 @@ describe('private MCP OAuth', () => {
         .prepare('SELECT status, origin, published_at FROM items')
         .get(),
     ).toMatchObject({ origin: 'agent', published_at: null, status: 'inbox' })
+  })
+})
+
+type State = Awaited<ReturnType<typeof setup>>
+
+/** Registers another client of the same owner over the same database. */
+async function anotherAgent(state: State, client_name?: string) {
+  const registration = await state.auth.handler(
+    new Request(`${ORIGIN}/api/auth/oauth2/register`, {
+      body: JSON.stringify({
+        client_name,
+        redirect_uris: ['https://client.example.com/callback'],
+        scope: state.scope,
+        token_endpoint_auth_method: 'none',
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    }),
+  )
+  expect(registration.status).toBe(201)
+  return {
+    ...state,
+    client: (await registration.json()) as { client_id: string },
+  }
+}
+
+const listTools = (state: State, token: string) =>
+  state.handle(rpc(token, 'tools/list'))
+
+const refresh = (state: State, token: string) =>
+  state.auth.handler(
+    new Request(`${ORIGIN}/api/auth/oauth2/token`, {
+      body: new URLSearchParams({
+        client_id: state.client.client_id,
+        grant_type: 'refresh_token',
+        refresh_token: token,
+        resource: `${ORIGIN}/mcp`,
+      }),
+      method: 'POST',
+    }),
+  )
+
+async function onlyAgent(state: State) {
+  const [agent, ...others] = await state.agents.list()
+  expect(others).toEqual([])
+  if (!agent) {
+    throw new Error('Expected one agent')
+  }
+  return agent
+}
+
+describe('mcpAccess', () => {
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    'grants the owner access with canWrite from the scopes (%s)',
+    async (write, canWrite) => {
+      const state = await setup(ORIGIN, 'direct', write)
+      const { access_token } = await tokenFor(state)
+      expect(await state.mcpAccess(rpc(access_token, 'tools/list'))).toEqual({
+        canWrite,
+      })
+    },
+  )
+
+  it('stops writes when the current consent no longer covers them', async () => {
+    const state = await setup(ORIGIN, 'direct', true)
+    const { access_token } = await tokenFor(state)
+    const consentTo = (scopes: string[]) =>
+      state.sqlite
+        .prepare('UPDATE oauthConsent SET scopes = ?')
+        .run(JSON.stringify(scopes))
+    consentTo(['mcp:read'])
+    expect(await state.mcpAccess(rpc(access_token, 'tools/list'))).toEqual({
+      canWrite: false,
+    })
+    consentTo(['offline_access'])
+    expect((await listTools(state, access_token)).status).toBe(403)
+  })
+
+  it('answers 401 with the OAuth challenge when the client is disabled', async () => {
+    const state = await setup()
+    const { access_token } = await tokenFor(state)
+    state.sqlite.prepare('UPDATE oauthClient SET disabled = 1').run()
+    const response = await listTools(state, access_token)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toContain(
+      'resource_metadata=',
+    )
+  })
+
+  it('writes the last use at most once a minute and keeps the first', async () => {
+    const state = await setup()
+    const { access_token } = await tokenFor(state)
+    const usage = () =>
+      state.sqlite
+        .prepare('SELECT first_used_at, last_used_at FROM mcp_agent_usage')
+        .get()
+    const start = state.clock.now
+    await listTools(state, access_token)
+    state.clock.now = start + 59_999
+    await listTools(state, access_token)
+    expect(usage()).toEqual({ first_used_at: start, last_used_at: start })
+    state.clock.now = start + 60_000
+    await listTools(state, access_token)
+    expect(usage()).toEqual({
+      first_used_at: start,
+      last_used_at: start + 60_000,
+    })
+  })
+
+  it('does not record a rejected call as use', async () => {
+    const state = await setup()
+    const { access_token } = await tokenFor(state)
+    state.sqlite.prepare('UPDATE user SET email = ?').run('other@example.com')
+    expect((await listTools(state, access_token)).status).toBe(403)
+    expect(
+      state.sqlite.prepare('SELECT count(*) AS n FROM mcp_agent_usage').get(),
+    ).toEqual({ n: 0 })
+  })
+})
+
+describe('connected agents', () => {
+  it('lists an approved agent as pending until its first call', async () => {
+    const state = await setup()
+    expect(await state.agents.list()).toEqual([])
+    const { access_token } = await tokenFor(state)
+    const pending = await onlyAgent(state)
+    expect(pending).toMatchObject({ lastUsedAt: null, name: 'Test MCP' })
+    expect(Math.abs(pending.approvedAt - Date.now())).toBeLessThan(60_000)
+    await listTools(state, access_token)
+    expect(await onlyAgent(state)).toEqual({
+      ...pending,
+      lastUsedAt: state.clock.now,
+    })
+  })
+
+  it('falls back to the client ID for unnamed and disabled clients', async () => {
+    const state = await anotherAgent(await setup())
+    await tokenFor(state)
+    expect((await onlyAgent(state)).name).toBe(state.client.client_id)
+    state.sqlite
+      .prepare("UPDATE oauthClient SET disabled = 1, name = 'Named'")
+      .run()
+    expect((await onlyAgent(state)).name).toBe(state.client.client_id)
+  })
+
+  it('cuts a disconnected agent off at once and leaves the others working', async () => {
+    const state = await setup()
+    const other = await anotherAgent(state, 'Other agent')
+    const tokens = await tokenFor(state)
+    const otherTokens = await tokenFor(other)
+    expect((await listTools(state, tokens.access_token)).status).toBe(200)
+
+    const target = (await state.agents.list()).find(
+      agent => agent.name === 'Test MCP',
+    )
+    await state.agents.disconnect(target?.id ?? '')
+
+    // The access token itself has not expired.
+    expect((await listTools(state, tokens.access_token)).status).toBe(401)
+    const rejected = await refresh(state, tokens.refresh_token)
+    expect(rejected.status).toBe(400)
+    expect(await rejected.json()).toMatchObject({ error: 'invalid_grant' })
+    for (const table of ['oauthRefreshToken', 'oauthAccessToken']) {
+      expect(
+        state.sqlite
+          .prepare(`SELECT count(*) AS n FROM ${table} WHERE clientId = ?`)
+          .get(state.client.client_id),
+      ).toEqual({ n: 0 })
+    }
+
+    expect((await onlyAgent(state)).name).toBe('Other agent')
+    expect((await listTools(state, otherTokens.access_token)).status).toBe(200)
+    expect((await refresh(other, otherTokens.refresh_token)).status).toBe(200)
+  })
+
+  it('reconnects through consent as pending, without reviving old tokens', async () => {
+    const state = await setup()
+    const old = await tokenFor(state)
+    await listTools(state, old.access_token)
+    await state.agents.disconnect((await onlyAgent(state)).id)
+    const fresh = await tokenFor(state)
+    expect((await onlyAgent(state)).lastUsedAt).toBeNull()
+    // Tokens carry seconds: approve again in a later second than the old token.
+    const issuedAt = JSON.parse(
+      Buffer.from(old.access_token.split('.')[1] ?? '', 'base64url').toString(),
+    ).iat
+    state.sqlite
+      .prepare('UPDATE oauthConsent SET createdAt = ?')
+      .run(new Date((issuedAt + 1) * 1000).toISOString())
+    expect((await listTools(state, old.access_token)).status).toBe(401)
+    state.sqlite
+      .prepare('UPDATE oauthConsent SET createdAt = ?')
+      .run(new Date(issuedAt * 1000).toISOString())
+    expect((await listTools(state, fresh.access_token)).status).toBe(200)
+  })
+
+  it('ignores an agent that is already gone', async () => {
+    const state = await setup()
+    await tokenFor(state)
+    await state.agents.disconnect('missing')
+    expect(await state.agents.list()).toHaveLength(1)
+  })
+
+  it('keeps the agent listed when removing its tokens fails', async () => {
+    const state = await setup()
+    await tokenFor(state)
+    const { adapter } = await state.auth.$context
+    const failure = vi
+      .spyOn(adapter, 'deleteMany')
+      .mockRejectedValueOnce(new Error('D1 unavailable'))
+    const { id } = await onlyAgent(state)
+    await expect(state.agents.disconnect(id)).rejects.toThrow('D1 unavailable')
+    failure.mockRestore()
+    expect((await onlyAgent(state)).id).toBe(id)
+    await state.agents.disconnect(id)
+    expect(await state.agents.list()).toEqual([])
   })
 })

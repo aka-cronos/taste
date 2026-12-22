@@ -1,23 +1,14 @@
 import { env } from 'cloudflare:workers'
 import { createFileRoute } from '@tanstack/react-router'
-import { ensureAuthSchema, getAuth } from '@/lib/auth/server'
-import { protectedMcp } from '@/lib/mcp/handler'
+import { mcpAccess } from '@/lib/mcp/access-server'
+import { handleMcp } from '@/lib/mcp/handler'
 
-async function handle({ request }: { request: Request }) {
-  await ensureAuthSchema()
-  const auth = getAuth(request)
-  const { baseURL } = auth.options
-  if (typeof baseURL !== 'string') {
-    throw new Error('MCP requires a resolved authorization origin.')
-  }
-  return protectedMcp(
-    auth,
-    env.DB,
-    env.OWNER_EMAIL,
-    baseURL,
-    env.BUCKET,
-    env.IMAGES,
-  )(request)
+function handle({ request }: { request: Request }) {
+  return handleMcp(request, mcpAccess, {
+    bucket: env.BUCKET,
+    db: env.DB,
+    images: env.IMAGES,
+  })
 }
 
 export const Route = createFileRoute('/mcp')({

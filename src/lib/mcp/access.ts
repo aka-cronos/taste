@@ -1,0 +1,182 @@
+import {
+  createDpopReplayStore,
+  enforceDpopBinding,
+  parseAccessTokenAuthorization,
+  verifyJwsAccessToken,
+} from 'better-auth/oauth2'
+import { isOwnerEmail } from '@/lib/auth/owner'
+import type { getAuth } from '@/lib/auth/server'
+import { agentUsage } from '@/lib/mcp/usage'
+
+type Auth = ReturnType<typeof getAuth>
+type AuthContext = Awaited<Auth['$context']>
+
+/** What the access checks need from Better Auth. */
+export interface McpAuth {
+  $context: Promise<{
+    adapter: Pick<AuthContext['adapter'], 'findOne'>
+    internalAdapter: AuthContext['internalAdapter']
+  }>
+  api: Pick<Auth['api'], 'getJwks'>
+  options: { baseURL?: unknown }
+}
+
+/** What an authorized MCP call may do. */
+export interface McpAccess {
+  canWrite: boolean
+}
+
+export type CheckMcpAccess = (request: Request) => Promise<McpAccess | Response>
+
+/** Who a verified credential speaks for, whatever kind it is. */
+interface Credential {
+  clientId: string
+  /** Unix epoch seconds. */
+  issuedAt: number
+  scopes: string[]
+  userId: string
+}
+
+/**
+ * Checks who may use the MCP server: the owner's access, or the ready 401 or
+ * 403 response. A credential adapter verifies the request; every check after
+ * it is the same for all credentials.
+ */
+export function createMcpAccess({
+  auth,
+  db,
+  now = Date.now,
+  ownerEmail,
+}: {
+  auth: McpAuth
+  db: D1Database
+  now?: () => number
+  ownerEmail: string
+}): CheckMcpAccess {
+  const { baseURL } = auth.options
+  if (typeof baseURL !== 'string') {
+    throw new Error('MCP requires a resolved authorization origin.')
+  }
+  return async request => {
+    const credential = await oauthCredential(auth, baseURL, request)
+    if (!credential) {
+      return unauthorized(baseURL)
+    }
+    if (!credential.scopes.includes('mcp:read')) {
+      return readScopeRequired()
+    }
+    const { adapter, internalAdapter } = await auth.$context
+    const agent = [{ field: 'clientId', value: credential.clientId }]
+    const [user, client, consent] = await Promise.all([
+      internalAdapter.findUserById(credential.userId),
+      adapter.findOne<{ disabled?: boolean | null }>({
+        model: 'oauthClient',
+        where: agent,
+      }),
+      adapter.findOne<{ createdAt: Date; id: string; scopes: string[] }>({
+        model: 'oauthConsent',
+        where: [...agent, { field: 'userId', value: credential.userId }],
+      }),
+    ])
+    if (!isOwnerEmail(user?.email, ownerEmail)) {
+      return Response.json({ error: 'Owner access required.' }, { status: 403 })
+    }
+    if (
+      !client ||
+      client.disabled ||
+      !consent ||
+      // Issued under an earlier consent, which the owner has since withdrawn.
+      credential.issuedAt < Math.floor(consent.createdAt.getTime() / 1000)
+    ) {
+      return unauthorized(baseURL)
+    }
+    const allows = (scope: string) =>
+      credential.scopes.includes(scope) && consent.scopes.includes(scope)
+    if (!allows('mcp:read')) {
+      return readScopeRequired()
+    }
+    await agentUsage(db).record(consent.id, now())
+    return { canWrite: allows('mcp:write') }
+  }
+}
+
+/** The OAuth access token of a request, or null when it is not valid here. */
+async function oauthCredential(
+  auth: McpAuth,
+  baseURL: string,
+  request: Request,
+): Promise<Credential | null> {
+  try {
+    const authorization = parseAccessTokenAuthorization(
+      request.headers.get('authorization'),
+    )
+    if (!authorization?.token || authorization.scheme === 'Unknown') {
+      return null
+    }
+    const claims = await verifyJwsAccessToken(authorization.token, {
+      jwksCacheKey: auth,
+      jwksFetch: () => auth.api.getJwks(),
+      verifyOptions: {
+        audience: new URL('/mcp', baseURL).href,
+        issuer: new URL('/api/auth', baseURL).href,
+        requiredClaims: ['exp', 'sub', 'azp'],
+      },
+    })
+    await enforceDpopBinding({
+      authorization,
+      method: request.method,
+      payload: claims,
+      proofJwt: request.headers.get('dpop'),
+      replayStore: createDpopReplayStore((await auth.$context).internalAdapter),
+      url: request.url,
+    })
+    const { azp, iat, scope, sub } = claims
+    if (typeof azp !== 'string' || !sub) {
+      return null
+    }
+    return {
+      clientId: azp,
+      // Without a date it cannot belong to the current consent.
+      issuedAt: iat ?? 0,
+      scopes: typeof scope === 'string' ? scope.split(' ') : [],
+      userId: sub,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** A 401 that tells the client where to start the OAuth flow. */
+function unauthorized(baseURL: string) {
+  const metadata = new URL('/.well-known/oauth-protected-resource/mcp', baseURL)
+    .href
+  return Response.json(
+    {
+      error: {
+        code: -32_000,
+        message: 'A valid owner access token is required.',
+      },
+      id: null,
+      jsonrpc: '2.0',
+    },
+    {
+      headers: {
+        'WWW-Authenticate': `Bearer resource_metadata="${metadata}", scope="mcp:read mcp:write"`,
+      },
+      status: 401,
+    },
+  )
+}
+
+function readScopeRequired() {
+  return Response.json(
+    { error: 'Read scope required.' },
+    {
+      headers: {
+        'WWW-Authenticate':
+          'Bearer error="insufficient_scope", scope="mcp:read"',
+      },
+      status: 403,
+    },
+  )
+}
