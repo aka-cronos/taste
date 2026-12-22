@@ -10,6 +10,8 @@ import {
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
+import { SettingsDrawer } from '@/components/settings/settings-drawer'
+import { settingsSearchSchema } from '@/components/settings/settings-panel'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { Toaster } from '@/components/ui/sonner'
@@ -37,6 +39,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
     }),
     shellComponent: RootDocument,
+    // Settings open over any page.
+    validateSearch: settingsSearchSchema,
   },
 )
 
@@ -88,6 +92,7 @@ function RootLayout() {
         owner={owner}
       />
       <Outlet />
+      {owner ? <SettingsDrawer email={owner.email} /> : null}
       <SiteFooter contactUrl={contactUrl} />
     </>
   )

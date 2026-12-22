@@ -1,0 +1,237 @@
+import type { QueryClient } from '@tanstack/react-query'
+import type { RouterHistory } from '@tanstack/react-router'
+import {
+  createBrowserHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getBootstrap } from '@/lib/bootstrap'
+import { listGallery, listGalleryTags } from '@/lib/items/server'
+import type { ConnectedAgent } from '@/lib/mcp/agents'
+import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
+import { createQueryClient } from '@/lib/query-client'
+import { Route as RootRoute } from '@/routes/__root'
+import { Route as GalleryRoute } from '@/routes/index'
+import { Route as SettingsRoute } from '@/routes/settings'
+
+vi.mock('sonner', () => ({
+  Toaster: () => null,
+  toast: { error: vi.fn(), success: vi.fn() },
+}))
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
+vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
+vi.mock('@/lib/items/server', () => ({
+  getGalleryItem: vi.fn(),
+  listGallery: vi.fn(),
+  listGalleryTags: vi.fn(),
+}))
+vi.mock('@/lib/items/inbox-server', () => ({
+  deleteInbox: vi.fn(),
+  discardInbox: vi.fn(),
+  publishInbox: vi.fn(),
+}))
+vi.mock('@/lib/items/manage-server', () => ({
+  changeItemVisibility: vi.fn(),
+  getOwnerItem: vi.fn(),
+  getOwnerTags: () => Promise.resolve([]),
+  permanentlyDeleteItem: vi.fn(),
+  saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/request-origin', () => ({
+  getRequestOrigin: () => 'https://taste.example',
+}))
+window.scrollTo = () => undefined
+
+const APPROVED = Date.UTC(2026, 0, 2)
+const USED = Date.UTC(2026, 0, 5)
+const pending: ConnectedAgent = {
+  approvedAt: APPROVED,
+  id: 'consent-a',
+  lastUsedAt: null,
+  name: 'Claude',
+}
+const connected: ConnectedAgent = {
+  approvedAt: APPROVED,
+  id: 'consent-b',
+  lastUsedAt: USED,
+  name: 'Codex',
+}
+
+let agents: ConnectedAgent[]
+let history: RouterHistory | undefined
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  agents = []
+  vi.mocked(getAgents).mockImplementation(() => Promise.resolve(agents))
+  vi.mocked(listGallery).mockResolvedValue({ items: [], nextCursor: null })
+  vi.mocked(listGalleryTags).mockResolvedValue([])
+})
+afterEach(() => {
+  cleanup()
+  history?.destroy()
+})
+
+async function openApp(url = '/', signedIn = true) {
+  vi.mocked(getBootstrap).mockResolvedValue({
+    contactUrl: null,
+    inboxCount: 0,
+    owner: signedIn
+      ? { email: 'owner@example.com', image: null, name: 'Owner' }
+      : null,
+  })
+  window.history.replaceState(null, '', url)
+  history = createBrowserHistory()
+  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+    beforeLoad: RootRoute.options.beforeLoad,
+    component: RootRoute.options.component,
+    validateSearch: RootRoute.options.validateSearch,
+  })
+  const queryClient = createQueryClient(() => router)
+  const router = createRouter({
+    context: { queryClient },
+    history,
+    routeTree: root.addChildren([
+      createRoute({
+        ...GalleryRoute.options,
+        getParentRoute: () => root,
+        path: '/',
+      } as never),
+      createRoute({
+        ...SettingsRoute.options,
+        getParentRoute: () => root,
+        path: '/settings',
+      } as never),
+    ]),
+  })
+  setupRouterSsrQueryIntegration({ queryClient, router })
+  await act(() => router.load())
+  render(<RouterProvider router={router as never} />)
+  return router
+}
+
+const drawer = () => screen.findByRole('dialog', { name: 'Settings' })
+
+describe('Settings', () => {
+  it('opens from the header over the current page, with its own URL', async () => {
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = await drawer()
+    expect(within(panel).getByRole('heading', { name: 'Agents' })).toBeTruthy()
+    expect(window.location.pathname + window.location.search).toBe('/settings')
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toEqual({
+      q: 'poster',
+      settings: true,
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(window.location.pathname + window.location.search).toBe('/?q=poster')
+  })
+
+  it('shows the same content as a page at /settings', async () => {
+    agents = [connected]
+    await openApp('/settings')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Settings' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('list', { name: 'Connected agents' })).toBeTruthy()
+    expect(screen.getByLabelText('MCP URL')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each(['/settings', '/?settings=true'])(
+    'shows visitors nothing at %s',
+    async url => {
+      await openApp(url, false)
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByText('Agents')).toBeNull()
+      expect(getAgents).not.toHaveBeenCalled()
+    },
+  )
+
+  it('explains how to connect the first agent and copies the URL', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    await openApp('/settings')
+    expect(await screen.findByText('No agents connected yet.')).toBeTruthy()
+    for (const client of ['Claude', 'ChatGPT', 'Codex']) {
+      expect(screen.getByText(client)).toBeTruthy()
+    }
+    expect(screen.getByLabelText<HTMLInputElement>('MCP URL').value).toBe(
+      'https://taste.example/mcp',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Copy MCP URL' }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('MCP URL copied.'),
+    )
+    expect(writeText).toHaveBeenCalledWith('https://taste.example/mcp')
+    vi.unstubAllGlobals()
+  })
+
+  it('tells pending agents from connected ones', async () => {
+    agents = [pending, connected]
+    await openApp('/settings')
+    const [first, second] = await screen.findAllByRole('listitem')
+    expect(first?.textContent).toContain('ClaudePending')
+    expect(first?.textContent).toContain('Approved Jan 2, 2026')
+    expect(first?.textContent).not.toContain('Last used')
+    expect(second?.textContent).toContain('CodexConnected')
+    expect(second?.textContent).toContain('Last used Jan 5, 2026')
+  })
+
+  it('disconnects one agent only after confirming', async () => {
+    agents = [pending, connected]
+    vi.mocked(disconnectAgent).mockImplementation(() => {
+      agents = [connected]
+      return Promise.resolve(undefined)
+    })
+    await openApp('/settings')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Disconnect Claude' }),
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    expect(disconnectAgent).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(screen.queryByText('Pending')).toBeNull())
+    expect(disconnectAgent).toHaveBeenCalledExactlyOnceWith({
+      data: { id: 'consent-a' },
+    })
+    expect(toast.success).toHaveBeenCalledWith('Claude disconnected.')
+    expect(screen.getByText('Connected')).toBeTruthy()
+  })
+
+  it('keeps the agent and says so when disconnecting fails', async () => {
+    agents = [pending]
+    vi.mocked(disconnectAgent).mockRejectedValue(new Error('Offline'))
+    await openApp('/settings')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Disconnect Claude' }),
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      'Could not disconnect the agent.',
+    )
+    expect(screen.getByText('Pending')).toBeTruthy()
+  })
+})

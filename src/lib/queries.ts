@@ -151,3 +151,14 @@ export const itemCollectionsQuery = (email: string, itemId: string) =>
       ),
     queryKey: ['owner', email, 'item-collections', itemId],
   })
+/** The agents connected over MCP, reread whenever they come into view. */
+export const agentsQuery = (email: string) =>
+  queryOptions({
+    queryFn: ({ signal, client }) =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/mcp/agents-server')).getAgents({ signal }),
+      ),
+    queryKey: ['owner', email, 'agents'],
+    // Agents change outside this page, so a cached list is never fresh.
+    staleTime: 0,
+  })

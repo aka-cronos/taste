@@ -10,6 +10,7 @@ import {
   prefetchPanelItem,
   useItemPanel,
 } from '@/components/gallery/item-panel'
+import { settingsSearchSchema } from '@/components/settings/settings-panel'
 import { useOwner } from '@/lib/auth/use-owner'
 import { galleryFiltersSchema } from '@/lib/items/search'
 import { galleryQuery, ownerTagsQuery, tagsQuery } from '@/lib/queries'
@@ -22,6 +23,7 @@ const gallerySearchSchema = galleryFiltersSchema
       .transform(({ error }) => (error ? { error } : {})),
   )
   .and(itemPanelSearchSchema)
+  .and(settingsSearchSchema)
 
 type GallerySearch = z.output<typeof gallerySearchSchema>
 
@@ -55,7 +57,7 @@ export const Route = createFileRoute('/')({
 
 function GalleryPage() {
   const owner = useOwner()
-  const { add: _add, item: _item, ...filters } = Route.useSearch()
+  const filters = galleryFiltersSchema.parse(Route.useSearch())
   const panel = useItemPanel()
   const { data: tags } = useSuspenseQuery(tagsQuery())
   // The add form suggests every tag in use, inbox-only ones included.

@@ -1,24 +1,14 @@
 import { LinkIcon, Share2Icon } from 'lucide-react'
 import type { ComponentProps } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { copyText } from '@/lib/copy-text'
 import type { GalleryItem } from '@/lib/items/model'
 import { itemLabel } from '@/lib/items/model'
 import { itemUrl } from '@/lib/items/share'
 
 function isAbort(error: unknown) {
   return (error as { name?: unknown } | null)?.name === 'AbortError'
-}
-
-/** Copies a link and says with a toast whether it worked. */
-async function copyLink(url: string) {
-  try {
-    await navigator.clipboard.writeText(url)
-    toast.success('Link copied.')
-  } catch {
-    toast.error('Could not copy the link.')
-  }
 }
 
 /**
@@ -43,7 +33,7 @@ export async function shareLink({
       }
     }
   }
-  await copyLink(url)
+  await copyText(url, 'link')
 }
 
 /**
@@ -66,7 +56,7 @@ export function ShareButton({
         const url = itemUrl(item.id, window.location.origin)
         return touch
           ? shareLink({ title: itemLabel(item), url })
-          : copyLink(url)
+          : copyText(url, 'link')
       }}
       title={label}
       type='button'
