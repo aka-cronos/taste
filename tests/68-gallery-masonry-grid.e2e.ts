@@ -47,6 +47,9 @@ const galleryTest = test.extend<{
             : 'A short design reference.',
         )
         await publishNotes(app, prefix, notes)
+        // The gallery hides its tags filter when no published item has a tag.
+        // One of ours keeps it there, whatever other flows publish or remove.
+        await tagFirstNote(app, prefix)
         return prefix
       })
     } finally {
