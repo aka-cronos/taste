@@ -165,56 +165,96 @@ function filterConditions(input: GalleryFilters): Condition[] {
   return conditions
 }
 
-/** `<key>.<id>`, with a text key cut to `CURSOR_KEY_LENGTH` characters. */
-function encodeCursor({ id, sort_key: key }: ItemRow) {
-  // SQLite counts code points, and so does this.
-  const text =
-    typeof key === 'string'
-      ? Array.from(key).slice(0, CURSOR_KEY_LENGTH).join('')
-      : key
-  return `${text}.${id}`
+/** Tells whether a key too long for the cursor is still the same. */
+async function fingerprint(key: string) {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(key),
+  )
+  return Array.from(new Uint8Array(digest).slice(0, 8), byte =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
+/**
+ * `<key>.<id>`. A text key that fills `CURSOR_KEY_LENGTH` characters is cut
+ * there and followed by its fingerprint: `<start>.<fingerprint>.<id>`.
+ */
+async function encodeCursor({ id, sort_key: key }: ItemRow) {
+  if (typeof key === 'string') {
+    const characters = Array.from(key)
+    if (characters.length >= CURSOR_KEY_LENGTH) {
+      const start = characters.slice(0, CURSOR_KEY_LENGTH).join('')
+      return `${start}.${await fingerprint(key)}.${id}`
+    }
+  }
+  return `${key}.${id}`
+}
+
+interface DecodedCursor {
+  id: string
+  /** The whole key or, when there is a fingerprint, only its start. */
+  key: number | string
+  keyFingerprint?: string
 }
 
 /** Reads `encodeCursor`; a text key may hold dots, an id never does. */
-function decodeCursor(cursor: string, { keyType }: ItemOrder) {
+function decodeCursor(
+  cursor: string,
+  { keyType }: ItemOrder,
+): DecodedCursor | null {
   const dot = cursor.lastIndexOf('.')
   const id = cursor.slice(dot + 1)
   const text = cursor.slice(0, dot)
-  const key = keyType === 'number' ? Number(text) : text
-  if (dot < 1 || !id || (keyType === 'number' && !Number.isSafeInteger(key))) {
+  if (dot < 1 || !id) {
     return null
   }
-  return { id, key }
+  if (keyType === 'number') {
+    const key = Number(text)
+    return Number.isSafeInteger(key) ? { id, key } : null
+  }
+  const characters = Array.from(text)
+  return characters.length < CURSOR_KEY_LENGTH
+    ? { id, key: text }
+    : {
+        id,
+        key: characters.slice(0, CURSOR_KEY_LENGTH).join(''),
+        // Skips the dot before it.
+        keyFingerprint: characters.slice(CURSOR_KEY_LENGTH + 1).join(''),
+      }
 }
 
 /** The items that come after the cursor's. */
-function afterCursor(cursor: string, order: ItemOrder): Condition | null {
+async function afterCursor(
+  db: D1Database,
+  cursor: string,
+  order: ItemOrder,
+): Promise<Condition | null> {
   const after = decodeCursor(cursor, order)
   if (!after) {
     return null
   }
   const { direction, key } = order
   const descending = direction === 'DESC'
-  const condition = (place: string, values: Condition['values']) => ({
-    sql: `(${key}, i.id) ${descending ? '<' : '>'} (${place}, ?)`,
-    values: [...values, after.id],
-  })
-  if (
-    typeof after.key === 'number' ||
-    Array.from(after.key).length < CURSOR_KEY_LENGTH
-  ) {
-    return condition('?', [after.key])
+  let place = after.key
+  if (after.keyFingerprint !== undefined) {
+    // The cursor holds only the start of the key, so compare with the item's
+    // whole key. If the item is gone or its key changed, go on from the first
+    // key with the same start: that can repeat items, but never skips one.
+    const item = await db
+      .prepare(`SELECT ${key} AS sort_key FROM items i WHERE i.id = ?`)
+      .bind(after.id)
+      .first<{ sort_key: string }>()
+    if (item && (await fingerprint(item.sort_key)) === after.keyFingerprint) {
+      place = item.sort_key
+    } else if (descending) {
+      place = after.key + LAST_CHARACTER
+    }
   }
-  // The key may be cut, so compare with the item's whole key. If the item is
-  // gone or its key changed, go on from the first key with the same start:
-  // that can repeat items, but never skips one.
-  return condition(
-    `coalesce((
-      SELECT ${key} FROM items i
-      WHERE i.id = ? AND substr(${key}, 1, ${CURSOR_KEY_LENGTH}) = ?
-    ), ?)`,
-    [after.id, after.key, descending ? after.key + LAST_CHARACTER : after.key],
-  )
+  return {
+    sql: `(${key}, i.id) ${descending ? '<' : '>'} (?, ?)`,
+    values: [place, after.id],
+  }
 }
 
 function pageSize(limit: number | undefined) {
@@ -233,7 +273,7 @@ export async function listItems(
   const size = pageSize(limit)
   const { direction, key } = order
   const all = [...conditions, ...filterConditions(filters)]
-  const after = cursor ? afterCursor(cursor, order) : null
+  const after = cursor ? await afterCursor(db, cursor, order) : null
   if (after) {
     all.push(after)
   }
@@ -250,6 +290,6 @@ export async function listItems(
   const last = items.at(-1)
   return {
     items,
-    nextCursor: results.length > size && last ? encodeCursor(last) : null,
+    nextCursor: results.length > size && last ? await encodeCursor(last) : null,
   }
 }

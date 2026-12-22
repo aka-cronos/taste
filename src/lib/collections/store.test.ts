@@ -310,6 +310,31 @@ describe('the items of a collection', () => {
         expect(await next()).toEqual(rest)
       },
     )
+
+    it.each([
+      ['title-asc', 'e'],
+      ['title-desc', 'c'],
+    ] as const)(
+      'skip nothing in %s when the last item read is renamed past the next one',
+      async (sort, renamed) => {
+        const { id, ids } = await addTitled(['b', 'd', 'f'])
+        const order = sort === 'title-asc' ? ids : [...ids].reverse()
+        const [first = '', second, third] = order
+        const page = await collections.items(id, { limit: 1, sort })
+        const next = async () =>
+          (
+            await collections.items(id, {
+              cursor: page.nextCursor ?? '',
+              sort,
+            })
+          ).items.map(item => item.id)
+        expect(await next()).toEqual([second, third])
+
+        // The new title keeps the part that the cursor carries.
+        await test.store.update(first, { title: start + renamed })
+        expect(await next()).toEqual([second, first, third])
+      },
+    )
   })
 
   it('starts over on a cursor it cannot read', async () => {
