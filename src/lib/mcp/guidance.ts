@@ -16,7 +16,7 @@ Saving (when save_item is available):
 1. Call list_tags first and reuse the owner's existing tags exactly. Add a new tag only when no existing tag fits. Use 3-8 short lowercase tags covering subject, style, medium, palette and mood.
 2. Write a rich visual description of what the reference looks like: subject, style, palette, medium and composition, plus what makes it worth keeping. Describe what you see, not just the caption.
 3. Always include credit: creditAuthor is the creator's name or handle, creditUrl their profile or the original work.
-4. For an image inside a post, pass type "image", imageUrl (largest available media URL) and sourceUrl (the post URL). Items are deduplicated by sourceUrl, so for extra images from the same post omit sourceUrl and set creditUrl to the post. For a page, pass type "link" with sourceUrl.
+4. Save a post once, as one item: type "image", sourceUrl (the post URL) and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. Send the largest available URL of each. media takes up to 10 files: PNG, JPEG, GIF or WebP images up to 10 MB and MP4 clips up to 15 MB; one invalid file rejects the whole save. X serves GIFs as MP4, so send their MP4 URL. If a video is over 15 MB, save the post as type "link" with sourceUrl and no media: Taste keeps a cover thumbnail and the link to the original. For a page, pass type "link" with sourceUrl. Items are deduplicated by sourceUrl and by every file.
 5. Items land in the owner's inbox; the owner publishes or discards them on the website. These tools cannot publish or delete. A rejected discarded source means the owner said "not for my taste": skip it.
 
 Use update_item to fix tags or descriptions on items that already exist.
@@ -79,7 +79,7 @@ export function registerWritePrompts(server: McpServer) {
 1. Call get_taste_profile to learn my taste and list_tags to learn my vocabulary.
 2. Read my ${limit || '50'} most recent likes from ${source || 'X'}.
 3. Keep only visual references: art, design, photography, typography, architecture, interfaces and similar. Use my taste profile to judge the borderline ones. Skip news, jokes, threads without visuals and anything already saved (check with search_items when unsure).
-4. Save each keeper with save_item following the server instructions: rich visual description, existing tags first, credit to the original author, imageUrl for each image. Taste deduplicates by sourceUrl, so only the first image from a post gets sourceUrl; extra images from that post omit it and set creditUrl to the post.
+4. Save each keeper with save_item following the server instructions: rich visual description, existing tags first, credit to the original author, the post as sourceUrl. One item per post: when it has several photos, GIFs or short videos, send them all in media, in post order.
 5. ${MEMORY_STEP}
 6. Finish with a short summary: how many you reviewed, saved, skipped as duplicates and skipped as off-taste, and any memory you proposed.`),
   )
@@ -100,9 +100,9 @@ export function registerWritePrompts(server: McpServer) {
     ({ note, url }) =>
       userPrompt(`Save this to my taste: ${url}${note ? `\nMy note: ${note}` : ''}
 
-1. Open the URL and look at it. Find the creator and the best quality image.
+1. Open the URL and look at it. Find the creator and the best quality file of each visual.
 2. Call get_taste_profile to learn my taste and list_tags to reuse my vocabulary.
-3. Call save_item following the server instructions. A post with images: one image item per image worth keeping. Taste deduplicates by sourceUrl, so only the first image from a post gets sourceUrl; extra images from that post omit it and set creditUrl to the post. A page: type "link". A direct image URL: type "image" with imageUrl.${note ? ' Pass my note as note.' : ''}
+3. Call save_item following the server instructions. A post with visuals: one image item with the post as sourceUrl; when it has several photos, GIFs or short videos, send them all in media, in post order. A video over 15 MB: type "link" with sourceUrl and no media. A page: type "link". A direct image URL: type "image" with imageUrl.${note ? ' Pass my note as note.' : ''}
 4. ${MEMORY_STEP}
 5. Tell me what you saved and with which tags, or that it was a duplicate, and any memory you proposed.`),
   )

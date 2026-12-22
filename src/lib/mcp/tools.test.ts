@@ -6,7 +6,14 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
 import { ownerMemories } from '@/lib/memories/store'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages, imageOf, shrinkingImages } from '@/test/items'
+import {
+  fakeBucket,
+  fakeImages,
+  imageOf,
+  mp4Clip,
+  pngImage,
+  shrinkingImages,
+} from '@/test/items'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -243,6 +250,56 @@ describe('MCP item tools', () => {
       ),
       url: `${ORIGIN}/media/items/${item.id}`,
     })
+  })
+
+  it('save_item stores every file of a post in media, in order', async () => {
+    const [photo, gif] = [pngImage(1), mp4Clip()]
+    vi.mocked(fetchUrl).mockImplementation(url =>
+      Promise.resolve(url.endsWith('.mp4') ? gif : photo),
+    )
+    const { item } = await tool<Saved>('save_item', {
+      description: 'A post with a photo, a GIF and a scan',
+      media: [
+        { url: 'https://cdn.example.com/1.png' },
+        // Harmless next to a URL: what the server answers counts.
+        { contentType: 'video/mp4', url: 'https://cdn.example.com/2.mp4' },
+        { base64: btoa('GIF89a'), contentType: 'image/gif' },
+      ],
+      sourceUrl: 'https://x.com/a/1',
+      type: 'image',
+    })
+    const stored = {
+      url: expect.stringMatching(
+        new RegExp(`^${ORIGIN}/media/items/${item.id}`, 'u'),
+      ),
+    }
+    expect(item.media).toEqual([
+      expect.objectContaining({ ...stored, kind: 'image' }),
+      expect.objectContaining({ ...stored, kind: 'video' }),
+      expect.objectContaining({ ...stored, kind: 'image' }),
+    ])
+  })
+
+  it('save_item says which file is wrong and saves nothing', async () => {
+    const save = (media: unknown, rest = {}) =>
+      tool('save_item', {
+        description: 'Post',
+        media,
+        sourceUrl: 'https://x.com/a/1',
+        type: 'image',
+        ...rest,
+      })
+    const good = { base64: PNG_BASE64, contentType: 'image/png' }
+    await expect(
+      save([good, { base64: PNG_BASE64, contentType: 'video/mp4' }]),
+    ).rejects.toThrow('Media 2: Use a PNG')
+    await expect(save([{}])).rejects.toThrow('Media 1: Provide exactly one')
+    await expect(
+      save([good], { imageUrl: 'https://cdn.example.com/1.png' }),
+    ).rejects.toThrow('not both')
+    await expect(save(new Array(11).fill(good))).rejects.toThrow('at most 10')
+    expect(bucket.objects.size).toBe(0)
+    expect(await tool('search_items')).toMatchObject({ items: [] })
   })
 })
 

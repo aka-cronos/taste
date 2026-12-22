@@ -8,6 +8,7 @@ import {
 import { isOwnerEmail } from '@/lib/auth/owner'
 import type { getAuth } from '@/lib/auth/server'
 import type { Images } from '@/lib/items/image-variants'
+import type { IntakeStorage } from '@/lib/items/intake'
 import { createTools } from '@/lib/mcp/tools'
 
 type McpAuth = {
@@ -19,7 +20,7 @@ export function protectedMcp(
   db: D1Database,
   ownerEmail: string,
   baseURL: string,
-  bucket: Pick<R2Bucket, 'put' | 'delete'>,
+  bucket: IntakeStorage['bucket'],
   images: Images,
 ) {
   const resource = new URL('/mcp', baseURL).href
