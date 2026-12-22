@@ -147,7 +147,7 @@ describe('no-restyle user paths', { session: 'owner' }, () => {
         .poll(async () => (await shareStyle(browser, label)).opacity)
         .toBe('1')
       const style = await shareStyle(browser, label)
-      await card.getByRole('button', 'Share').tap()
+      await card.getByRole('button', 'Copy link').tap()
 
       expect(style.pointerEvents).toBe('auto')
       expect(style.shadow).toBe('none')
@@ -165,7 +165,7 @@ describe('no-restyle user paths', { session: 'owner' }, () => {
       const share = screen
         .getByRole('article')
         .filter({ has: screen.getByRole('link', label) })
-        .getByRole('button', 'Share')
+        .getByRole('button', 'Copy link')
       await browser.mouse.move(0, 0)
       await browser.evaluate(() => {
         Object.defineProperty(navigator.clipboard, 'writeText', {
