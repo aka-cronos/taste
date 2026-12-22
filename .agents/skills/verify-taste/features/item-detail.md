@@ -24,3 +24,4 @@ Click any card in the gallery on `/` to open the drawer, or navigate directly to
 
 - Owner editing, publishing, and deleting require an owner session; use the `owner` session from the test login.
 - Inbox items never emit Open Graph or Twitter share tags even when viewed by the owner.
+- `Save changes` stays disabled until the page hydrates, like every form's submit button.
