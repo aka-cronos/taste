@@ -66,7 +66,7 @@ export const saveItemSchema = z.strictObject({
     .max(MAX_MEDIA, MEDIA_COUNT_ERROR)
     .optional()
     .describe(
-      'Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files. One invalid file rejects the whole save.',
+      'Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files; those sent as base64, up to 17 MB together. One invalid file rejects the whole save.',
     ),
   note: z
     .string()

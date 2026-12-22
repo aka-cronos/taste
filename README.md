@@ -109,16 +109,17 @@ scopes. If a client reuses a saved read-only scope, recreate its connection or
 configure it to request `mcp:read mcp:write` explicitly.
 
 - `save_item` requires `type` (`image`, `link`, or `note`) and a non-empty
-  `description`. For a post, pass `sourceUrl` with `type: "link"`. For its
-  files, on `image` and `link` items, pass `media`: up to 10 entries in order, each
-  a `url` or raw `base64` plus `contentType` (PNG, JPEG, GIF or WebP up to 10 MB,
-  MP4 up to 15 MB). Prefer `url`: base64 files travel together in one request, and a
-  Worker has 128 MB of memory. `imageUrl`, or `imageBase64` plus `imageContentType`,
-  is shorthand for one image on `image` items and cannot be combined with `media`.
-  One invalid file rejects the whole save. A link without `media` gets the page's own
-  cover. For a video over 15 MB, use `type: "link"` without `media`. For a note, pass `note`; cite sources with
-  `creditUrl`. Notes reject `sourceUrl` so they cannot collide with saved links
-  or images.
+  `description`. For a post, pass `sourceUrl` with `type: "link"`. For its files, on
+  `image` and `link` items, pass `media`: up to 10 entries in order, each a `url` or raw
+  `base64` plus `contentType` (PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB).
+  Prefer `url`: base64 files travel together in one request, which `/mcp` limits to 24
+  MB so that it fits in a Worker's memory. That is up to 17 MB of files; a larger
+  request gets a `413` before any file is checked. `imageUrl`, or `imageBase64` plus
+  `imageContentType`, is shorthand for one image on `image` items and cannot be combined
+  with `media`. One invalid file rejects the whole save. A link without `media` gets the
+  page's own cover. For a video over 15 MB, use `type: "link"` without `media`. For a
+  note, pass `note`; cite sources with `creditUrl`. Notes reject `sourceUrl` so they
+  cannot collide with saved links or images.
 - Optional metadata: `title`, `tags`, `creditAuthor`, `creditUrl`, and `note`.
   New items always enter the inbox with agent origin. Duplicates return
   `duplicate: true` and the existing item, merging tags while preserving its

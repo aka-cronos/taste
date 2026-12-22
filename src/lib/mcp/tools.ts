@@ -33,6 +33,14 @@ function result(value: unknown, origin: string) {
 }
 
 /**
+ * The largest request, in bytes. It fits the largest single file, a 15 MB clip
+ * (20 MB in base64), or 17 MB of files together, with room for the item's text.
+ * Do not raise it: the SDK holds several copies of the request, so saving that
+ * clip already peaks near 110 MB of the 128 MB a Worker has.
+ */
+const MAX_REQUEST_BYTES = 24 * 1024 * 1024
+
+/**
  * The MCP server for the owner's items and memories. Write tools are offered
  * only when the access token grants writes.
  */
@@ -174,6 +182,6 @@ export function createTools(
       }
       return server
     },
-    { legacy: 'stateless' },
+    { legacy: 'stateless', maxRequestBodySize: MAX_REQUEST_BYTES },
   )
 }

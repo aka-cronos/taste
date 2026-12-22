@@ -39,7 +39,8 @@ Every item you save or edit meets all of these:
   is `type: "link"` with `sourceUrl`. A thought is `type: "note"` with `note`.
 - **Media**: when a post has several photos, GIFs or short videos, send them
   all in `media`, in post order; the first is the cover. Each entry is the
-  `url` of the largest file, or `base64` plus `contentType` when it has no URL.
+  `url` of the largest file, or `base64` plus `contentType` when it has no URL;
+  the base64 files of one call add up to 17 MB at most.
   Up to 10 files: PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves
   GIFs as MP4, so send that MP4. One invalid file rejects the whole save. When
   a video is over 15 MB, save the post as `type: "link"` with `sourceUrl` and
