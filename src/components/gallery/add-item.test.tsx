@@ -14,7 +14,6 @@ import { renderWithRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
-const onSaved = vi.fn().mockResolvedValue(undefined)
 const saved = {
   duplicate: false,
   item: ownerItemFor({
@@ -49,6 +48,16 @@ function pasteText(text: string) {
   })
 }
 
+function drawer() {
+  return screen.queryByRole('dialog', { name: 'Add item' })
+}
+
+/** A successful save reaches the server once and closes the drawer. */
+async function savedAndClosed() {
+  await waitFor(() => expect(addManualItem).toHaveBeenCalledOnce())
+  await waitFor(() => expect(drawer()).toBeNull())
+}
+
 /** The drawer moves focus into itself once open; wait before focusing fields. */
 async function drawerReady() {
   const dialog = await screen.findByRole('dialog', { name: 'Add item' })
@@ -71,7 +80,7 @@ async function selectTag(tag: string, create = false) {
 }
 
 it('pastes a note and publishes it with description and tags', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} tags={['warm', 'type']} />)
+  await renderWithRouter(<AddItem tags={['warm', 'type']} />)
   pasteText('Warm colors and strong typography')
   fireEvent.change(screen.getByLabelText('Description'), {
     target: { value: 'A palette' },
@@ -79,7 +88,7 @@ it('pastes a note and publishes it with description and tags', async () => {
   await selectTag('warm')
   await selectTag('type')
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await savedAndClosed()
   const data = vi.mocked(addManualItem).mock.calls[0]?.[0]?.data
   expect(data?.get('type')).toBe('note')
   expect(data?.get('note')).toBe('Warm colors and strong typography')
@@ -90,7 +99,7 @@ it('pastes a note and publishes it with description and tags', async () => {
 })
 
 it('detects a pasted URL as a link without intercepting typing in form fields', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   pasteText('https://example.com/article')
   expect(screen.getByLabelText('URL').getAttribute('value')).toBe(
     'https://example.com/article',
@@ -102,7 +111,7 @@ it('detects a pasted URL as a link without intercepting typing in form fields', 
   fireEvent(screen.getByLabelText('Description'), event)
   expect(event.defaultPrevented).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await savedAndClosed()
   expect(
     vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('sourceUrl'),
   ).toBe('https://example.com/article')
@@ -111,7 +120,7 @@ it('detects a pasted URL as a link without intercepting typing in form fields', 
 it.each(['paste', 'picker', 'drop'])(
   'accepts an image through %s',
   async method => {
-    await renderWithRouter(<AddItem onSaved={onSaved} />)
+    await renderWithRouter(<AddItem />)
     const file = new File(['image'], 'reference.png', { type: 'image/png' })
     if (method === 'paste') {
       fireEvent.paste(document.body, { clipboardData: { files: [file] } })
@@ -138,7 +147,7 @@ it.each(['paste', 'picker', 'drop'])(
         .getAttribute('src'),
     ).toBe('blob:reference.png')
     fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    await savedAndClosed()
     expect(
       vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('image'),
     ).toBe(file)
@@ -149,12 +158,13 @@ it('retains the form after an error and reports merged duplicates on retry', asy
   vi.mocked(addManualItem)
     .mockRejectedValueOnce(new Error('Page unavailable'))
     .mockResolvedValueOnce({ ...saved, duplicate: true })
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   pasteText('https://example.com/')
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
   await waitFor(() =>
     expect(screen.getByRole('alert').textContent).toContain('Page unavailable'),
   )
+  expect(drawer()).toBeTruthy()
   expect((screen.getByLabelText('URL') as HTMLInputElement).value).toBe(
     'https://example.com/',
   )
@@ -164,6 +174,8 @@ it('retains the form after an error and reports merged duplicates on retry', asy
       'Already saved. New tags merged.',
     ),
   )
+  await waitFor(() => expect(drawer()).toBeNull())
+  expect(addManualItem).toHaveBeenCalledTimes(2)
 })
 
 it('prevents a second submission while a save is pending', async () => {
@@ -174,7 +186,7 @@ it('prevents a second submission while a save is pending', async () => {
         finish = resolve
       }),
   )
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   pasteText('A note')
   const submit = screen.getByRole('button', { name: 'Publish item' })
   fireEvent.click(submit)
@@ -183,10 +195,11 @@ it('prevents a second submission while a save is pending', async () => {
   await act(() => {
     finish?.(saved)
   })
+  await savedAndClosed()
 })
 
 it('validates after blur and clears errors when corrected', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   const url = screen.getByLabelText('URL')
   fireEvent.change(url, { target: { value: 'invalid' } })
@@ -210,10 +223,11 @@ it('places server schema failures on the corresponding field', async () => {
   vi.mocked(addManualItem).mockResolvedValueOnce({
     fieldErrors: { sourceUrl: 'Server URL error' },
   })
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   pasteText('https://example.com/')
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
   await screen.findByText('Server URL error')
+  expect(drawer()).toBeTruthy()
   const url = screen.getByLabelText('URL')
   expect(url.getAttribute('aria-invalid')).toBe('true')
   expect((url as HTMLInputElement).value).toBe('https://example.com/')
@@ -222,7 +236,7 @@ it('places server schema failures on the corresponding field', async () => {
 })
 
 it('shows a field error when submitting without an image', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   fireEvent.click(screen.getByRole('button', { name: 'Image' }))
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
@@ -236,7 +250,7 @@ it('shows a field error when submitting without an image', async () => {
 it.each(['size', 'type'])(
   'immediately rejects an image with invalid %s',
   async reason => {
-    await renderWithRouter(<AddItem onSaved={onSaved} />)
+    await renderWithRouter(<AddItem />)
     const file =
       reason === 'size'
         ? new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.png', {
@@ -258,8 +272,8 @@ it.each(['size', 'type'])(
 it('gives controls unique ids when two forms are mounted', async () => {
   await renderWithRouter(
     <>
-      <AddItem onSaved={onSaved} />
-      <AddItem onSaved={onSaved} />
+      <AddItem />
+      <AddItem />
     </>,
   )
   for (const button of screen.getAllByRole('button', { name: 'Add item' })) {
@@ -270,7 +284,7 @@ it('gives controls unique ids when two forms are mounted', async () => {
 })
 
 it('does not intercept image pastes in text fields', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   pasteText('A note')
   const event = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'clipboardData', {
@@ -282,7 +296,7 @@ it('does not intercept image pastes in text fields', async () => {
 })
 
 it('can correct a missing image after submit and publish', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   fireEvent.click(screen.getByRole('button', { name: 'Image' }))
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
@@ -294,11 +308,11 @@ it('can correct a missing image after submit and publish', async () => {
     expect(screen.queryByText('Choose an image first.')).toBeNull(),
   )
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await savedAndClosed()
 })
 
 it('keeps errors hidden on an unblurred field when another field validates', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   fireEvent.blur(screen.getByLabelText('Description'))
   fireEvent.change(screen.getByLabelText('URL'), {
@@ -308,7 +322,7 @@ it('keeps errors hidden on an unblurred field when another field validates', asy
 })
 
 it('keeps the selected image when a drop contains no files', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   const file = new File(['image'], 'reference.png', { type: 'image/png' })
   fireEvent.paste(document.body, { clipboardData: { files: [file] } })
   fireEvent.drop(
@@ -323,23 +337,21 @@ it('keeps the selected image when a drop contains no files', async () => {
   expect(screen.getByText('reference.png')).toBeTruthy()
   expect(screen.queryByText('Choose an image first.')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await savedAndClosed()
   expect(vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('image')).toBe(
     file,
   )
 })
 
 it('selects, creates and removes tag chips before publishing', async () => {
-  await renderWithRouter(
-    <AddItem onSaved={onSaved} tags={['warm', 'poster']} />,
-  )
+  await renderWithRouter(<AddItem tags={['warm', 'poster']} />)
   pasteText('A note')
   await selectTag('warm')
   await selectTag('poster')
   await selectTag('new tag', true)
   fireEvent.click(screen.getByRole('button', { name: 'Remove warm' }))
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await savedAndClosed()
   expect(vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('tags')).toBe(
     'poster, new tag',
   )
@@ -348,7 +360,7 @@ it('selects, creates and removes tag chips before publishing', async () => {
 })
 
 it('keeps one type selected and follows automatic paste detection', async () => {
-  await renderWithRouter(<AddItem onSaved={onSaved} />)
+  await renderWithRouter(<AddItem />)
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   const link = screen.getByRole('button', { name: 'Link' })
   expect(link.getAttribute('aria-pressed')).toBe('true')
@@ -363,7 +375,7 @@ it('keeps one type selected and follows automatic paste detection', async () => 
 })
 
 it('releases preview URLs when replacing images, changing type and unmounting', async () => {
-  const { unmount } = await renderWithRouter(<AddItem onSaved={onSaved} />)
+  const { unmount } = await renderWithRouter(<AddItem />)
   const pasteImage = (name: string) =>
     fireEvent.paste(document.body, {
       clipboardData: {
@@ -385,7 +397,7 @@ it('releases preview URLs when replacing images, changing type and unmounting', 
 it.each(['warm', 'random'])(
   'selects %s with Enter without publishing',
   async tag => {
-    await renderWithRouter(<AddItem onSaved={onSaved} tags={['warm']} />)
+    await renderWithRouter(<AddItem tags={['warm']} />)
     pasteText('A note')
     await drawerReady()
     const input = screen.getByRole('combobox', { name: 'Tags' })
@@ -406,7 +418,7 @@ it.each(['warm', 'random'])(
     expect(addManualItem).not.toHaveBeenCalled()
     expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
-    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    await savedAndClosed()
     expect(vi.mocked(addManualItem).mock.calls[0]?.[0]?.data?.get('tags')).toBe(
       tag,
     )
