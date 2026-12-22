@@ -191,7 +191,7 @@ export function mp4Clip({
     return box('trak', box('tkhd', header))
   }
   const start = Buffer.concat([
-    box('ftyp', new TextEncoder().encode('isom')),
+    box('ftyp', new TextEncoder().encode('isom\0\0\0\0')),
     box('moov', Buffer.concat([track(0, 0), track(width, height)])),
   ])
   const filler = new Uint8Array(size - start.byteLength - 8)
