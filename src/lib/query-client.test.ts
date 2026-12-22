@@ -117,6 +117,33 @@ it('preserves the new owners authoritative bootstrap when replacing an owner', a
   client.clear()
 })
 
+it.each([
+  {
+    data: new Response('<p>Proxy page</p>'),
+    name: 'a response that is not JSON',
+  },
+  { data: { owner: {} }, name: 'an owner without an email' },
+])('ends the session when bootstrap succeeds with $name', async ({ data }) => {
+  const { client, router } = setup()
+  await client.fetchQuery({
+    queryFn: () => Promise.resolve(data),
+    queryKey: bootstrapKey,
+    staleTime: 0,
+  })
+  expect(client.getQueryData(bootstrapKey)).toEqual({
+    contactUrl: null,
+    inboxCount: 0,
+    owner: null,
+  })
+  expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
+    0,
+  )
+  expect(client.getQueryData(['public', 'gallery'])).toBe('public')
+  expect(router.clearCache).toHaveBeenCalledOnce()
+  expect(router.invalidate).toHaveBeenCalledOnce()
+  client.clear()
+})
+
 it('keeps the mutation pending until router refresh finishes', async () => {
   const { client, router } = setup()
   let finish!: () => void
