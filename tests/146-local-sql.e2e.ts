@@ -4,13 +4,25 @@ import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
 import { publishNote } from './support/publish-note'
 
-/** A description prefix whose items are deleted afterwards, pass or fail. */
-const localSqlTest = test.extend<{ prefix: string }>({
-  prefix: async ({ app }, use) => {
+interface TestItems {
+  /** Starts every description, so the items can be found and deleted. */
+  prefix: string
+  /** Writes the test starts without awaiting them at once. */
+  writes: Promise<unknown>[]
+}
+
+/**
+ * Deletes the test's items afterwards, pass or fail. It waits for the writes
+ * first: one still running would store its item after the delete.
+ */
+const localSqlTest = test.extend<{ items: TestItems }>({
+  items: async ({ app }, use) => {
     const prefix = `sql${randomUUID().replaceAll('-', '')}`
+    const writes: Promise<unknown>[] = []
     try {
-      await use(prefix)
+      await use({ prefix, writes })
     } finally {
+      await Promise.allSettled(writes)
       await executeLocalSql(
         app,
         `DELETE FROM items WHERE description GLOB '${prefix}-*';`,
@@ -33,7 +45,7 @@ const slowInsert = (label: string) =>
 describe('local SQL fixtures (#146)', { session: 'owner' }, () => {
   localSqlTest(
     'A fixture write and the items the app saves meanwhile all succeed',
-    async ({ app, prefix, screen }) => {
+    async ({ app, items: { prefix, writes }, screen }) => {
       const fixture = `${prefix}-fixture`
       const saved: string[] = []
       const save = async (beforePublish?: () => void) => {
@@ -53,6 +65,7 @@ describe('local SQL fixtures (#146)', { session: 'owner' }, () => {
         })
         // Awaited below; until then a rejection must not end the process.
         write.catch(() => undefined)
+        writes.push(write)
       })
       while (writing) {
         // biome-ignore lint/performance/noAwaitInLoops: One browser saves one item at a time.
