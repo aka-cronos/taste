@@ -13,7 +13,7 @@ function setup() {
   client.setQueryData(bootstrapKey, {
     contactUrl: 'https://example.com',
     inboxCount: 2,
-    owner: { email: 'owner@example.com' },
+    owner: { email: 'owner@example.com', image: null, name: 'Owner' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'inbox'], 'private')
   client.setQueryData(['public', 'gallery'], 'public')
@@ -123,6 +123,18 @@ it.each([
     name: 'a response that is not JSON',
   },
   { data: { owner: {} }, name: 'an owner without an email' },
+  {
+    data: { owner: { email: '', image: null, name: 'Owner' } },
+    name: 'an owner with an empty email',
+  },
+  {
+    data: { owner: { email: 42, image: null, name: 'Owner' } },
+    name: 'an owner whose email is not a string',
+  },
+  {
+    data: { owner: { email: 'owner@example.com', image: null } },
+    name: 'an owner without a name',
+  },
 ])('ends the session when bootstrap succeeds with $name', async ({ data }) => {
   const { client, router } = setup()
   await client.fetchQuery({
