@@ -72,6 +72,7 @@ function saved(id: string, title: string) {
       description: `${title} description`,
       id,
       image: null,
+      media: [],
       note: `${title} note`,
       publishedAt: 1,
       sourceUrl: null,

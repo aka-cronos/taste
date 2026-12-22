@@ -55,6 +55,7 @@ function item(fields: Partial<OwnerItem> & { id: string }): OwnerItem {
     creditUrl: null,
     description: '',
     image: null,
+    media: [],
     note: null,
     origin: 'agent',
     publishedAt: 1,

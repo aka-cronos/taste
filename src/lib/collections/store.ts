@@ -8,10 +8,11 @@ import type {
 } from '@/lib/collections/model'
 import { DEFAULT_COLLECTION_SORT } from '@/lib/collections/model'
 import type { OwnerItem } from '@/lib/items/model'
-import type { ImageRow, ItemListInput, ItemOrder, Page } from '@/lib/items/read'
+import type { ItemListInput, ItemOrder, MediaRow, Page } from '@/lib/items/read'
 import {
-  imageColumns,
+  isImageSql,
   listItems,
+  mediaColumns,
   toGalleryImage,
   toOwnerItem,
 } from '@/lib/items/read'
@@ -75,21 +76,24 @@ const ORDERS: Record<CollectionSort, ItemOrder> = {
 
 const BY_NAME = `ORDER BY ${folded('c.name')}, c.id`
 
-type SummaryRow = Omit<CollectionSummary, 'cover'> & ImageRow
+type SummaryRow = Omit<CollectionSummary, 'cover'> &
+  Omit<MediaRow, 'file_key'> & { file_key: string | null }
 
 const SELECT_SUMMARY = `SELECT c.id, c.name, c.description,
   (SELECT count(*) FROM collection_items WHERE collection_id = c.id) AS count,
-  ${imageColumns('cover')}
-  FROM collections c LEFT JOIN items cover ON cover.id = (
-    SELECT i.id FROM items i ${MEMBERS}
-    WHERE ci.collection_id = c.id AND i.image_key IS NOT NULL
-    ORDER BY ci.added_at DESC, i.id DESC LIMIT 1
+  ${mediaColumns('cover')}
+  FROM collections c LEFT JOIN item_media cover ON cover.file_key = (
+    SELECT m.file_key FROM item_media m
+    JOIN collection_items ci ON ci.item_id = m.item_id
+    WHERE ci.collection_id = c.id AND ${isImageSql('m')}
+    ORDER BY ci.added_at DESC, m.item_id DESC, m.position LIMIT 1
   )`
 
 function toSummary(row: SummaryRow): CollectionSummary {
+  const { file_key: key } = row
   return {
     count: row.count,
-    cover: toGalleryImage(row),
+    cover: key ? toGalleryImage({ ...row, file_key: key }) : null,
     description: row.description,
     id: row.id,
     name: row.name,

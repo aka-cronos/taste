@@ -1,15 +1,16 @@
 import type { Images } from '@/lib/items/image-variants'
-import { createImageVariants } from '@/lib/items/image-variants'
+import { settleVariants } from '@/lib/items/image-variants'
 import { ownerItems } from '@/lib/items/store'
 
 /** Small, so one request stays well within a Worker's limits. */
 const BATCH_SIZE = 10
 
 export interface BackfillResult {
-  /** Items whose image could not be processed; the next run retries them. */
+  /** Items with an image that failed; the next run retries it. */
   failed: string[]
-  /** Pass back as `?after=` to go on; null once every item was tried. */
+  /** Pass back as `?after=` to go on; null once every image was tried. */
   next: string | null
+  /** How many images were processed. */
   processed: number
 }
 
@@ -53,28 +54,11 @@ export async function handleVariantBackfill({
   }
   const items = ownerItems({ bucket, db })
   const after = url.searchParams.get('after') ?? ''
-  const pending = await items.withoutVariants(after, BATCH_SIZE)
-  const failed: string[] = []
-  for (const { id, key } of pending) {
-    try {
-      // biome-ignore lint/performance/noAwaitInLoops: each image is held in memory with its variants, so take one at a time
-      const object = await bucket.get(key)
-      if (!object) {
-        throw new Error('The original is missing from R2.')
-      }
-      const variants = await createImageVariants(images, {
-        bytes: await object.arrayBuffer(),
-        contentType: object.httpMetadata?.contentType,
-      })
-      await items.addVariants(id, variants)
-    } catch (error) {
-      console.error('Image variant backfill failed:', id, error)
-      failed.push(id)
-    }
-  }
+  const pending = await items.withoutVariants({ after, limit: BATCH_SIZE })
+  const failed = await settleVariants({ bucket, images, items }, pending)
   const result: BackfillResult = {
-    failed,
-    next: pending.length === BATCH_SIZE ? (pending.at(-1)?.id ?? null) : null,
+    failed: [...new Set(failed.map(({ itemId }) => itemId))],
+    next: pending.length === BATCH_SIZE ? (pending.at(-1)?.key ?? null) : null,
     processed: pending.length - failed.length,
   }
   return Response.json(result, { headers })

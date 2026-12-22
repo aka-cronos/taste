@@ -65,6 +65,7 @@ beforeEach(() => {
         description: 'From an agent',
         id: 'saved',
         image: null,
+        media: [],
         note: null,
         origin: 'agent',
         publishedAt: 1,

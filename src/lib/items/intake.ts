@@ -2,26 +2,40 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import {
   fetchPublicUrl,
   publicUrl,
+  TooLargeError,
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
 import type { Images } from '@/lib/items/image-variants'
-import { createImageVariants } from '@/lib/items/image-variants'
+import { settleVariants } from '@/lib/items/image-variants'
 import type {
+  FileRules,
   IntakeField,
-  IntakeImageSource,
+  IntakeFileSource,
   IntakeRequest,
   ItemFieldErrors,
 } from '@/lib/items/intake-schema'
 import {
-  IMAGE_ERROR,
+  IMAGE_RULES,
   intakeFieldErrors,
   intakeFieldOf,
   intakeRequestSchema,
-  isAllowedImageType,
   MAX_IMAGE_BYTES,
+  MAX_MEDIA,
+  MAX_VIDEO_BYTES,
+  MEDIA_RULES,
+  mediaLabel,
+  VIDEO_TYPE,
 } from '@/lib/items/intake-schema'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
-import type { DiscardEntry, OwnerStorage, SavedItem } from '@/lib/items/store'
+import { isMp4, mp4Size } from '@/lib/items/mp4'
+import type {
+  DiscardEntry,
+  ItemSource,
+  NewItem,
+  NewItemMedia,
+  OwnerStorage,
+  SavedItem,
+} from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
 import { sha256Hex } from '@/lib/sha256'
 
@@ -75,26 +89,52 @@ export class IntakeError extends Error {
 }
 
 /** Where the intake saves items, and what makes their image variants. */
-export type IntakeStorage = OwnerStorage & { images: Images }
+export type IntakeStorage = OwnerStorage & {
+  bucket: Pick<R2Bucket, 'get'>
+  images: Images
+}
 
 export interface IntakeDeps {
   fetchUrl?: PublicFetcher
   storage: IntakeStorage
 }
 
-interface AcquiredImage {
+interface AcquiredFile {
   bytes: Uint8Array
   contentType: string
 }
 
-function invalidImageError(message = IMAGE_ERROR, cause?: unknown) {
+/** A file the request asks for, and how to report what is wrong with it. */
+interface RequestedFile {
+  field: 'image' | 'media'
+  /** Starts every error, to tell the files of a list apart. */
+  label: string
+  rules: FileRules
+  source: IntakeFileSource
+}
+
+function requestedFiles({ image, media }: IntakeRequest): RequestedFile[] {
+  if (media) {
+    return media.map((source, index) => ({
+      field: 'media',
+      label: mediaLabel(index),
+      rules: MEDIA_RULES,
+      source,
+    }))
+  }
+  return image
+    ? [{ field: 'image', label: '', rules: IMAGE_RULES, source: image }]
+    : []
+}
+
+function invalidFileError(
+  { field, label, rules }: RequestedFile,
+  reason = rules.error,
+  cause?: unknown,
+) {
+  const message = `${label}${reason}`
   return new IntakeError(
-    {
-      field: 'image',
-      fieldErrors: { image: message },
-      message,
-      reason: 'invalid',
-    },
+    { field, fieldErrors: { [field]: message }, message, reason: 'invalid' },
     cause === undefined ? undefined : { cause },
   )
 }
@@ -124,34 +164,32 @@ function hasValidSignature(bytes: Uint8Array, contentType: string) {
       new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP'
     )
   }
-  return false
+  return contentType === VIDEO_TYPE && isMp4(bytes)
 }
 
-function validateImageBytes({ bytes, contentType }: AcquiredImage) {
-  if (
-    bytes.byteLength === 0 ||
-    bytes.byteLength > MAX_IMAGE_BYTES ||
-    !isAllowedImageType(contentType) ||
-    !hasValidSignature(bytes, contentType)
-  ) {
-    throw invalidImageError()
-  }
+function isAcceptedFile(
+  { bytes, contentType }: AcquiredFile,
+  { types }: FileRules,
+) {
+  const limit = contentType === VIDEO_TYPE ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES
+  return (
+    bytes.byteLength > 0 &&
+    bytes.byteLength <= limit &&
+    types.includes(contentType) &&
+    hasValidSignature(bytes, contentType)
+  )
 }
 
 function decodeBase64(value: string): Uint8Array {
-  try {
-    const binary = atob(value)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i)
-    }
-    return bytes
-  } catch (error) {
-    throw invalidImageError('Provide a valid base64 image.', error)
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
   }
+  return bytes
 }
 
-function toPublicUrl(value: string, field: IntakeField): string {
+function toPublicUrl(value: string, field: IntakeField, label = ''): string {
   try {
     return publicUrl(value).href
   } catch (error) {
@@ -159,7 +197,7 @@ function toPublicUrl(value: string, field: IntakeField): string {
       throw new IntakeError(
         {
           field,
-          message: error.message,
+          message: `${label}${error.message}`,
           reason: 'unreachable',
         },
         { cause: error },
@@ -169,51 +207,57 @@ function toPublicUrl(value: string, field: IntakeField): string {
   }
 }
 
-async function acquireImage(
-  source: IntakeImageSource,
+async function acquireFile(
+  file: RequestedFile,
   fetchUrl: PublicFetcher,
-): Promise<AcquiredImage> {
-  let image: AcquiredImage
+): Promise<AcquiredFile> {
+  const { field, label, rules, source } = file
+  let acquired: AcquiredFile
   if ('bytes' in source) {
-    image = { bytes: source.bytes, contentType: source.contentType }
+    acquired = source
   } else if ('base64' in source) {
-    image = {
-      bytes: decodeBase64(source.base64),
-      contentType: source.contentType,
+    try {
+      acquired = {
+        bytes: decodeBase64(source.base64),
+        contentType: source.contentType,
+      }
+    } catch (error) {
+      throw invalidFileError(file, rules.base64Error, error)
     }
   } else {
-    const url = toPublicUrl(source.url, 'image')
+    const url = toPublicUrl(source.url, field, label)
     try {
-      image = await fetchUrl(url, MAX_IMAGE_BYTES)
+      acquired = await fetchUrl(url, rules.maxBytes)
     } catch (error) {
+      if (error instanceof TooLargeError) {
+        throw invalidFileError(file, rules.error, error)
+      }
+      const reason =
+        error instanceof Error
+          ? error.message
+          : `The ${field} URL could not be fetched.`
       throw new IntakeError(
-        {
-          field: 'image',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'The image URL could not be fetched.',
-          reason: 'unreachable',
-        },
+        { field, message: `${label}${reason}`, reason: 'unreachable' },
         { cause: error },
       )
     }
   }
-  validateImageBytes(image)
-  return image
+  if (!isAcceptedFile(acquired, rules)) {
+    throw invalidFileError(file)
+  }
+  return acquired
 }
 
 async function acquireOptionalCover(
   coverUrl: string | undefined,
   fetchUrl: PublicFetcher,
-): Promise<AcquiredImage | undefined> {
+): Promise<AcquiredFile | undefined> {
   if (!coverUrl) {
     return undefined
   }
   try {
     const cover = await fetchUrl(publicUrl(coverUrl).href, MAX_IMAGE_BYTES)
-    validateImageBytes(cover)
-    return cover
+    return isAcceptedFile(cover, IMAGE_RULES) ? cover : undefined
   } catch {
     // Cover art is optional when the destination or image fails validation.
     return undefined
@@ -236,23 +280,26 @@ function parseRequest(request: unknown): IntakeRequest {
   })
 }
 
-function resolveSources(req: IntakeRequest) {
-  const imageUrl =
-    req.type === 'image' && req.image && 'url' in req.image
-      ? toPublicUrl(req.image.url, 'image')
-      : null
-  const sourceUrl = req.sourceUrl
-    ? toPublicUrl(req.sourceUrl, 'sourceUrl')
-    : imageUrl
-  return { imageUrl, sourceUrl }
+/** An image saved without a source URL has its cover's own URL, if any. */
+function resolveSourceUrl(req: IntakeRequest, files: RequestedFile[]) {
+  if (req.sourceUrl) {
+    return toPublicUrl(req.sourceUrl, 'sourceUrl')
+  }
+  const [cover] = files
+  return req.type === 'image' && cover && 'url' in cover.source
+    ? toPublicUrl(cover.source.url, cover.field, cover.label)
+    : null
 }
 
 async function rejectIfDiscarded(
   items: ReturnType<typeof ownerItems>,
   discardPolicy: 'clear' | 'reject',
-  source: { contentHash: string | null; sourceUrl: string | null },
+  source: ItemSource,
 ) {
-  if (discardPolicy !== 'reject' || !(source.sourceUrl || source.contentHash)) {
+  if (
+    discardPolicy !== 'reject' ||
+    !(source.sourceUrl || source.contentHashes.length)
+  ) {
     return
   }
   const discarded = await items.findDiscard(source)
@@ -261,22 +308,48 @@ async function rejectIfDiscarded(
   }
 }
 
+/**
+ * Acquires the requested files one at a time, each when the Item store asks
+ * for it: ten files can be larger than a Worker's memory. The first invalid or
+ * discarded one ends the save.
+ */
+async function* acquireMedia(
+  files: RequestedFile[],
+  fetchUrl: PublicFetcher,
+  rejectDiscarded: (contentHash: string) => Promise<void>,
+): AsyncGenerator<NewItemMedia> {
+  for (const file of files) {
+    // biome-ignore lint/performance/noAwaitInLoops: one file in memory at a time
+    const { bytes, contentType } = await acquireFile(file, fetchUrl)
+    const contentHash = await sha256Hex(bytes)
+    await rejectDiscarded(contentHash)
+    yield {
+      bytes,
+      contentHash,
+      contentType,
+      ...(contentType === VIDEO_TYPE ? mp4Size(bytes) : null),
+    }
+  }
+}
+
 async function enrichLink(
   items: ReturnType<typeof ownerItems>,
   sourceUrl: string,
   fetchUrl: PublicFetcher,
   initial: { description: string; title: string | null },
+  wantsCover: boolean,
 ) {
   // A saved link keeps its metadata, so skip fetching it again.
-  if (await items.find({ contentHash: null, sourceUrl })) {
-    return { ...initial, image: undefined }
+  if (await items.find({ contentHashes: [], sourceUrl })) {
+    return { ...initial, cover: undefined }
   }
   try {
     const metadata = await fetchLinkMetadata(sourceUrl, fetchUrl)
-    const image = await acquireOptionalCover(metadata.coverUrl, fetchUrl)
     return {
+      cover: wantsCover
+        ? await acquireOptionalCover(metadata.coverUrl, fetchUrl)
+        : undefined,
       description: initial.description || metadata.description,
-      image,
       title: initial.title || metadata.title,
     }
   } catch (error) {
@@ -294,20 +367,21 @@ async function enrichLink(
   }
 }
 
-/**
- * Gives a new item its image variants. They are optional: when they fail, the
- * item keeps showing the original and the backfill tries again.
- */
+/** Gives the images of a new item their variants, as far as they work out. */
 async function withVariants(
-  images: Images,
+  { bucket, images }: IntakeStorage,
   items: ReturnType<typeof ownerItems>,
   item: SavedItem['item'],
-  image: AcquiredImage,
 ) {
   try {
-    const variants = await createImageVariants(images, image)
-    return (await items.addVariants(item.id, variants)) ?? item
+    const pending = await items.withoutVariants({
+      itemId: item.id,
+      limit: MAX_MEDIA,
+    })
+    await settleVariants({ bucket, images, items }, pending)
+    return (await items.get(item.id)) ?? item
   } catch (error) {
+    // The item is saved; the backfill picks up what is left.
     console.error('Image variants failed:', item.id, error)
     return item
   }
@@ -315,9 +389,9 @@ async function withVariants(
 
 /**
  * Single Item intake for both the web add form and MCP `save_item`.
- * Owns validation, image acquisition, link metadata, source identity,
+ * Owns validation, media acquisition, link metadata, source identity,
  * actor-to-status mapping, discard policy, saving through the Item store and
- * the lighter variants of a new item's image.
+ * the lighter variants of a new item's images.
  */
 export async function intakeItem(
   deps: IntakeDeps,
@@ -331,41 +405,42 @@ export async function intakeItem(
       ? ({ discard: 'reject', origin: 'agent', status: 'inbox' } as const)
       : ({ discard: 'clear', origin: 'manual', status: 'published' } as const)
 
-  const { sourceUrl } = resolveSources(req)
+  const files = requestedFiles(req)
+  const sourceUrl = resolveSourceUrl(req, files)
   await rejectIfDiscarded(items, policy.discard, {
-    contentHash: null,
+    contentHashes: [],
     sourceUrl,
   })
 
-  let image: AcquiredImage | undefined
+  let media: NewItem['media'] = acquireMedia(files, fetchUrl, contentHash =>
+    rejectIfDiscarded(items, policy.discard, {
+      contentHashes: [contentHash],
+      sourceUrl: null,
+    }),
+  )
   let title = req.title ?? null
   let description = req.description ?? ''
-
-  if (req.type === 'image' && req.image) {
-    image = await acquireImage(req.image, fetchUrl)
-  } else if (req.type === 'link' && sourceUrl) {
-    ;({ description, image, title } = await enrichLink(
+  if (req.type === 'link' && sourceUrl) {
+    const link = await enrichLink(
       items,
       sourceUrl,
       fetchUrl,
       { description, title },
-    ))
+      files.length === 0,
+    )
+    ;({ description, title } = link)
+    if (link.cover) {
+      // Many pages share a cover, so its hash does not identify this one.
+      media = [{ ...link.cover, contentHash: null }]
+    }
   }
-
-  const contentHash =
-    req.type === 'image' && image ? await sha256Hex(image.bytes) : null
-  await rejectIfDiscarded(items, policy.discard, {
-    contentHash,
-    sourceUrl: null,
-  })
 
   const saved = await items.save(
     {
-      contentHash,
       creditAuthor: req.creditAuthor ?? null,
       creditUrl: req.creditUrl ?? null,
       description,
-      image,
+      media,
       note: req.note ?? null,
       origin: policy.origin,
       sourceUrl,
@@ -380,12 +455,7 @@ export async function intakeItem(
     throw discardedError(saved.discarded)
   }
   // Only once the item is new for sure: transformations are metered.
-  if (image && !saved.duplicate) {
-    const { images } = deps.storage
-    return {
-      ...saved,
-      item: await withVariants(images, items, saved.item, image),
-    }
-  }
-  return saved
+  return saved.duplicate || !saved.item.image
+    ? saved
+    : { ...saved, item: await withVariants(deps.storage, items, saved.item) }
 }

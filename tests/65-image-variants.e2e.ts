@@ -51,7 +51,7 @@ function tinyWebpBytes(): number[] {
 async function clearVariantsInDb(app: WebApp, id: string) {
   await executeLocalSql(
     app,
-    `UPDATE items SET preview_key = NULL, display_key = NULL, variants_at = NULL WHERE id = '${id}';`,
+    `UPDATE item_media SET preview_key = NULL, display_key = NULL, variants_at = NULL WHERE item_id = '${id}';`,
   )
 }
 
@@ -59,7 +59,7 @@ async function clearVariantsInDb(app: WebApp, id: string) {
 async function variantPaths(app: WebApp, id: string) {
   const [row] = await executeLocalSql(
     app,
-    `SELECT preview_key, display_key FROM items WHERE id = '${id}';`,
+    `SELECT preview_key, display_key FROM item_media WHERE item_id = '${id}';`,
   )
   const path = (key: unknown) => (key ? `/media/${key}` : null)
   return { display: path(row?.display_key), preview: path(row?.preview_key) }

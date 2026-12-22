@@ -26,6 +26,7 @@ async function setup(origin = ORIGIN, mode: Mode = 'direct', write = false) {
     : 'mcp:read offline_access'
   const bucket = {
     delete: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn().mockResolvedValue(null),
     put: vi.fn().mockResolvedValue({}),
   }
   const { auth, db, signInWithGoogle, sqlite } = await createTestAuth({

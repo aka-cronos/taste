@@ -35,7 +35,7 @@ async function cardImageMetrics(browser: Browser, label: string) {
 }
 
 // Update local D1 directly because the upload form cannot set stored
-// image_width/image_height values or arbitrary link cover rows.
+// width/height values or arbitrary link cover rows.
 async function setImageFixture(
   app: WebApp,
   label: string,
@@ -44,7 +44,7 @@ async function setImageFixture(
 ) {
   await executeLocalSql(
     app,
-    `UPDATE items SET image_width = ${stored ? 200 : 'NULL'}, image_height = ${stored ? 1200 : 'NULL'}${link ? `, type = 'link', source_url = 'https://example.com/${label}'` : ''} WHERE description = '${label}';`,
+    `UPDATE item_media SET width = ${stored ? 200 : 'NULL'}, height = ${stored ? 1200 : 'NULL'} WHERE item_id = (SELECT id FROM items WHERE description = '${label}');${link ? ` UPDATE items SET type = 'link', source_url = 'https://example.com/${label}' WHERE description = '${label}';` : ''}`,
   )
 }
 

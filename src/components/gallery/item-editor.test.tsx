@@ -81,6 +81,7 @@ beforeEach(() => {
     description: editor.description,
     id: 'item',
     image: null,
+    media: [],
     note: editor.note,
     publishedAt: 1,
     sourceUrl: null,

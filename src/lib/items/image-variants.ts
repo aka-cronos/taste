@@ -1,4 +1,4 @@
-import type { ImageVariants } from '@/lib/items/store'
+import type { ImageVariants, OwnerItems, PendingImage } from '@/lib/items/store'
 
 /** What generating variants needs from the Cloudflare Images binding. */
 export type Images = Pick<ImagesBinding, 'info' | 'input'>
@@ -56,7 +56,7 @@ function shownSize(original: Size | null, output: Size | null) {
  * stay animated. Throws when the binding fails, for example once the month's
  * free transformations run out; the image can then be tried again later.
  */
-export async function createImageVariants(
+async function createImageVariants(
   images: Images,
   {
     bytes,
@@ -82,4 +82,43 @@ export async function createImageVariants(
     originalBytes,
     preview: smaller(preview),
   }
+}
+
+/**
+ * Gives stored images their variants, reading each original back from R2 one
+ * at a time, since an item's files may not fit in memory together. Variants
+ * are optional: an image that fails keeps showing its original and stays
+ * pending. Returns those that failed.
+ */
+export async function settleVariants(
+  {
+    bucket,
+    images,
+    items,
+  }: {
+    bucket: Pick<R2Bucket, 'get'>
+    images: Images
+    items: Pick<OwnerItems, 'addVariants'>
+  },
+  pending: PendingImage[],
+): Promise<PendingImage[]> {
+  const failed: PendingImage[] = []
+  for (const image of pending) {
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: each image is held in memory with its variants, so take one at a time
+      const object = await bucket.get(image.key)
+      if (!object) {
+        throw new Error('The original is missing from R2.')
+      }
+      const variants = await createImageVariants(images, {
+        bytes: await object.arrayBuffer(),
+        contentType: object.httpMetadata?.contentType,
+      })
+      await items.addVariants(image.key, variants)
+    } catch (error) {
+      console.error('Image variants failed:', image.key, error)
+      failed.push(image)
+    }
+  }
+  return failed
 }

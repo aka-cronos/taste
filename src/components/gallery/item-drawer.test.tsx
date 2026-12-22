@@ -82,6 +82,7 @@ function note(id: string, title: string): GalleryItem {
     description: `${title} description`,
     id,
     image: null,
+    media: [],
     note: `${title} note`,
     publishedAt: 1,
     sourceUrl: null,

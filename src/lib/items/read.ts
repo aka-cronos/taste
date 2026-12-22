@@ -1,12 +1,13 @@
 import type {
   GalleryImage,
   GalleryItem,
+  GalleryMedia,
   ItemOrigin,
   ItemStatus,
   ItemType,
   OwnerItem,
 } from '@/lib/items/model'
-import { creditFor, mediaUrl, safeHttpUrl } from '@/lib/items/model'
+import { creditFor, mediaKind, mediaUrl, safeHttpUrl } from '@/lib/items/model'
 import type { GalleryFilters } from '@/lib/items/search'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 import { sha256Hex } from '@/lib/sha256'
@@ -36,15 +37,11 @@ export interface ItemRow {
   credit_author: string | null
   credit_url: string | null
   description: string
-  display_key: string | null
   id: string
-  image_height: number | null
-  image_key: string | null
-  image_width: number | null
+  /** JSON array of `MediaRow` with its `position`. */
+  media: string
   note: string | null
   origin: ItemOrigin
-  original_bytes: number | null
-  preview_key: string | null
   published_at: number
   /** What the list is ordered by, for its cursor. */
   sort_key: number | string
@@ -56,22 +53,40 @@ export interface ItemRow {
   type: ItemType
 }
 
-const IMAGE_COLUMNS = [
+/** What reads need of a stored file, from `item_media`. */
+export interface MediaRow {
+  content_type: string | null
+  display_key: string | null
+  file_key: string
+  height: number | null
+  original_bytes: number | null
+  preview_key: string | null
+  width: number | null
+}
+
+const MEDIA_COLUMNS = [
+  'content_type',
   'display_key',
-  'image_height',
-  'image_key',
-  'image_width',
+  'file_key',
+  'height',
   'original_bytes',
   'preview_key',
-] as const
+  'width',
+] as const satisfies (keyof MediaRow)[]
 
-/** The columns `toGalleryImage` reads. */
-export type ImageRow = Pick<ItemRow, (typeof IMAGE_COLUMNS)[number]>
-
-/** Selects the columns of an `ImageRow` from the item alias `alias`. */
-export function imageColumns(alias: string) {
-  return IMAGE_COLUMNS.map(column => `${alias}.${column}`).join(', ')
+/** Selects the columns of a `MediaRow` from the media alias `alias`. */
+export function mediaColumns(alias: string) {
+  return MEDIA_COLUMNS.map(column => `${alias}.${column}`).join(', ')
 }
+
+/** SQL for whether the media at `alias` is an image, like `mediaKind`. */
+export function isImageSql(alias: string) {
+  return `coalesce(${alias}.content_type, '') NOT LIKE 'video/%'`
+}
+
+const MEDIA_JSON = `json_object('position', m.position, ${MEDIA_COLUMNS.map(
+  column => `'${column}', m.${column}`,
+).join(', ')})`
 
 /** What a list is ordered by. Ties are broken by id, in the same direction. */
 export interface ItemOrder {
@@ -93,32 +108,41 @@ export const BY_ACTIVITY: ItemOrder = {
 export function selectItems({ join = '', key }: ItemOrder = BY_ACTIVITY) {
   return `SELECT
     i.id, i.type, i.status, i.origin, i.title, i.description, i.note,
-    i.source_url, i.credit_author, i.credit_url, ${imageColumns('i')},
+    i.source_url, i.credit_author, i.credit_url,
     coalesce(i.published_at, i.created_at) AS published_at,
     ${key} AS sort_key,
     (
       SELECT json_group_array(t.normalized_name)
       FROM item_tags it JOIN tags t ON t.id = it.tag_id
       WHERE it.item_id = i.id
-    ) AS tags
+    ) AS tags,
+    (
+      SELECT json_group_array(${MEDIA_JSON})
+      FROM item_media m WHERE m.item_id = i.id
+    ) AS media
   FROM items i ${join}`
 }
 
-export function toGalleryImage(row: ImageRow): GalleryImage | null {
-  if (!row.image_key) {
-    return null
-  }
+export function toGalleryImage(row: MediaRow): GalleryImage {
   return {
-    height: row.image_height,
-    url: mediaUrl(row.image_key),
-    width: row.image_width,
+    height: row.height,
+    url: mediaUrl(row.file_key),
+    width: row.width,
     ...(row.display_key ? { displayUrl: mediaUrl(row.display_key) } : {}),
     ...(row.original_bytes ? { originalBytes: row.original_bytes } : {}),
     ...(row.preview_key ? { previewUrl: mediaUrl(row.preview_key) } : {}),
   }
 }
 
+function toGalleryMedia(row: MediaRow): GalleryMedia {
+  return { ...toGalleryImage(row), kind: mediaKind(row.content_type) }
+}
+
 export function toGalleryItem(row: ItemRow): GalleryItem {
+  const files = (
+    JSON.parse(row.media) as (MediaRow & { position: number })[]
+  ).sort((a, b) => a.position - b.position)
+  const image = files.find(file => mediaKind(file.content_type) === 'image')
   return {
     credit: creditFor({
       creditAuthor: row.credit_author,
@@ -127,7 +151,8 @@ export function toGalleryItem(row: ItemRow): GalleryItem {
     }),
     description: row.description,
     id: row.id,
-    image: toGalleryImage(row),
+    image: image ? toGalleryImage(image) : null,
+    media: files.map(toGalleryMedia),
     note: row.note,
     publishedAt: row.published_at,
     sourceUrl: safeHttpUrl(row.source_url),

@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { ITEM_TYPES, safeHttpUrl } from '@/lib/items/model'
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
-const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_IMAGE_BYTES / 3)
+export const MAX_VIDEO_BYTES = 15 * 1024 * 1024
+/** The most files one item holds. */
+export const MAX_MEDIA = 10
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u
 
 export const IMAGE_TYPES = [
@@ -16,6 +18,9 @@ const IMAGE_TYPE_SET = new Set<string>(IMAGE_TYPES)
 
 export type ImageContentType = (typeof IMAGE_TYPES)[number]
 
+export const VIDEO_TYPE = 'video/mp4'
+export const MEDIA_TYPES = [...IMAGE_TYPES, VIDEO_TYPE] as const
+
 export function isAllowedImageType(value: string): value is ImageContentType {
   return IMAGE_TYPE_SET.has(value)
 }
@@ -26,6 +31,43 @@ const TEXT_ERROR = 'Item text must be at most 10,000 characters.'
 const TAG_ERROR = 'Use up to 50 tags, each at most 100 characters.'
 const IMAGE_SOURCE_ERROR =
   'Provide exactly one image source: url, base64 with contentType, or bytes with contentType.'
+export const MEDIA_ERROR =
+  'Use a PNG, JPEG, GIF or WebP image up to 10 MB, or an MP4 clip up to 15 MB. For a larger video, save the post as type "link" with its sourceUrl and no media.'
+export const MEDIA_COUNT_ERROR = `Send at most ${MAX_MEDIA} media files per item.`
+
+/** What a file field of the request accepts, and what it answers otherwise. */
+export interface FileRules {
+  base64Error: string
+  error: string
+  /** The largest file of any accepted type. */
+  maxBytes: number
+  sourceError: string
+  types: readonly string[]
+}
+
+/** `image`: one image. */
+export const IMAGE_RULES: FileRules = {
+  base64Error: 'Provide a valid base64 image.',
+  error: IMAGE_ERROR,
+  maxBytes: MAX_IMAGE_BYTES,
+  sourceError: IMAGE_SOURCE_ERROR,
+  types: IMAGE_TYPES,
+}
+
+/** Each entry of `media`: an image or a short clip. */
+export const MEDIA_RULES: FileRules = {
+  base64Error: 'Provide a valid base64 file.',
+  error: MEDIA_ERROR,
+  maxBytes: MAX_VIDEO_BYTES,
+  sourceError:
+    'Provide exactly one source: url, base64 with contentType, or bytes with contentType.',
+  types: MEDIA_TYPES,
+}
+
+/** Names an entry of `media` in its error, counting from 1. */
+export function mediaLabel(index: number) {
+  return `Media ${index + 1}: `
+}
 
 export const itemTextSchema = z
   .string({ error: TEXT_ERROR })
@@ -47,9 +89,7 @@ export const creditUrlSchema = z
     'Use an http(s) credit URL.',
   )
 
-const imageContentTypeSchema = z.enum(IMAGE_TYPES, { error: IMAGE_ERROR })
-
-const urlImageSchema = z.strictObject({
+const urlFileSchema = z.strictObject({
   url: z
     .string({ error: 'Invalid URL.' })
     .trim()
@@ -58,33 +98,38 @@ const urlImageSchema = z.strictObject({
     .refine(value => Boolean(safeHttpUrl(value)), 'Invalid URL.'),
 })
 
-const base64ImageSchema = z.strictObject({
-  base64: z
-    .string({ error: 'Provide a valid base64 image.' })
-    .min(1, 'Provide a valid base64 image.')
-    .max(MAX_BASE64_LENGTH, IMAGE_ERROR)
-    .regex(BASE64, 'Provide a valid base64 image.')
-    .refine(value => value.length % 4 === 0, 'Provide a valid base64 image.'),
-  contentType: imageContentTypeSchema,
-})
+function base64FileSchema({ base64Error, error, maxBytes, types }: FileRules) {
+  return z.strictObject({
+    base64: z
+      .string({ error: base64Error })
+      .min(1, base64Error)
+      .max(4 * Math.ceil(maxBytes / 3), error)
+      .regex(BASE64, base64Error)
+      .refine(value => value.length % 4 === 0, base64Error),
+    contentType: z.enum(types, { error }),
+  })
+}
 
-const bytesImageSchema = z.strictObject({
-  bytes: z
-    .instanceof(Uint8Array, { error: IMAGE_ERROR })
-    .refine(bytes => bytes.byteLength <= MAX_IMAGE_BYTES, IMAGE_ERROR),
-  contentType: imageContentTypeSchema,
-})
+function bytesFileSchema({ error, maxBytes, types }: FileRules) {
+  return z.strictObject({
+    bytes: z
+      .instanceof(Uint8Array, { error })
+      .refine(bytes => bytes.byteLength <= maxBytes, error),
+    contentType: z.enum(types, { error }),
+  })
+}
 
-export type IntakeImageSource =
-  | z.output<typeof urlImageSchema>
-  | z.output<typeof base64ImageSchema>
-  | z.output<typeof bytesImageSchema>
+export type IntakeFileSource =
+  | z.output<typeof urlFileSchema>
+  | z.output<ReturnType<typeof base64FileSchema>>
+  | z.output<ReturnType<typeof bytesFileSchema>>
 
-function parseImageSource(
+function parseFileSource(
   value: unknown,
-): { data: IntakeImageSource; ok: true } | { message: string; ok: false } {
+  rules: FileRules,
+): { data: IntakeFileSource; ok: true } | { message: string; ok: false } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { message: IMAGE_ERROR, ok: false }
+    return { message: rules.error, ok: false }
   }
   const keys = Object.keys(value)
   const hasUrl = 'url' in value
@@ -92,24 +137,24 @@ function parseImageSource(
   const hasBytes = 'bytes' in value
   const count = Number(hasUrl) + Number(hasBase64) + Number(hasBytes)
   if (count !== 1) {
-    return { message: IMAGE_SOURCE_ERROR, ok: false }
+    return { message: rules.sourceError, ok: false }
   }
-  let schema: z.ZodType<IntakeImageSource>
+  let schema: z.ZodType<IntakeFileSource>
   let validKeys: boolean
   if (hasUrl) {
-    schema = urlImageSchema
+    schema = urlFileSchema
     validKeys = keys.length === 1
   } else {
-    schema = hasBase64 ? base64ImageSchema : bytesImageSchema
+    schema = hasBase64 ? base64FileSchema(rules) : bytesFileSchema(rules)
     validKeys = keys.length === 2 && 'contentType' in value
   }
   if (!validKeys) {
-    return { message: IMAGE_SOURCE_ERROR, ok: false }
+    return { message: rules.sourceError, ok: false }
   }
   const parsed = schema.safeParse(value)
   if (!parsed.success) {
     return {
-      message: parsed.error.issues[0]?.message ?? IMAGE_ERROR,
+      message: parsed.error.issues[0]?.message ?? rules.error,
       ok: false,
     }
   }
@@ -122,6 +167,7 @@ const rawIntakeRequestSchema = z.strictObject({
   creditUrl: creditUrlSchema.optional(),
   description: itemTextSchema.optional(),
   image: z.unknown().optional(),
+  media: z.unknown().optional(),
   note: itemTextSchema.optional(),
   sourceUrl: itemTextSchema.optional(),
   tags: itemTagsSchema.optional(),
@@ -136,7 +182,10 @@ export interface IntakeRequest {
   creditAuthor?: string
   creditUrl?: string
   description?: string
-  image?: IntakeImageSource
+  /** Shorthand for `media` with one image, on image items. */
+  image?: IntakeFileSource
+  /** The files of an image or link item, in order; the first is the cover. */
+  media?: IntakeFileSource[]
   note?: string
   sourceUrl?: string
   tags?: string[]
@@ -150,7 +199,7 @@ function validateImageField(
   type: IntakeRequest['type'],
   rawImage: unknown,
   addIssue: (field: IntakeField, message: string) => void,
-): IntakeImageSource | undefined {
+): IntakeFileSource | undefined {
   if (type !== 'image') {
     if (rawImage !== undefined) {
       addIssue('image', 'Image inputs are only supported for image items.')
@@ -161,12 +210,54 @@ function validateImageField(
     addIssue('image', 'Choose an image first.')
     return undefined
   }
-  const parsed = parseImageSource(rawImage)
+  const parsed = parseFileSource(rawImage, IMAGE_RULES)
   if (!parsed.ok) {
     addIssue('image', parsed.message)
     return undefined
   }
   return parsed.data
+}
+
+/** An empty list is no list, so the item falls back to the rules without one. */
+function hasMedia(rawMedia: unknown) {
+  return !(
+    rawMedia === undefined ||
+    (Array.isArray(rawMedia) && rawMedia.length === 0)
+  )
+}
+
+function validateMediaField(
+  type: IntakeRequest['type'],
+  rawMedia: unknown,
+  rawImage: unknown,
+  addIssue: (field: IntakeField, message: string) => void,
+): IntakeFileSource[] | undefined {
+  if (type === 'note') {
+    addIssue('media', 'Media is only supported for image and link items.')
+    return undefined
+  }
+  if (rawImage !== undefined) {
+    addIssue('media', 'Send either media or a single image, not both.')
+    return undefined
+  }
+  if (!Array.isArray(rawMedia)) {
+    addIssue('media', 'Send media as a list of files.')
+    return undefined
+  }
+  if (rawMedia.length > MAX_MEDIA) {
+    addIssue('media', MEDIA_COUNT_ERROR)
+    return undefined
+  }
+  const media: IntakeFileSource[] = []
+  for (const [index, entry] of rawMedia.entries()) {
+    const parsed = parseFileSource(entry, MEDIA_RULES)
+    if (!parsed.ok) {
+      addIssue('media', `${mediaLabel(index)}${parsed.message}`)
+      return undefined
+    }
+    media.push(parsed.data)
+  }
+  return media
 }
 
 function validateTypeRules(
@@ -216,7 +307,13 @@ export const intakeRequestSchema = rawIntakeRequestSchema.transform(
       addIssue('description', 'A description is required.')
     }
 
-    const image = validateImageField(value.type, value.image, addIssue)
+    const listed = hasMedia(value.media)
+    const media = listed
+      ? validateMediaField(value.type, value.media, value.image, addIssue)
+      : undefined
+    const image = listed
+      ? undefined
+      : validateImageField(value.type, value.image, addIssue)
     validateTypeRules(value.type, sourceUrl, note, addIssue)
 
     if (ctx.issues.length > 0) {
@@ -229,6 +326,7 @@ export const intakeRequestSchema = rawIntakeRequestSchema.transform(
       creditUrl,
       description,
       image,
+      media,
       note,
       sourceUrl,
       tags: value.tags,
@@ -244,6 +342,7 @@ const INTAKE_FIELDS: Readonly<Record<string, IntakeField>> = {
   creditUrl: 'creditUrl',
   description: 'description',
   image: 'image',
+  media: 'media',
   note: 'note',
   sourceUrl: 'sourceUrl',
   tags: 'tags',

@@ -21,6 +21,7 @@ const saved = {
     description: '',
     id: 'saved',
     image: null,
+    media: [],
     note: null,
     publishedAt: 1,
     sourceUrl: null,

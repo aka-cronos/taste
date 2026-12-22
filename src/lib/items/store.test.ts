@@ -26,7 +26,6 @@ const keyOf = (item: OwnerItem) =>
   decodeURIComponent(item.image?.url.replace('/media/', '') ?? '')
 
 const newItem = (fields: Partial<NewItem> = {}): NewItem => ({
-  contentHash: null,
   creditAuthor: null,
   creditUrl: null,
   description: '',
@@ -96,6 +95,7 @@ describe('ownerItems reads', () => {
       description: '',
       id: saved.id,
       image: null,
+      media: [],
       note: null,
       origin: 'agent',
       publishedAt: 1_700_000_000_000,
@@ -150,14 +150,14 @@ describe('ownerItems reads', () => {
     const image = await add({ contentHash: 'hash', type: 'image' })
     expect(
       await store.find({
-        contentHash: null,
+        contentHashes: [],
         sourceUrl: 'https://example.com/a',
       }),
     ).toMatchObject({ id: link.id })
     expect(
-      await store.find({ contentHash: 'hash', sourceUrl: null }),
+      await store.find({ contentHashes: ['hash'], sourceUrl: null }),
     ).toMatchObject({ id: image.id })
-    expect(await store.find({ contentHash: null, sourceUrl: null })).toBeNull()
+    expect(await store.find({ contentHashes: [], sourceUrl: null })).toBeNull()
   })
 })
 
@@ -165,7 +165,9 @@ describe('ownerItems.save', () => {
   it('stores normalized tags, the image and its dimensions', async () => {
     const { duplicate, item } = await store.save(
       newItem({
-        image: pngImage(1, { height: 600, width: 400 }),
+        media: [
+          { ...pngImage(1, { height: 600, width: 400 }), contentHash: null },
+        ],
         tags: [' Poster ', 'POSTER', 'Warm  Tones', ''],
         type: 'image',
       }),
@@ -182,13 +184,14 @@ describe('ownerItems.save', () => {
   })
 
   it.each([
-    ['source URL', { sourceUrl: 'https://example.com/post', type: 'link' }],
-    ['original image', { contentHash: 'same-hash', type: 'image' }],
+    ['source URL', 'https://example.com/post', null, 'link'],
+    ['original image', null, 'same-hash', 'image'],
   ] as const)(
     'returns the item with the same %s with merged tags, and keeps one image',
-    async (_, source) => {
+    async (_, sourceUrl, contentHash, type) => {
+      const media = [{ ...pngImage(), contentHash }]
       const save = (tags: string[]) =>
-        store.save(newItem({ ...source, image: pngImage(), tags }))
+        store.save(newItem({ media, sourceUrl, tags, type }))
       const first = await save(['one'])
       const second = await save(['two'])
       expect(second).toMatchObject({
@@ -207,7 +210,7 @@ describe('ownerItems.save', () => {
       ['a', 'b', 'c'].map(tag =>
         store.save(
           newItem({
-            image: pngImage(),
+            media: [{ ...pngImage(), contentHash: null }],
             sourceUrl: 'https://example.com/post',
             tags: [tag],
             type: 'link',
@@ -239,7 +242,7 @@ describe('ownerItems.save', () => {
     await expect(
       store.save(
         newItem({
-          image: pngImage(),
+          media: [{ ...pngImage(), contentHash: null }],
           sourceUrl: 'https://example.com/old',
           tags: ['new'],
           type: 'link',
@@ -271,8 +274,7 @@ describe('ownerItems.save', () => {
 
     const result = await store.save(
       newItem({
-        contentHash: 'race-hash',
-        image: pngImage(9),
+        media: [{ ...pngImage(9), contentHash: 'race-hash' }],
         origin: 'agent',
         sourceUrl,
         status: 'inbox',
@@ -302,7 +304,7 @@ describe('ownerItems.save', () => {
     try {
       const result = await store.save(
         newItem({
-          image: pngImage(2),
+          media: [{ ...pngImage(2), contentHash: null }],
           origin: 'agent',
           sourceUrl,
           status: 'inbox',
@@ -334,8 +336,7 @@ describe('ownerItems.save', () => {
 
     const result = await store.save(
       newItem({
-        contentHash: 'resave-hash',
-        image: pngImage(4),
+        media: [{ ...pngImage(4), contentHash: 'resave-hash' }],
         origin: 'manual',
         sourceUrl,
         status: 'published',
@@ -475,10 +476,13 @@ describe('ownerItems writes on existing items', () => {
       ]),
     )
     expect(
-      await store.findDiscard({ contentHash: 'hash-image', sourceUrl: null }),
+      await store.findDiscard({
+        contentHashes: ['hash-image'],
+        sourceUrl: null,
+      }),
     ).toMatchObject({ title: 'Warm brutalist poster' })
     const post = await store.findDiscard({
-      contentHash: null,
+      contentHashes: [],
       sourceUrl: 'https://www.example.com/post',
     })
     expect(await store.forget(post?.id ?? 0)).toBe(true)
@@ -490,13 +494,13 @@ describe('ownerItems writes on existing items', () => {
     const sourceUrl = 'https://example.com/post'
     const item = await add({ sourceUrl, status: 'inbox', type: 'link' })
     await store.discard([item.id])
-    expect(await store.find({ contentHash: null, sourceUrl })).toBeNull()
+    expect(await store.find({ contentHashes: [], sourceUrl })).toBeNull()
     expect(
-      await store.findDiscard({ contentHash: null, sourceUrl }),
+      await store.findDiscard({ contentHashes: [], sourceUrl }),
     ).not.toBeNull()
     await add({ sourceUrl, type: 'link' })
-    expect(await store.find({ contentHash: null, sourceUrl })).not.toBeNull()
-    expect(await store.findDiscard({ contentHash: null, sourceUrl })).toBeNull()
+    expect(await store.find({ contentHashes: [], sourceUrl })).not.toBeNull()
+    expect(await store.findDiscard({ contentHashes: [], sourceUrl })).toBeNull()
   })
 
   it('keeps the file of an item published while discard runs', async () => {

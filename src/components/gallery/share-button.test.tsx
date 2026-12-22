@@ -83,6 +83,7 @@ describe('ShareButton', () => {
     description: '',
     id: 'a',
     image: null,
+    media: [],
     note: 'Text',
     publishedAt: 1,
     sourceUrl: null,

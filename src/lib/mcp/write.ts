@@ -4,7 +4,13 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import type { IntakeStorage } from '@/lib/items/intake'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
-import { GENERIC_SAVE_ERROR, IMAGE_TYPES } from '@/lib/items/intake-schema'
+import {
+  GENERIC_SAVE_ERROR,
+  IMAGE_TYPES,
+  MAX_MEDIA,
+  MEDIA_COUNT_ERROR,
+  MEDIA_TYPES,
+} from '@/lib/items/intake-schema'
 import { ITEM_TYPES } from '@/lib/items/model'
 import type { DiscardEntry, OwnerItems } from '@/lib/items/store'
 import type { MemoryDraft } from '@/lib/memories/model'
@@ -33,7 +39,35 @@ export const saveItemSchema = z.strictObject({
   imageUrl: z
     .string()
     .optional()
-    .describe('Largest available image URL. Taste stores a copy.'),
+    .describe(
+      'Largest available image URL. Taste stores a copy. Shorthand for media with one image; image items only, never together with media.',
+    ),
+  media: z
+    .array(
+      z.strictObject({
+        base64: z
+          .string()
+          .optional()
+          .describe(
+            'Raw base64 bytes, without a data: prefix, when there is no URL.',
+          ),
+        contentType: z
+          .enum(MEDIA_TYPES)
+          .optional()
+          .describe(
+            'Required with base64; with url, the server’s type is used.',
+          ),
+        url: z
+          .string()
+          .optional()
+          .describe('Direct URL of the largest file. Preferred over base64.'),
+      }),
+    )
+    .max(MAX_MEDIA, MEDIA_COUNT_ERROR)
+    .optional()
+    .describe(
+      'Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files. One invalid file rejects the whole save.',
+    ),
   note: z
     .string()
     .optional()
@@ -42,7 +76,7 @@ export const saveItemSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      'Post or page the reference came from; duplicates are detected by it, so set it on only one image per post and cite the post in creditUrl for the rest. Links and images only; for note citations use creditUrl.',
+      'Post or page the reference came from; duplicates are detected by it, so save a post once, with all its files in media. Links and images only; for note citations use creditUrl.',
     ),
   tags: z
     .array(z.string())
@@ -89,6 +123,12 @@ function mcpImage(input: SaveItemInput) {
   }
 }
 
+function mcpMedia({ media }: SaveItemInput) {
+  return media?.map(({ contentType, ...file }) =>
+    file.url === undefined ? { ...file, contentType } : file,
+  )
+}
+
 function formatDiscardedError(message: string, discard: DiscardEntry) {
   const details = [
     discard.title ? `title: ${discard.title}` : null,
@@ -113,6 +153,7 @@ export async function saveMcpItem(
         creditUrl: input.creditUrl,
         description: input.description,
         image: mcpImage(input),
+        media: mcpMedia(input),
         note: input.note,
         sourceUrl: input.sourceUrl,
         tags: input.tags,

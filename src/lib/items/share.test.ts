@@ -8,6 +8,7 @@ const base = {
   credit: null,
   description: '',
   image: null,
+  media: [],
   note: null,
   publishedAt: 1,
   sourceUrl: null,

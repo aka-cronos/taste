@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveClassesPerFile: the two ways this module refuses a URL, which callers tell apart
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { isIP } from 'node:net'
 
@@ -9,6 +10,8 @@ const TRAILING_DOT = /\.$/u
 export const MAX_PAGE_BYTES = 1024 * 1024
 
 export class UnsafeUrlError extends Error {}
+/** The response is larger than the caller accepts. */
+export class TooLargeError extends Error {}
 
 export function isPublicAddress(address: string): boolean {
   if (IPV4.test(address)) {
@@ -74,7 +77,7 @@ export async function readLimited(response: Response, limit: number) {
     while (!read.done) {
       length += read.value.byteLength
       if (length > limit) {
-        throw new Error('The file or page is too large.')
+        throw new TooLargeError('The file or page is too large.')
       }
       chunks.push(read.value)
       // biome-ignore lint/performance/noAwaitInLoops: read the bounded stream sequentially
@@ -124,7 +127,7 @@ export async function fetchPublicUrl(
   // Workers global fetch also blocks private destinations at connection time,
   // including a DNS change between the check above and the actual connection.
   const response = await fetch(url.href, {
-    headers: { accept: 'text/html, image/*' },
+    headers: { accept: 'text/html, image/*, video/mp4' },
     redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   })

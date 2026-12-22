@@ -294,6 +294,7 @@ it('keeps filters when paging and replaces accumulated items when filters change
     description: id,
     id,
     image: null,
+    media: [],
     note: id,
     publishedAt: 1,
     sourceUrl: null,
