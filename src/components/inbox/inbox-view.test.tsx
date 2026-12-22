@@ -151,17 +151,35 @@ it('bulk discards the selected items only after confirmation', async () => {
   )
 })
 
-it('reports how many items the server changed', async () => {
-  const success = vi.spyOn(toast, 'success')
-  // The note was published elsewhere meanwhile, so only one item changed.
-  vi.mocked(publishInbox).mockResolvedValueOnce(1)
-  await open()
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Publish selected' }))
-  await waitFor(() =>
-    expect(success).toHaveBeenCalledWith('Published 1 item to your gallery.'),
-  )
-})
+// Some items can change elsewhere meanwhile, so the server count wins.
+it.each([
+  [
+    'Publish selected',
+    null,
+    publishInbox,
+    1,
+    'Published 1 item to your gallery.',
+  ],
+  ['Discard selected', 'Discard', discardInbox, 0, 'Discarded 0 items.'],
+  ['Delete selected', 'Delete permanently', deleteInbox, 1, 'Deleted 1 item.'],
+] as const)(
+  'reports the server count for %s when fewer items changed than were selected',
+  async (button, confirmation, request, changed, message) => {
+    const success = vi.spyOn(toast, 'success')
+    vi.mocked(request).mockResolvedValueOnce(changed)
+    await open()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    if (confirmation) {
+      const dialog = await screen.findByRole('alertdialog')
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: confirmation }),
+      )
+    }
+    await waitFor(() => expect(success).toHaveBeenCalledWith(message))
+    expect(request).toHaveBeenCalledWith({ data: { ids: ['poster', 'note'] } })
+  },
+)
 
 it('reports a failed action and keeps the items', async () => {
   vi.mocked(publishInbox).mockRejectedValueOnce(new Error('offline'))
