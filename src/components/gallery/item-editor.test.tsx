@@ -191,7 +191,7 @@ it('opens straight into the edit form from ?edit=true and drops it after saving'
 it('does not submit the server-rendered edit form before hydration', async () => {
   const nativeSubmit = vi.fn((event: Event) => event.preventDefault())
   const { errors } = await hydrateWithRouter(
-    <ItemEditor initial={editor} startEditing tags={[]} />,
+    <ItemEditor initial={editor} onActed={vi.fn()} startEditing tags={[]} />,
     html => {
       html.addEventListener('submit', nativeSubmit)
       const save = screen.getByRole('button', { name: 'Save changes' })
