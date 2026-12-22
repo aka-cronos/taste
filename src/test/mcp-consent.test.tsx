@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
 import { Route } from '@/routes/mcp_.authorize'
-import { hydrateWithRouter } from '@/test/router'
+import { componentOf, hydrateWithRouter } from '@/test/router'
 
 const state = vi.hoisted(() => ({ searchStr: '' }))
 vi.mock('@tanstack/react-router', async importOriginal => ({
@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/use-owner', () => ({ useOwner: () => ({ name: 'Owner' }) }))
 vi.mock('@/lib/auth/client', () => ({
   authClient: { oauth2: { consent: vi.fn() } },
 }))
-const Component = Route.options.component as () => React.ReactNode
+const Component = componentOf(Route)
 beforeEach(() => {
   vi.mocked(authClient.oauth2.consent).mockReset()
 })
@@ -54,7 +54,7 @@ it('ignores a click on Allow before hydration, then sends consent once', async (
     () =>
       new Promise(resolve => {
         finish = resolve
-      }) as never,
+      }),
   )
   const nativeSubmit = vi.fn((event: Event) => event.preventDefault())
   const { errors } = await hydrateWithRouter(<Component />, container => {

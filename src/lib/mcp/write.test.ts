@@ -219,17 +219,14 @@ describe('MCP writes', () => {
   it('logs unexpected internal errors and returns a generic message to agents', async () => {
     const { db } = createTestD1()
     const bucket = fakeBucket()
-    const brokenDb = {
-      batch: vi.fn().mockRejectedValue(new Error('D1 internal table lock')),
-      prepare: db.prepare.bind(db),
-    } as unknown as D1Database
+    vi.spyOn(db, 'batch').mockRejectedValue(new Error('D1 internal table lock'))
     const errorSpy = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined)
     try {
       await expect(
         saveMcpItem(
-          { bucket, db: brokenDb, images: fakeImages() },
+          { bucket, db, images: fakeImages() },
           saveItemSchema.parse({
             description: 'A note',
             note: 'Hello',

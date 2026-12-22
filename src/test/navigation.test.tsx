@@ -36,7 +36,10 @@ vi.mock('@/lib/bootstrap', () => ({
         : null,
     }),
 }))
-const state = vi.hoisted(() => ({ calls: [] as string[], owner: false }))
+const state = vi.hoisted(() => {
+  const calls: string[] = []
+  return { calls, owner: false }
+})
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
 )

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Route } from '@/routes/test-login'
-import { hydrateWithRouter } from '@/test/router'
+import { componentOf, hydrateWithRouter } from '@/test/router'
 
 vi.mock('@/lib/auth/test-login-server', () => ({
   getTestLoginEnabled: vi.fn(),
@@ -17,7 +17,7 @@ it('takes no password and no click before hydration, then signs in with a POST',
     Promise.resolve(new Response(null, { status: 401 })),
   )
   vi.stubGlobal('fetch', request)
-  const Component = Route.options.component as () => React.ReactNode
+  const Component = componentOf(Route)
   const nativeSubmit = vi.fn((event: Event) => event.preventDefault())
   const { errors } = await hydrateWithRouter(<Component />, container => {
     container.addEventListener('submit', nativeSubmit)

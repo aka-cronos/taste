@@ -1,3 +1,14 @@
+/**
+ * Calls a server function with input its types forbid, as a client that
+ * ignores them could.
+ */
+export async function callUnchecked(serverFunction: unknown, data: unknown) {
+  if (typeof serverFunction !== 'function') {
+    throw new Error('Expected a server function.')
+  }
+  return await serverFunction({ data })
+}
+
 type Context = Record<string, unknown>
 
 type Middleware = (args: {

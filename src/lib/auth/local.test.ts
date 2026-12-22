@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { bindsAuthToRequest, createAuthOptions } from '@/lib/auth/options'
 import { cookieHeader, createTestAuth } from '@/test/auth'
+import { createTestD1 } from '@/test/d1'
+import { redirectSchema } from '@/test/oauth'
 
 const AUTH_URL = 'http://localhost:3000'
 const OWNER = 'owner@example.com'
@@ -17,7 +19,7 @@ const localEnv = {
 
 function optionsFor(origin: string, env: Partial<AuthEnv> = {}) {
   return createAuthOptions(
-    { ...localEnv, DB: {} as D1Database, ...env },
+    { ...localEnv, DB: createTestD1().db, ...env },
     new Request(`${origin}/api/auth/get-session`),
   )
 }
@@ -67,7 +69,7 @@ describe('local sign-in origin', () => {
 
   it('falls back when the Host header is not a loopback host', () => {
     const options = createAuthOptions(
-      { ...localEnv, DB: {} as D1Database },
+      { ...localEnv, DB: createTestD1().db },
       new Request('http://localhost:3001/api/auth/get-session', {
         headers: { host: 'localhost:3001.evil.example' },
       }),
@@ -86,7 +88,7 @@ describe('local sign-in origin', () => {
         bindsAuthToRequest({
           ...localEnv,
           BETTER_AUTH_URL: authURL,
-          DB: {} as D1Database,
+          DB: createTestD1().db,
         }),
       ).toBe(false)
     },
@@ -98,7 +100,7 @@ describe('local sign-in origin', () => {
         bindsAuthToRequest({
           ...localEnv,
           BETTER_AUTH_URL: authURL,
-          DB: {} as D1Database,
+          DB: createTestD1().db,
         }),
       ).toBe(true)
     }
@@ -152,7 +154,7 @@ describe('local sign-in origin', () => {
       }),
     )
     expect(response.status, await response.clone().text()).toBe(200)
-    const { url } = (await response.json()) as { url: string }
+    const { url } = redirectSchema.parse(await response.json())
     expect(new URL(url).searchParams.get('redirect_uri')).toBe(
       `${origin}/api/auth/callback/google`,
     )

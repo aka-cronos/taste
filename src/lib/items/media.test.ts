@@ -1,47 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { serveMedia } from '@/lib/items/media'
-import { addItem, createTestStore } from '@/test/items'
+import type { fakeBucket } from '@/test/items'
+import { addItem, createTestStore, FAKE_ETAG } from '@/test/items'
 
 let db: D1Database
+let bucket: ReturnType<typeof fakeBucket>
 let pub: string
 let inbox: string
 let gone: string
 
-const ETAG = '"abc"'
-
-// Just enough of R2: one stored file per key, honoring If-None-Match and ranges.
-const bucket = {
-  get: (
-    key: string,
-    options?: {
-      onlyIf?: Headers
-      range?: { length: number; offset: number }
-    },
-  ) => {
-    const metadata = {
-      httpEtag: ETAG,
-      writeHttpMetadata: (headers: Headers) =>
-        headers.set('content-type', 'image/png'),
-    }
-    if (key === gone) {
-      return Promise.resolve(null)
-    }
-    if (options?.onlyIf?.get('if-none-match') === ETAG) {
-      return Promise.resolve(metadata)
-    }
-    const text = `bytes of ${key}`
-    const { length = text.length, offset = 0 } = options?.range ?? {}
-    return Promise.resolve({
-      ...metadata,
-      body: new Response(text.slice(offset, offset + length)).body,
-    })
-  },
-  head: (key: string) =>
-    Promise.resolve(
-      key === gone ? null : { httpEtag: ETAG, size: `bytes of ${key}`.length },
-    ),
-} as unknown as R2Bucket
+const ETAG = `"${FAKE_ETAG}"`
 
 function serve(key: string, isOwner = false, headers?: HeadersInit) {
   return serveMedia({
@@ -59,13 +28,14 @@ const keyOf = (url: string | undefined) =>
 
 beforeEach(async () => {
   const test = createTestStore()
-  ;({ db } = test)
+  ;({ bucket, db } = test)
   const save = async (status: 'inbox' | 'published') =>
     keyOf((await addItem(test.store, { status, type: 'image' })).image?.url)
   pub = await save('published')
   inbox = await save('inbox')
-  // Its R2 object is missing.
   gone = await save('published')
+  bucket.objects.delete(gone)
+  bucket.objects.set(pub, new TextEncoder().encode(`bytes of ${pub}`))
 })
 
 describe('serveMedia', () => {

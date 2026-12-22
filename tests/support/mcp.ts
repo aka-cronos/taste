@@ -4,6 +4,21 @@ import { expect } from 'e2e'
 import { z } from 'zod'
 import { inboxCountTest, inboxWriterTest } from './inbox'
 
+const toolResponseSchema = z.object({
+  result: z
+    .object({
+      content: z.array(z.object({ text: z.string() })),
+      isError: z.boolean().optional(),
+    })
+    .optional(),
+})
+
+const toolListResponseSchema = z.object({
+  result: z
+    .object({ tools: z.array(z.object({ name: z.string() })) })
+    .optional(),
+})
+
 // The slice of `screen` the consent step uses; e2e does not export its type.
 interface Screen {
   getByRole: (role: 'button', name: string) => { tap: () => Promise<unknown> }
@@ -51,9 +66,9 @@ export async function mcpClient(
     method: 'POST',
   })
   expect(registration.status).toBe(201)
-  const { client_id: clientId } = (await registration.json()) as {
-    client_id: string
-  }
+  const { client_id: clientId } = z
+    .object({ client_id: z.string() })
+    .parse(await registration.json())
   const client = { clientId, name }
   clients.set(key, client)
   return client
@@ -229,12 +244,12 @@ export const noAgentsTest = inboxCountTest.extend<{ noAgents: undefined }>({
 })
 
 /** Sends one MCP request over the stateless HTTP transport. */
-export async function callMcp<Body = unknown>(
+export async function callMcp(
   app: WebApp,
   accessToken: string | undefined,
   method: string,
   params: Record<string, unknown> = {},
-): Promise<{ body: Body; status: number }> {
+): Promise<{ body: unknown; status: number }> {
   const response = await fetch(`${app.baseUrl}/mcp`, {
     body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
     headers: {
@@ -253,29 +268,28 @@ export async function callMcp<Body = unknown>(
         .map(line => line.slice('data:'.length))
         .join('')
     : text
-  return { body: JSON.parse(json) as Body, status: response.status }
+  return { body: JSON.parse(json), status: response.status }
 }
 
 /** Calls one MCP tool. */
-export const callTool = (
+export async function callTool(
   app: WebApp,
   accessToken: string,
   name: string,
   args: Record<string, unknown> = {},
-) =>
-  callMcp<{ result?: { content: { text: string }[]; isError?: boolean } }>(
-    app,
-    accessToken,
-    'tools/call',
-    { arguments: args, name },
-  )
+) {
+  const { body, status } = await callMcp(app, accessToken, 'tools/call', {
+    arguments: args,
+    name,
+  })
+  return { body: toolResponseSchema.parse(body), status }
+}
 
 /** The status of `tools/list` and the tool names it returns; none on an error. */
 export async function listTools(app: WebApp, accessToken?: string) {
-  const { body, status } = await callMcp<{
-    result?: { tools: { name: string }[] }
-  }>(app, accessToken, 'tools/list')
-  return { names: body.result?.tools.map(tool => tool.name) ?? [], status }
+  const { body, status } = await callMcp(app, accessToken, 'tools/list')
+  const { result } = toolListResponseSchema.parse(body)
+  return { names: result?.tools.map(tool => tool.name) ?? [], status }
 }
 
 /** Checks that a tool call succeeded and returns its parsed JSON text. */

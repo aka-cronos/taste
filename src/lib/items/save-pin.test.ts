@@ -4,12 +4,15 @@
 // in-memory D1 database, fake R2 bucket, and stubbed network boundary only.
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { addManualItem } from '@/lib/items/add'
 import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket, fakeImages } from '@/test/items'
+import { mcpResult, toolResultSchema } from '@/test/mcp'
 import { ownerFromHeaders, storage } from '@/test/server-env'
+import { callUnchecked } from '@/test/server-functions'
 
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
@@ -64,7 +67,45 @@ const pngFile = (seed = 1) =>
     type: 'image/png',
   })
 
-async function mcpRpc<T>(method: string, params: object = {}): Promise<T> {
+const savedSchema = z.object({
+  duplicate: z.boolean(),
+  item: z.object({
+    credit: z
+      .object({ label: z.string(), url: z.string().nullable() })
+      .nullable(),
+    description: z.string(),
+    id: z.string(),
+    image: z.object({ url: z.string() }).nullable(),
+    note: z.string().nullable(),
+    origin: z.string(),
+    sourceUrl: z.string().nullable(),
+    status: z.string(),
+    tags: z.array(z.string()),
+    title: z.string().nullable(),
+    type: z.string(),
+  }),
+})
+
+const toolsSchema = z.object({
+  tools: z.array(
+    z.object({
+      description: z.string(),
+      inputSchema: z.object({
+        properties: z.record(
+          z.string(),
+          z.object({ description: z.string().optional() }),
+        ),
+      }),
+      name: z.string(),
+    }),
+  ),
+})
+
+async function mcpRpc<T extends z.ZodType>(
+  schema: T,
+  method: string,
+  params: object = {},
+) {
   const response = await createTools(
     { bucket: storage.bucket, db: storage.db, images: fakeImages() },
     ORIGIN,
@@ -93,37 +134,19 @@ async function mcpRpc<T>(method: string, params: object = {}): Promise<T> {
       method: 'POST',
     }),
   )
-  return ((await response.json()) as { result: T }).result
+  return await mcpResult(response, schema)
 }
 
 async function callSaveItem(args: object) {
-  return await mcpRpc<{ content: { text: string }[]; isError?: boolean }>(
-    'tools/call',
-    { arguments: args, name: 'save_item' },
-  )
+  return await mcpRpc(toolResultSchema, 'tools/call', {
+    arguments: args,
+    name: 'save_item',
+  })
 }
 
-function parseSaved(result: {
-  content: { text: string }[]
-  isError?: boolean
-}) {
+function parseSaved(result: z.output<typeof toolResultSchema>) {
   expect(result.isError, result.content[0]?.text).not.toBe(true)
-  return JSON.parse(result.content[0]?.text ?? '') as {
-    duplicate: boolean
-    item: {
-      credit: { label: string; url: string | null } | null
-      description: string
-      id: string
-      image: { url: string } | null
-      note: string | null
-      origin: string
-      sourceUrl: string | null
-      status: string
-      tags: string[]
-      title: string | null
-      type: string
-    }
-  }
+  return savedSchema.parse(JSON.parse(result.content[0]?.text ?? ''))
 }
 
 describe('web addManualItem pinning', () => {
@@ -347,7 +370,7 @@ describe('web addManualItem pinning', () => {
       }),
     ).rejects.toThrow()
     await expect(
-      addManualItem({ data: 'not-form-data' as unknown as FormData }),
+      callUnchecked(addManualItem, 'not-form-data'),
     ).rejects.toThrow()
     expect(storage.bucket.objects.size).toBe(0)
     expect(
@@ -358,15 +381,7 @@ describe('web addManualItem pinning', () => {
 
 describe('MCP save_item pinning', () => {
   it('preserves the save_item tool description and parameter descriptions', async () => {
-    const listed = await mcpRpc<{
-      tools: {
-        description: string
-        inputSchema: {
-          properties: Record<string, { description?: string }>
-        }
-        name: string
-      }[]
-    }>('tools/list')
+    const listed = await mcpRpc(toolsSchema, 'tools/list')
     const saveItem = listed.tools.find(tool => tool.name === 'save_item')
     expect(saveItem?.description).toBe(
       'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Posts with visuals: type "image" with sourceUrl for the post and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. media takes up to 10 files, each a url (or raw base64 plus contentType): PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves GIFs as MP4. If a video is over 15 MB, save the post as type "link" with sourceUrl and no media: Taste keeps a cover and the link. imageUrl (or imageBase64 plus imageContentType) is shorthand for a single image. Pages: type "link" with sourceUrl; Taste fetches the cover unless you send media. Notes: type "note" with note. Duplicates (same sourceUrl or any same file) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',

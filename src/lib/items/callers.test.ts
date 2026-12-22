@@ -361,7 +361,7 @@ describe('the inbox', () => {
     await expect(
       agentSave({ sourceUrl: 'https://www.example.com/post', type: 'link' }),
     ).rejects.toThrow('discarded')
-    const entry = discarded.entries[0]?.id as number
+    const entry = discarded.entries[0]?.id ?? 0
     expect(await forgetDiscarded({ data: { id: entry } })).toBe(true)
     expect(await forgetDiscarded({ data: { id: entry } })).toBe(false)
     expect(

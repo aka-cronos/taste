@@ -62,14 +62,14 @@ describe('gallery search', () => {
       tags: [' POSTER ', 'red', 'poster'],
       type: 'image' as const,
     }
-    const [a, b, c] = matches as [OwnerItem, OwnerItem, OwnerItem]
+    const [a, b, c] = idsOf(...matches)
     const first = await publicItems(db).list(filters)
-    expect(first.items.map(item => item.id)).toEqual(idsOf(c, b))
+    expect(first.items.map(item => item.id)).toEqual([c, b])
     const second = await publicItems(db).list({
       ...filters,
       cursor: first.nextCursor ?? undefined,
     })
-    expect(second.items.map(item => item.id)).toEqual(idsOf(a))
+    expect(second.items.map(item => item.id)).toEqual([a])
     expect(second.nextCursor).toBeNull()
     expect(await ids({ tags: ['missing'] })).toEqual([])
   })

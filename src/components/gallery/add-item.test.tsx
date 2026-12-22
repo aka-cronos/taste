@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AddItem } from '@/components/gallery/add-item'
 import { addManualItem } from '@/lib/items/add'
+import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
 import { renderWithRouter } from '@/test/router'
 
@@ -33,7 +34,7 @@ const saved = {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(URL, 'createObjectURL').mockImplementation(
-    file => `blob:${(file as File).name}`,
+    file => `blob:${file instanceof File ? file.name : ''}`,
   )
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
   vi.mocked(addManualItem).mockResolvedValue(saved)
@@ -166,7 +167,7 @@ it('retains the form after an error and reports merged duplicates on retry', asy
     expect(screen.getByRole('alert').textContent).toContain('Page unavailable'),
   )
   expect(drawer()).toBeTruthy()
-  expect((screen.getByLabelText('URL') as HTMLInputElement).value).toBe(
+  expect(elementOf(HTMLInputElement, screen.getByLabelText('URL')).value).toBe(
     'https://example.com/',
   )
   fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
@@ -231,7 +232,7 @@ it('places server schema failures on the corresponding field', async () => {
   expect(drawer()).toBeTruthy()
   const url = screen.getByLabelText('URL')
   expect(url.getAttribute('aria-invalid')).toBe('true')
-  expect((url as HTMLInputElement).value).toBe('https://example.com/')
+  expect(elementOf(HTMLInputElement, url).value).toBe('https://example.com/')
   fireEvent.change(url, { target: { value: 'https://example.com/fixed' } })
   await waitFor(() => expect(screen.queryByText('Server URL error')).toBeNull())
 })

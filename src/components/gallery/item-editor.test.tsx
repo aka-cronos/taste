@@ -4,14 +4,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -21,6 +19,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ItemEditor } from '@/components/gallery/item-editor'
 import type { Owner } from '@/lib/auth/owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
+import { editItemSchema, visibilitySchema } from '@/lib/items/edit-input'
 import {
   deleteInbox,
   discardInbox,
@@ -35,10 +34,11 @@ import {
 } from '@/lib/items/manage-server'
 import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
-import type { Route as RootRoute } from '@/routes/__root'
+import { createQueryClient } from '@/lib/query-client'
+import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
-import { hydrateWithRouter } from '@/test/router'
+import { elementOf } from '@/test/dom'
+import { hydrateWithRouter, renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -112,22 +112,10 @@ afterEach(() => {
 })
 window.scrollTo = () => undefined
 async function open(signedIn = true, url = '/items/item') {
+  stubBootstrap({ owner: signedIn ? owner : null })
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: (async () => {
-      const data = await ((): Promise<{
-        contactUrl: string | null
-        inboxCount: number
-        owner: Owner | null
-      }> =>
-        Promise.resolve({
-          contactUrl: null,
-          inboxCount: 0,
-          owner: signedIn ? owner : null,
-        }))()
-      queryClient.setQueryData(bootstrapKey, data)
-      return data
-    }) as typeof RootRoute.options.beforeLoad,
+    beforeLoad: RootRoute.options.beforeLoad,
   })
   const routeTree = root.addChildren([
     createRoute({
@@ -147,8 +135,7 @@ async function open(signedIn = true, url = '/items/item') {
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  render(<RouterProvider router={router as never} />)
+  await renderRouter(router)
   return router
 }
 it('shows no edit, visibility or delete controls to visitors', async () => {
@@ -159,7 +146,7 @@ it('shows no edit, visibility or delete controls to visitors', async () => {
 })
 it('saves inline edits and refreshes the displayed item', async () => {
   vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...(options?.data as ItemEditorData) }
+    editor = { ...editor, ...editItemSchema.parse(options?.data) }
     item = { ...item, title: editor.title }
     return Promise.resolve()
   })
@@ -176,7 +163,7 @@ it('saves inline edits and refreshes the displayed item', async () => {
 })
 it('opens straight into the edit form from ?edit=true and drops it after saving', async () => {
   vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...(options?.data as ItemEditorData) }
+    editor = { ...editor, ...editItemSchema.parse(options?.data) }
     item = { ...item, title: editor.title }
     return Promise.resolve()
   })
@@ -221,11 +208,8 @@ it('does not submit the server-rendered edit form before hydration', async () =>
 
 it('hides and republishes from the same detail page', async () => {
   vi.mocked(changeItemVisibility).mockImplementation(options => {
-    const data = options?.data as ItemEditorData | undefined
-    if (!data) {
-      throw new Error('Missing visibility data')
-    }
-    editor = { ...editor, status: data.status }
+    const { status } = visibilitySchema.parse(options?.data)
+    editor = { ...editor, status }
     return Promise.resolve()
   })
   vi.mocked(publishInbox).mockImplementation(() => {
@@ -255,9 +239,9 @@ it('asks before leaving the full page with unsaved changes', async () => {
   expect(router.state.location.pathname).toBe('/items/item')
   fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
-    'Unsaved',
-  )
+  expect(
+    elementOf(HTMLInputElement, screen.getByLabelText('Title')).value,
+  ).toBe('Unsaved')
   fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
   confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' })
   fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }))
@@ -377,7 +361,7 @@ it.each(['published', 'inbox'] as const)(
     await open()
     const label = status === 'published' ? 'Move to inbox' : 'Publish item'
     expect(
-      (screen.getByRole('button', { name: label }) as HTMLButtonElement)
+      elementOf(HTMLButtonElement, screen.getByRole('button', { name: label }))
         .disabled,
     ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
@@ -387,9 +371,12 @@ it.each(['published', 'inbox'] as const)(
     fireEvent.change(screen.getByLabelText('Note'), {
       target: { value: 'Unsaved note' },
     })
-    const visibility = screen.getByRole('button', {
-      name: label,
-    }) as HTMLButtonElement
+    const visibility = elementOf(
+      HTMLButtonElement,
+      screen.getByRole('button', {
+        name: label,
+      }),
+    )
     expect(visibility.disabled).toBe(true)
     fireEvent.click(visibility)
     expect(changeItemVisibility).not.toHaveBeenCalled()
@@ -406,14 +393,16 @@ it.each(['published', 'inbox'] as const)(
     )
     await waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: label }) as HTMLButtonElement)
-          .disabled,
+        elementOf(
+          HTMLButtonElement,
+          screen.getByRole('button', { name: label }),
+        ).disabled,
       ).toBe(false),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel editing' }))
     expect(
-      (screen.getByRole('button', { name: label }) as HTMLButtonElement)
+      elementOf(HTMLButtonElement, screen.getByRole('button', { name: label }))
         .disabled,
     ).toBe(false)
   },
@@ -486,12 +475,12 @@ it('resets field values and validation when editing is cancelled', async () => {
   expect(await screen.findByText('Use an http(s) credit URL.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Cancel editing' }))
   fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
-  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
-    'Original',
-  )
-  expect((screen.getByLabelText('Credit URL') as HTMLInputElement).value).toBe(
-    '',
-  )
+  expect(
+    elementOf(HTMLInputElement, screen.getByLabelText('Title')).value,
+  ).toBe('Original')
+  expect(
+    elementOf(HTMLInputElement, screen.getByLabelText('Credit URL')).value,
+  ).toBe('')
   expect(screen.queryByText('Use an http(s) credit URL.')).toBeNull()
   expect(saveItemEdits).not.toHaveBeenCalled()
 })
@@ -511,21 +500,26 @@ it('uses form submission state to disable controls and prevent duplicate saves',
   fireEvent.click(submit)
   await waitFor(() => expect(saveItemEdits).toHaveBeenCalledTimes(1))
   expect(
-    (screen.getByRole('button', { name: 'Saving…' }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true)
-  expect(
-    (
-      screen.getByRole('button', {
-        name: 'Cancel editing',
-      }) as HTMLButtonElement
+    elementOf(
+      HTMLButtonElement,
+      screen.getByRole('button', { name: 'Saving…' }),
     ).disabled,
   ).toBe(true)
   expect(
-    (screen.getByRole('button', { name: 'Delete item' }) as HTMLButtonElement)
-      .disabled,
+    elementOf(
+      HTMLButtonElement,
+      screen.getByRole('button', {
+        name: 'Cancel editing',
+      }),
+    ).disabled,
   ).toBe(true)
-  fireEvent.submit(title.closest('form') as HTMLFormElement)
+  expect(
+    elementOf(
+      HTMLButtonElement,
+      screen.getByRole('button', { name: 'Delete item' }),
+    ).disabled,
+  ).toBe(true)
+  fireEvent.submit(elementOf(HTMLFormElement, title.closest('form')))
   expect(saveItemEdits).toHaveBeenCalledTimes(1)
   await act(async () => finish?.())
   expect(await screen.findByRole('button', { name: 'Edit item' })).toBeTruthy()

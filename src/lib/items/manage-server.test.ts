@@ -16,7 +16,10 @@ import {
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
+import { createTestD1 } from '@/test/d1'
+import { fakeBucket } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
+import { callUnchecked } from '@/test/server-functions'
 
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
@@ -34,13 +37,10 @@ vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
 )
 
-const db = { prepare: vi.fn() }
-const bucket = { delete: vi.fn(), put: vi.fn() }
-
 beforeEach(() => {
   vi.clearAllMocks()
-  storage.db = db as unknown as D1Database
-  storage.bucket = bucket as unknown as typeof storage.bucket
+  storage.db = createTestD1().db
+  storage.bucket = fakeBucket()
   ownerFromHeaders.mockResolvedValue(null)
 })
 it.each([
@@ -57,10 +57,9 @@ it.each([
   ['discarded list', getDiscarded],
   ['discarded forget', forgetDiscarded],
 ])('rejects anonymous %s calls before touching storage', async (_, call) => {
-  await expect(
-    call({ data: { id: 1, ids: ['item'] } } as never),
-  ).rejects.toThrow()
-  expect(db.prepare).not.toHaveBeenCalled()
-  expect(bucket.delete).not.toHaveBeenCalled()
-  expect(bucket.put).not.toHaveBeenCalled()
+  const prepare = vi.spyOn(storage.db, 'prepare')
+  await expect(callUnchecked(call, { id: 1, ids: ['item'] })).rejects.toThrow()
+  expect(prepare).not.toHaveBeenCalled()
+  expect(storage.bucket.delete).not.toHaveBeenCalled()
+  expect(storage.bucket.put).not.toHaveBeenCalled()
 })

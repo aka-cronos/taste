@@ -1,11 +1,22 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { toIssuerDiscovery } from '@/lib/auth/discovery'
 import { ownerItems } from '@/lib/items/store'
 import { createMcpAccess } from '@/lib/mcp/access'
 import { handleMcp } from '@/lib/mcp/handler'
 import { addItem } from '@/test/items'
-import { ORIGIN, OWNER, rpc, setup, tokenFor } from '@/test/mcp'
+import {
+  mcpResult,
+  ORIGIN,
+  OWNER,
+  rpc,
+  setup,
+  tokenFor,
+  toolListSchema,
+  toolResultSchema,
+} from '@/test/mcp'
+import { clientSchema, redirectSchema } from '@/test/oauth'
 
 const CHALLENGE_SCOPE = /scope="(?<scope>[^"]+)"/u
 
@@ -32,10 +43,12 @@ describe('private MCP OAuth', () => {
     const discovery = await auth.handler(
       new Request(`${ORIGIN}/.well-known/oauth-authorization-server/api/auth`),
     )
-    const document = (await discovery.json()) as {
-      client_id_metadata_document_supported: boolean
-      registration_endpoint?: string
-    }
+    const document = z
+      .object({
+        client_id_metadata_document_supported: z.boolean().optional(),
+        registration_endpoint: z.string().optional(),
+      })
+      .parse(await discovery.json())
     expect(document.client_id_metadata_document_supported).not.toBe(true)
     expect(document.registration_endpoint).toBe(
       `${ORIGIN}/api/auth/oauth2/register`,
@@ -77,10 +90,9 @@ describe('private MCP OAuth', () => {
       }),
     )
     expect(registration.status).toBe(201)
-    const client = (await registration.json()) as {
-      client_id: string
-      scope: string
-    }
+    const client = clientSchema
+      .extend({ scope: z.string() })
+      .parse(await registration.json())
     expect(client.scope.split(' ').sort()).toEqual([
       'mcp:read',
       'mcp:write',
@@ -90,9 +102,7 @@ describe('private MCP OAuth', () => {
     const list = await state.handle(rpc(tokens.access_token, 'tools/list'))
     expect(list.status).toBe(200)
     expect(
-      (
-        (await list.json()) as { result: { tools: { name: string }[] } }
-      ).result.tools
+      (await mcpResult(list, toolListSchema)).tools
         .map(tool => tool.name)
         .sort(),
     ).toEqual([
@@ -119,10 +129,8 @@ describe('private MCP OAuth', () => {
     const list = await state.handle(rpc(tokens.access_token, 'tools/list'))
     expect(list.status, await list.clone().text()).toBe(200)
     expect(
-      (
-        (await list.json()) as { result: { tools: { name: string }[] } }
-      ).result.tools
-        .map((tool: { name: string }) => tool.name)
+      (await mcpResult(list, toolListSchema)).tools
+        .map(tool => tool.name)
         .sort(),
     ).toEqual(['get_item', 'get_taste_profile', 'list_tags', 'search_items'])
     for (const [name, args] of [
@@ -142,11 +150,7 @@ describe('private MCP OAuth', () => {
       const response = await state.handle(
         rpc(tokens.access_token, 'tools/call', { arguments: args, name }),
       )
-      const payload = (
-        (await response.json()) as {
-          result: { isError?: boolean; content: { text: string }[] }
-        }
-      ).result
+      const payload = await mcpResult(response, toolResultSchema)
       expect(payload.isError).not.toBe(true)
       expect(payload.content[0]?.text).toContain(
         name === 'list_tags' ? '"count":2' : `${ORIGIN}/media/`,
@@ -189,26 +193,13 @@ describe('private MCP OAuth', () => {
         },
         method: 'POST',
       })
-    const readResult = async (response: Response) => {
+    const readResult = async <T extends z.ZodType>(
+      response: Response,
+      schema: T,
+    ) => {
       expect(response.status).toBe(200)
       expect(response.headers.has('mcp-session-id')).toBe(false)
-      const text = await response.text()
-      const data = response.headers
-        .get('content-type')
-        ?.includes('text/event-stream')
-        ? text
-            .split('\n')
-            .find(line => line.startsWith('data: '))
-            ?.slice(6)
-        : text
-      return JSON.parse(data ?? '') as {
-        result: {
-          protocolVersion?: string
-          tools?: { name: string }[]
-          isError?: boolean
-          content?: { text: string }[]
-        }
-      }
+      return await mcpResult(response, schema)
     }
     const initialization = await readResult(
       await state.handle(
@@ -218,16 +209,18 @@ describe('private MCP OAuth', () => {
           protocolVersion: '2025-11-25',
         }),
       ),
+      z.object({ protocolVersion: z.string() }),
     )
-    expect(initialization.result.protocolVersion).toBe('2025-11-25')
+    expect(initialization.protocolVersion).toBe('2025-11-25')
     expect(
       (await state.handle(legacyRequest('notifications/initialized', {}, true)))
         .status,
     ).toBe(202)
     const listed = await readResult(
       await state.handle(legacyRequest('tools/list')),
+      toolListSchema,
     )
-    expect(listed.result.tools?.map(tool => tool.name).sort()).toEqual([
+    expect(listed.tools.map(tool => tool.name).sort()).toEqual([
       'get_item',
       'get_taste_profile',
       'list_tags',
@@ -242,9 +235,9 @@ describe('private MCP OAuth', () => {
       const response = await state.handle(
         legacyRequest('tools/call', { arguments: args, name }),
       )
-      const payload = await readResult(response)
-      expect(payload.result.isError).not.toBe(true)
-      expect(payload.result.content?.[0]?.text).toContain(
+      const payload = await readResult(response, toolResultSchema)
+      expect(payload.isError).not.toBe(true)
+      expect(payload.content[0]?.text).toContain(
         name === 'list_tags' ? 'warm' : `${ORIGIN}/media/`,
       )
     }
@@ -317,7 +310,7 @@ describe('private MCP OAuth', () => {
       }),
     )
     expect(response.status).toBe(200)
-    const result = (await response.json()) as { url: string }
+    const result = redirectSchema.parse(await response.json())
     const callback = new URL(result.url)
     expect(callback.searchParams.get('error')).toBe('invalid_request')
     expect(callback.searchParams.get('error_description')).toContain(
@@ -399,16 +392,14 @@ describe('private MCP OAuth', () => {
   )
   it('rejects invalid signatures, wrong audiences, session tokens and missing scope', async () => {
     const state = await setup()
-    const user = state.sqlite.prepare('SELECT id FROM user').get() as {
-      id: string
-    }
+    const user = state.sqlite.prepare('SELECT id FROM user').get()
     const payload = {
       aud: `${ORIGIN}/mcp`,
       azp: state.client.client_id,
       exp: Math.floor(Date.now() / 1000) + 300,
       iss: `${ORIGIN}/api/auth`,
       scope: 'mcp:read',
-      sub: user.id,
+      sub: String(user?.id),
       taste_consent: 'any',
     }
     for (const [overrides, status] of [
@@ -467,10 +458,12 @@ describe('private MCP OAuth', () => {
         name: 'save_item',
       }),
     )
-    const payload = (await response.json()) as {
-      error?: unknown
-      result?: { isError?: boolean }
-    }
+    const payload = z
+      .object({
+        error: z.unknown(),
+        result: z.object({ isError: z.boolean().optional() }).optional(),
+      })
+      .parse(await response.json())
     expect(Boolean(payload.error) || payload.result?.isError).toBe(true)
     expect(
       state.sqlite.prepare('SELECT count(*) AS n FROM items').get(),
@@ -485,17 +478,11 @@ describe('private MCP OAuth', () => {
         rpc(tokens.access_token, 'tools/call', { arguments: args, name }),
       )
       expect(response.status).toBe(200)
-      return (
-        (await response.json()) as {
-          result: { isError?: boolean; content: { text: string }[] }
-        }
-      ).result
+      return await mcpResult(response, toolResultSchema)
     }
     const list = await state.handle(rpc(tokens.access_token, 'tools/list'))
     expect(
-      (
-        (await list.json()) as { result: { tools: { name: string }[] } }
-      ).result.tools
+      (await mcpResult(list, toolListSchema)).tools
         .map(tool => tool.name)
         .sort(),
     ).toEqual([

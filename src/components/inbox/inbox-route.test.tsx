@@ -4,17 +4,17 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { getDiscarded, getInbox } from '@/lib/items/inbox-server'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
-import type { Route as RootRoute } from '@/routes/__root'
+import { createQueryClient } from '@/lib/query-client'
+import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox'
 import { Route as DiscardedRoute } from '@/routes/inbox_.discarded'
+import { renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -80,18 +80,10 @@ beforeEach(() => {
 })
 
 async function openInbox(signedIn: Owner | null, path = '/inbox') {
+  stubBootstrap({ inboxCount: 1, owner: signedIn })
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: (async () => {
-      const data = await ((): Promise<{
-        contactUrl: string | null
-        inboxCount: number
-        owner: Owner | null
-      }> =>
-        Promise.resolve({ contactUrl: null, inboxCount: 1, owner: signedIn }))()
-      queryClient.setQueryData(bootstrapKey, data)
-      return data
-    }) as typeof RootRoute.options.beforeLoad,
+    beforeLoad: RootRoute.options.beforeLoad,
   })
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: '/' }),
@@ -113,8 +105,7 @@ async function openInbox(signedIn: Owner | null, path = '/inbox') {
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  render(<RouterProvider router={router as never} />)
+  await renderRouter(router)
 }
 
 it('shows the inbox to the owner', async () => {

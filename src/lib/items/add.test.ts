@@ -75,11 +75,9 @@ describe('addManualItem error handling', () => {
   })
 
   it('logs unexpected internal errors and returns a generic message', async () => {
-    const realDb = storage.db
-    storage.db = {
-      batch: vi.fn().mockRejectedValue(new Error('SQLITE_CORRUPT: disk I/O')),
-      prepare: realDb.prepare.bind(realDb),
-    } as unknown as D1Database
+    vi.spyOn(storage.db, 'batch').mockRejectedValue(
+      new Error('SQLITE_CORRUPT: disk I/O'),
+    )
     const errorSpy = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined)

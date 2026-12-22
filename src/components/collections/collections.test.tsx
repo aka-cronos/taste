@@ -1,25 +1,20 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
 import {
   createBrowserHistory,
   createMemoryHistory,
-  createRootRouteWithContext,
   createRoute,
   createRouter,
   HeadContent,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
-import type { ComponentType } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
 import { getBootstrap } from '@/lib/bootstrap'
@@ -41,7 +36,9 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
 import { Route as CollectionsRoute } from '@/routes/collections/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { elementOf } from '@/test/dom'
 import { addItem, createTestStore } from '@/test/items'
+import { componentOf, renderRouter } from '@/test/router'
 import { storage } from '@/test/server-env'
 
 // Server functions can't load in jsdom: these run the real stores, over an
@@ -151,50 +148,49 @@ function openInBrowser(url: string) {
   return open(url, browserHistory)
 }
 
+// The document shell can't nest inside the test's container, so the root's head
+// tags render next to the page; React moves the title to the document.
+const Layout = componentOf(RootRoute)
+Object.assign(RootRoute.options, {
+  component: () => (
+    <>
+      <HeadContent />
+      <Layout />
+    </>
+  ),
+  shellComponent: undefined,
+})
+
 async function open(
   url: string,
   history: RouterHistory = createMemoryHistory({ initialEntries: [url] }),
 ) {
   const queryClient = createQueryClient(() => router)
-  const Layout = RootRoute.options.component as ComponentType
-  // The document shell can't nest inside the test's container, so its head
-  // tags render next to the page; React moves the title to the document.
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: () => (
-      <>
-        <HeadContent />
-        <Layout />
-      </>
-    ),
-    head: RootRoute.options.head as never,
-  })
   const router = createRouter({
     context: { queryClient },
     history,
-    routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: '/' }),
-      createRoute({ getParentRoute: () => root, path: '/inbox' }),
+    routeTree: RootRoute.addChildren([
+      createRoute({ getParentRoute: () => RootRoute, path: '/' }),
+      createRoute({ getParentRoute: () => RootRoute, path: '/inbox' }),
       createRoute({
         ...ItemRoute.options,
-        getParentRoute: () => root,
+        getParentRoute: () => RootRoute,
         path: '/items/$id',
-      } as never),
+      }),
       createRoute({
         ...CollectionsRoute.options,
-        getParentRoute: () => root,
+        getParentRoute: () => RootRoute,
         path: '/collections',
-      } as never),
+      }),
       createRoute({
         ...CollectionRoute.options,
-        getParentRoute: () => root,
+        getParentRoute: () => RootRoute,
         path: '/collections/$id',
-      } as never),
+      }),
     ]),
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  render(<RouterProvider router={router as never} />)
+  await renderRouter(router)
   return router
 }
 
@@ -320,7 +316,9 @@ it('asks before losing a half-written collection', async () => {
   press('Close')
   expect(await screen.findByText('Discard changes?')).toBeTruthy()
   press('Keep editing')
-  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Half')
+  expect(elementOf(HTMLInputElement, screen.getByLabelText('Name')).value).toBe(
+    'Half',
+  )
 })
 
 it('keeps the drawer and what was typed when saving fails', async () => {
@@ -333,7 +331,7 @@ it('keeps the drawer and what was typed when saving fails', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain(
     'Could not save the collection.',
   )
-  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+  expect(elementOf(HTMLInputElement, screen.getByLabelText('Name')).value).toBe(
     'Posters',
   )
 })
@@ -345,10 +343,10 @@ const reloadAsks = () => {
   return event.defaultPrevented
 }
 
-function deferred() {
-  let resolve: () => void = () => undefined
+function deferred<T = void>() {
+  let resolve: (value: T) => void = () => undefined
   let reject: (error: Error) => void = () => undefined
-  const promise = new Promise<void>((done, fail) => {
+  const promise = new Promise<T>((done, fail) => {
     resolve = done
     reject = fail
   })
@@ -358,14 +356,12 @@ function deferred() {
 /** Starts a navigation; a blocked one never settles, so it isn't awaited. */
 const leave = (router: Awaited<ReturnType<typeof open>>) =>
   act(() => {
-    router.navigate({ to: '/inbox' } as never)
+    router.navigate({ to: '/inbox' })
   })
 
 it('holds navigation and reload while a new collection is saving', async () => {
-  const saving = deferred()
-  vi.mocked(createCollection).mockReturnValueOnce(
-    saving.promise as Promise<never>,
-  )
+  const saving = deferred<Awaited<ReturnType<typeof createCollection>>>()
+  vi.mocked(createCollection).mockReturnValueOnce(saving.promise)
   const router = await openInBrowser('/collections')
   press('New collection')
   await screen.findByLabelText('Name')
@@ -380,7 +376,7 @@ it('holds navigation and reload while a new collection is saving', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain(
     'Could not save the collection.',
   )
-  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+  expect(elementOf(HTMLInputElement, screen.getByLabelText('Name')).value).toBe(
     'Posters',
   )
 })
@@ -405,21 +401,19 @@ it('holds navigation while an edit is saving, even one that changes nothing', as
 })
 
 it('does not discard a draft whose save started behind the dialog', async () => {
-  const saving = deferred()
-  vi.mocked(createCollection).mockReturnValueOnce(
-    saving.promise as Promise<never>,
-  )
+  const saving = deferred<Awaited<ReturnType<typeof createCollection>>>()
+  vi.mocked(createCollection).mockReturnValueOnce(saving.promise)
   await open('/collections')
   press('New collection')
   const name = await screen.findByLabelText('Name')
   type('Name', 'Posters')
   press('Close')
   const discard = await screen.findByRole('button', { name: 'Discard' })
-  fireEvent.submit(name.closest('form') as HTMLFormElement)
+  fireEvent.submit(elementOf(HTMLFormElement, name.closest('form')))
   await waitFor(() => expect(createCollection).toHaveBeenCalledOnce())
   fireEvent.click(discard)
   await act(async () => saving.reject(new Error('offline')))
-  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+  expect(elementOf(HTMLInputElement, screen.getByLabelText('Name')).value).toBe(
     'Posters',
   )
 })
@@ -464,7 +458,7 @@ it('renames a collection', async () => {
   await open(`/collections/${id}`)
   press('Edit collection')
   expect(
-    ((await screen.findByLabelText('Name')) as HTMLInputElement).value,
+    elementOf(HTMLInputElement, await screen.findByLabelText('Name')).value,
   ).toBe('Posters')
   type('Name', 'Prints')
   type('Description (optional)', '')
@@ -518,10 +512,10 @@ it('builds each filter change on the ones still loading', async () => {
   const router = await open(`/collections/${id}`)
   const loading = deferred()
   const list = vi.mocked(listCollectionItems)
-  const listNow = list.getMockImplementation() as typeof listCollectionItems
+  const listNow = list.getMockImplementation()
   list.mockImplementationOnce(async input => {
     await loading.promise
-    return listNow(input)
+    return listNow?.(input) ?? { items: [], nextCursor: null }
   })
   type('Type', 'link')
   expect(screen.getByDisplayValue('Link')).toBeTruthy()
@@ -546,7 +540,12 @@ it('marks inbox items and offers no Share for them', async () => {
   const id = await seed('Mixed', [alpha, beta])
   await open(`/collections/${id}`)
   const card = (name: string) =>
-    within(screen.getByRole('link', { name }).closest('article') as HTMLElement)
+    within(
+      elementOf(
+        HTMLElement,
+        screen.getByRole('link', { name }).closest('article'),
+      ),
+    )
   expect(card('Beta').getByText('Inbox')).toBeTruthy()
   expect(card('Beta').queryByRole('button')).toBeNull()
   expect(card('Alpha').queryByText('Inbox')).toBeNull()
@@ -575,7 +574,8 @@ it('adds an inbox item to two collections and removes it from one', async () => 
   await waitFor(async () => expect(await members()).toEqual([one, two]))
   await waitFor(() =>
     expect(
-      (screen.getByLabelText('Collections') as HTMLInputElement).readOnly,
+      elementOf(HTMLInputElement, screen.getByLabelText('Collections'))
+        .readOnly,
     ).toBe(false),
   )
   fireEvent.click(

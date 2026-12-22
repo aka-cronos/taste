@@ -6,14 +6,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -21,7 +19,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { addManualItem } from '@/lib/items/add'
-import type { ItemEditorData } from '@/lib/items/edit-input'
+import { editItemSchema, itemIdSchema } from '@/lib/items/edit-input'
 import {
   changeItemVisibility,
   getOwnerItem,
@@ -35,11 +33,13 @@ import {
   listGallery,
   listGalleryTags,
 } from '@/lib/items/server'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
+import { renderRouter, stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 /** The share button's name in either mode. */
@@ -93,7 +93,7 @@ function note(id: string, title: string): GalleryItem {
 }
 
 function itemFor(options: { data?: unknown } | undefined) {
-  return items[(options?.data as { id?: string } | undefined)?.id ?? '']
+  return items[itemIdSchema.parse(options?.data).id]
 }
 
 beforeEach(() => {
@@ -159,22 +159,10 @@ async function openApp({
   signedIn?: boolean
   url?: string
 }) {
+  stubBootstrap({ owner: signedIn ? owner : null })
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: (async () => {
-      const data = await ((): Promise<{
-        contactUrl: string | null
-        inboxCount: number
-        owner: Owner | null
-      }> =>
-        Promise.resolve({
-          contactUrl: null,
-          inboxCount: 0,
-          owner: signedIn ? owner : null,
-        }))()
-      queryClient.setQueryData(bootstrapKey, data)
-      return data
-    }) as typeof RootRoute.options.beforeLoad,
+    beforeLoad: RootRoute.options.beforeLoad,
     component: RootRoute.options.component,
   })
   const routeTree = root.addChildren([
@@ -195,8 +183,7 @@ async function openApp({
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  const view = render(<RouterProvider router={router as never} />)
+  const view = await renderRouter(router)
   return { router, view }
 }
 
@@ -212,7 +199,7 @@ async function navigatePanel(
       },
       search,
       to: '/',
-    } as never)
+    })
   })
 }
 
@@ -297,8 +284,8 @@ it('closes the drawer from its close button and keeps the filters', async () => 
 
 it('lets the owner edit and save inside the drawer', async () => {
   vi.mocked(saveItemEdits).mockImplementation(options => {
-    const data = options?.data as ItemEditorData
-    items.a = { ...(items.a as GalleryItem), title: data.title }
+    const data = editItemSchema.parse(options?.data)
+    items.a = { ...note('a', 'Alpha'), title: data.title }
     return Promise.resolve()
   })
   await openApp({ signedIn: true })
@@ -342,7 +329,7 @@ it('asks before discarding unsaved edits when switching items or closing', async
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   dialog = await drawer('Alpha')
   expect(
-    (within(dialog).getByLabelText('Title') as HTMLInputElement).value,
+    elementOf(HTMLInputElement, within(dialog).getByLabelText('Title')).value,
   ).toBe('Unsaved')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
   confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' })
@@ -390,9 +377,9 @@ it('opens Add item in a drawer and asks before discarding a draft', async () => 
   expect(router.state.location.search).toEqual({ item: 'a' })
   await navigatePanel(router, { add: true })
   dialog = await drawer('Add item')
-  expect((within(dialog).getByLabelText('URL') as HTMLInputElement).value).toBe(
-    '',
-  )
+  expect(
+    elementOf(HTMLInputElement, within(dialog).getByLabelText('URL')).value,
+  ).toBe('')
 })
 
 function deferred() {
@@ -428,9 +415,7 @@ async function tryLeavingPendingDrawer(
   )
   await blockedBack(router)
   expect(router.state.location.search).toEqual(search)
-  await attempt(() =>
-    router.navigate({ search: { item: 'b' }, to: '/' } as never),
-  )
+  await attempt(() => router.navigate({ search: { item: 'b' }, to: '/' }))
 }
 
 it.each(['success', 'failure'] as const)(
@@ -469,7 +454,7 @@ it.each(['success', 'failure'] as const)(
     } else {
       expect(await within(dialog).findByRole('alert')).toBeTruthy()
       expect(
-        (within(dialog).getByLabelText('URL') as HTMLInputElement).value,
+        elementOf(HTMLInputElement, within(dialog).getByLabelText('URL')).value,
       ).toBe('https://example.com/')
       await act(() => router.history.back())
       const confirm = await screen.findByRole('alertdialog', {
@@ -487,7 +472,7 @@ it.each(['success', 'failure'] as const)(
     const request = deferred()
     vi.mocked(saveItemEdits).mockImplementation(async () => {
       await request.promise
-      items.a = { ...(items.a as GalleryItem), title: 'Updated' }
+      items.a = { ...note('a', 'Alpha'), title: 'Updated' }
     })
     const { router } = await openBrowserApp()
     fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
@@ -519,7 +504,8 @@ it.each(['success', 'failure'] as const)(
     } else {
       expect(await within(dialog).findByRole('alert')).toBeTruthy()
       expect(
-        (within(dialog).getByLabelText('Title') as HTMLInputElement).value,
+        elementOf(HTMLInputElement, within(dialog).getByLabelText('Title'))
+          .value,
       ).toBe('Updated')
       await act(() => router.history.back())
       const confirm = await screen.findByRole('alertdialog', {
@@ -556,7 +542,7 @@ it.each(['visibility', 'delete'] as const)(
       await waitFor(() => expect(permanentlyDeleteItem).toHaveBeenCalledOnce())
       await blockedBack(router)
       await act(() => {
-        router.navigate({ search: { item: 'b' }, to: '/' } as never)
+        router.navigate({ search: { item: 'b' }, to: '/' })
       })
       expect(router.state.location.search).toEqual({ item: 'a' })
       expect(screen.getByRole('alertdialog').textContent).toContain('Deleting…')
@@ -614,7 +600,7 @@ describe('Share', () => {
   it('copies the item link from a card without opening the drawer', async () => {
     const { router } = await openApp({ url: '/?q=alpha' })
     const card = screen.getByRole('link', { name: 'Alpha' })
-    const article = card.closest('article') as HTMLElement
+    const article = elementOf(HTMLElement, card.closest('article'))
     fireEvent.click(within(article).getByRole('button', { name: 'Copy link' }))
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/items/a`)
     await act(() => Promise.resolve())
@@ -678,9 +664,7 @@ describe('item page head', () => {
     )
     return Object.fromEntries(
       (match?.meta ?? []).map(tag => {
-        const { content, name, property, title } = tag as Partial<
-          Record<string, string>
-        >
+        const { content, name, property, title } = tag ?? {}
         return title ? ['title', title] : [property ?? name, content]
       }),
     )
@@ -688,7 +672,7 @@ describe('item page head', () => {
 
   it('serves Open Graph and Twitter tags with absolute URLs for published items', async () => {
     items.a = {
-      ...(items.a as GalleryItem),
+      ...note('a', 'Alpha'),
       image: { height: 630, url: '/media/k/a.png', width: 1200 },
       type: 'image',
     }
@@ -706,7 +690,7 @@ describe('item page head', () => {
 
   it('serves a description for a published link with no description', async () => {
     items.a = {
-      ...(items.a as GalleryItem),
+      ...note('a', 'Alpha'),
       description: '',
       note: null,
       sourceUrl: 'https://blog.example/grids',

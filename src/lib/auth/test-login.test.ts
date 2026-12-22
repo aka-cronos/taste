@@ -5,6 +5,7 @@ import { createAuthOptions } from '@/lib/auth/options'
 import { ownerFromSession } from '@/lib/auth/owner'
 import { testLoginPassword } from '@/lib/auth/test-login'
 import { cookieHeader, createTestAuth } from '@/test/auth'
+import { createTestD1 } from '@/test/d1'
 
 const OWNER = 'owner@example.com'
 const PASSWORD = 'a-test-login-password-of-32-chars'
@@ -155,7 +156,7 @@ describe('test login endpoint', () => {
         ...localEnv,
         AUTH_PREVIEW_HOST: '*-taste.example.workers.dev',
         BETTER_AUTH_URL: proxy,
-        DB: {} as D1Database,
+        DB: createTestD1().db,
         OAUTH_PROXY_URL: proxy,
       },
       new Request(`${proxy}/api/auth/get-session`),

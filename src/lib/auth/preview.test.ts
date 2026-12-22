@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'
 import { cookieHeader, createTestAuth } from '@/test/auth'
+import { createTestD1 } from '@/test/d1'
+import { redirectSchema } from '@/test/oauth'
 
 const PROXY = 'https://auth-taste.example.workers.dev'
 const PREVIEW = 'https://feature-one-taste.example.workers.dev'
@@ -51,7 +53,7 @@ describe('Preview OAuth proxy', () => {
       const { auth } = await setup(origin)
       const response = await begin(auth, origin)
       expect(response.status).toBe(200)
-      const result = (await response.json()) as { url: string }
+      const result = redirectSchema.parse(await response.json())
       expect(new URL(result.url).searchParams.get('redirect_uri')).toBe(
         `${PROXY}/api/auth/callback/google`,
       )
@@ -69,7 +71,7 @@ describe('Preview OAuth proxy', () => {
       const proxy = await setup(PROXY)
       const start = await begin(preview.auth)
       const authorization = new URL(
-        ((await start.json()) as { url: string }).url,
+        redirectSchema.parse(await start.json()).url,
       )
       const provider = (await proxy.auth.$context).socialProviders.find(
         entry => entry.id === 'google',
@@ -132,7 +134,7 @@ describe('Preview OAuth proxy', () => {
     const options = createAuthOptions({
       ...previewEnv,
       AUTH_PREVIEW_HOST: '',
-      DB: {} as D1Database,
+      DB: createTestD1().db,
       OAUTH_PROXY_URL: '',
     })
     expect(options.baseURL).toBe(PROXY)
@@ -150,7 +152,7 @@ describe('Preview OAuth proxy', () => {
     origin => {
       expect(() =>
         createAuthOptions(
-          { ...previewEnv, DB: {} as D1Database },
+          { ...previewEnv, DB: createTestD1().db },
           new Request(`${origin}/.well-known/oauth-protected-resource/mcp`),
         ),
       ).toThrow('allowed hosts')
@@ -160,7 +162,7 @@ describe('Preview OAuth proxy', () => {
     const env: AuthEnv = {
       ...previewEnv,
       AUTH_PREVIEW_HOST: '',
-      DB: {} as D1Database,
+      DB: createTestD1().db,
     }
     expect(() => createAuthOptions(env)).toThrow(
       'Configure OAUTH_PROXY_URL and AUTH_PREVIEW_HOST together.',
