@@ -195,7 +195,7 @@ describe('private collections', { session: 'owner' }, () => {
       browser.locator(`[aria-label="Remove from ${second}"]`),
     ).toBeVisible()
 
-    await browser.locator(`[aria-label="Remove from ${first}"] button`).tap()
+    await browser.locator(`[aria-label="Remove from ${first}"]`).tap()
     await expectMembershipSaved(first, false)
     await app.open(firstPath)
     await expect(
@@ -299,7 +299,10 @@ describe('private collections', { session: 'owner' }, () => {
       .selectOption({ label: 'Title Z–A' })
     await expect.poll(visibleHrefs).toEqual([zetaItem, alphaItem, untitledItem])
 
-    await screen.getByRole('button', noteTag).tap()
+    await screen
+      .getByRole('combobox', 'Tags (match all selected)')
+      .fill(noteTag)
+    await screen.getByRole('option', noteTag).tap()
     await expect.poll(visibleHrefs).toEqual([untitledItem])
 
     await browser.goto(new URL(path, app.baseUrl).href, {
@@ -308,8 +311,9 @@ describe('private collections', { session: 'owner' }, () => {
     await expect(screen.getByRole('link', alphaTitle)).toBeVisible()
 
     await screen.getByRole('combobox', 'Type').selectOption({ label: 'Link' })
-    await screen.getByRole('searchbox', 'Search').fill(alphaTitle)
-    await screen.getByRole('button', 'Search').tap()
+    const search = screen.getByRole('searchbox', 'Search')
+    await search.fill(alphaTitle)
+    await search.press('Enter')
     await expect
       .poll(async () => new URL(await browser.url()).searchParams.get('q'))
       .toBe(alphaTitle)
