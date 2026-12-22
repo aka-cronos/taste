@@ -13,7 +13,6 @@ import type {
 } from '@/components/inbox/inbox-actions'
 import {
   InboxRemovalDialog,
-  plural,
   useInboxAction,
 } from '@/components/inbox/inbox-actions'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
@@ -21,7 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { OwnerItem } from '@/lib/items/model'
-import { hostnameOf, itemLabel } from '@/lib/items/model'
+import { hostnameOf, itemCountLabel, itemLabel } from '@/lib/items/model'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
@@ -136,7 +135,7 @@ export function InboxView({ count, items }: InboxViewProps) {
       status={
         count === 0
           ? 'Nothing to review.'
-          : `${plural(count)} waiting. Only you can see them.`
+          : `${itemCountLabel(count)} waiting. Only you can see them.`
       }
       title='Inbox'
     >

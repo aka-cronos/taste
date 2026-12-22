@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import { Button } from '@/components/ui/button'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
+import { itemCountLabel } from '@/lib/items/model'
 import type { DiscardEntry } from '@/lib/items/store'
 
 const mutationKey = ['owner', 'forget-discarded'] as const
@@ -19,10 +20,6 @@ const dateFormat = new Intl.DateTimeFormat('en', {
   timeZone: 'UTC',
 })
 
-function plural(count: number) {
-  return count === 1 ? '1 item' : `${count} items`
-}
-
 export function discardLabel(entry: DiscardEntry) {
   return entry.title || entry.sourceHost || 'Untitled image'
 }
@@ -35,7 +32,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
     mutationFn: (id: number) => forgetDiscarded({ data: { id } }),
     onSuccess: forgotten =>
       toast.success(
-        `Forgot ${plural(Number(forgotten))}. Agents can save it again.`,
+        `Forgot ${itemCountLabel(Number(forgotten))}. Agents can save it again.`,
       ),
   })
   const busyId = mutation.isPending ? mutation.variables : null
@@ -55,7 +52,9 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
         <>Agents won&apos;t save these again. Forget one to allow it.</>
       }
       status={
-        count === 0 ? 'Nothing to forget.' : `${plural(count)} remembered.`
+        count === 0
+          ? 'Nothing to forget.'
+          : `${itemCountLabel(count)} remembered.`
       }
       title='Discarded'
     >
