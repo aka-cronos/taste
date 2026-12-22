@@ -35,11 +35,19 @@ export const bootstrapQuery = () =>
     queryKey: bootstrapKey,
   })
 
+/** How infinite queries page through items: no cursor asks for the first page. */
+const byCursor: {
+  getNextPageParam: (page: GalleryPage) => string | undefined
+  initialPageParam: string | undefined
+} = {
+  getNextPageParam: page => page.nextCursor ?? undefined,
+  initialPageParam: undefined,
+}
+
 export const galleryQuery = (input: unknown) => {
   const filters = normalizeGalleryFilters(input)
   return infiniteQueryOptions({
-    getNextPageParam: (page: GalleryPage) => page.nextCursor ?? undefined,
-    initialPageParam: undefined as string | undefined,
+    ...byCursor,
     queryFn: async ({ pageParam, signal }) =>
       (await import('@/lib/items/server')).listGallery({
         data: { ...filters, ...(pageParam ? { cursor: pageParam } : {}) },
@@ -121,8 +129,7 @@ export const collectionItemsQuery = (
 ) => {
   const filters = normalizeGalleryFilters(input)
   return infiniteQueryOptions({
-    getNextPageParam: (page: GalleryPage) => page.nextCursor ?? undefined,
-    initialPageParam: undefined as string | undefined,
+    ...byCursor,
     queryFn: ({ client, pageParam, signal }): Promise<GalleryPage> =>
       ownerRequest(client, email, async () =>
         (await import('@/lib/collections/server')).listCollectionItems({

@@ -13,6 +13,29 @@ export const signOutMutationKey = ['auth', 'sign-out'] as const
 
 type SessionRouter = Pick<AnyRouter, 'clearCache' | 'invalidate'>
 
+function isOwner(value: unknown): value is Owner {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'email' in value &&
+    typeof value.email === 'string' &&
+    'image' in value &&
+    (value.image === null || typeof value.image === 'string') &&
+    'name' in value &&
+    typeof value.name === 'string'
+  )
+}
+
+/** Whether cached data says who is signed in, as the bootstrap data does. */
+function hasOwner(data: unknown): data is { owner: Owner | null } {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'owner' in data &&
+    (data.owner === null || isOwner(data.owner))
+  )
+}
+
 export function endSession(
   client: QueryClient,
   router?: SessionRouter,
@@ -85,8 +108,11 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
     ) {
       return
     }
-    const currentOwner = (event.query.state.data as { owner: Owner | null })
-      .owner
+    const { data } = event.query.state
+    if (!hasOwner(data)) {
+      return
+    }
+    const currentOwner = data.owner
     const owner = currentOwner?.email ?? null
     const changed = previousOwner !== undefined && previousOwner !== owner
     previousOwner = owner

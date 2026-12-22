@@ -16,7 +16,7 @@ export const listGallery = createServerFn({ method: 'GET' })
 export const getGalleryItem = createServerFn({ method: 'GET' })
   .validator((input: { id: string }) => {
     // The input comes from the client; check it despite its declared type.
-    const { id } = input as { id?: unknown }
+    const { id }: { id?: unknown } = input
     if (typeof id !== 'string' || id.length === 0) {
       throw new Error('Expected an item id.')
     }

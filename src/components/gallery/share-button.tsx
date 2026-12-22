@@ -8,7 +8,12 @@ import { itemLabel } from '@/lib/items/model'
 import { itemUrl } from '@/lib/items/share'
 
 function isAbort(error: unknown) {
-  return (error as { name?: unknown } | null)?.name === 'AbortError'
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'AbortError'
+  )
 }
 
 /**

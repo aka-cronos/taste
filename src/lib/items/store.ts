@@ -509,19 +509,18 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     let saved: ItemRow | undefined
     try {
       const media = await storeMedia(id, input.media ?? [], written)
-      const results = await db.batch<unknown>(
+      const results = await db.batch<DiscardEntry | ItemRow>(
         saveStatements(input, id, media, reject),
       )
-      const discarded = reject
-        ? (results[0]?.results[0] as DiscardEntry | undefined)
-        : undefined
-      if (discarded) {
+      const discarded = reject ? results[0]?.results[0] : undefined
+      if (discarded && 'discardedAt' in discarded) {
         return { discarded }
       }
-      saved = results.at(-1)?.results[0] as ItemRow | undefined
-      if (!saved) {
+      const row = results.at(-1)?.results[0]
+      if (!(row && 'sort_key' in row)) {
         throw new Error('The item could not be saved.')
       }
+      saved = row
       return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
     } finally {
       if (saved?.id !== id) {
@@ -825,17 +824,20 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     async discards(
       limit = DISCARDS_PAGE_SIZE,
     ): Promise<{ count: number; entries: DiscardEntry[] }> {
-      const [entries, count] = await db.batch<unknown>([
-        db
-          .prepare(
-            `${DISCARD_SELECT} ORDER BY discarded_at DESC, id DESC LIMIT ?`,
-          )
-          .bind(limit),
-        db.prepare('SELECT count(*) AS count FROM discards'),
-      ])
+      const [entries, count] = await db.batch<DiscardEntry | { count: number }>(
+        [
+          db
+            .prepare(
+              `${DISCARD_SELECT} ORDER BY discarded_at DESC, id DESC LIMIT ?`,
+            )
+            .bind(limit),
+          db.prepare('SELECT count(*) AS count FROM discards'),
+        ],
+      )
+      const total = count?.results[0]
       return {
-        count: (count?.results[0] as { count: number } | undefined)?.count ?? 0,
-        entries: (entries?.results ?? []) as DiscardEntry[],
+        count: total && 'count' in total ? total.count : 0,
+        entries: (entries?.results ?? []).filter(row => 'discardedAt' in row),
       }
     },
 

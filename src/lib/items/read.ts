@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type {
   GalleryImage,
   GalleryItem,
@@ -17,6 +18,8 @@ import { sha256Hex } from '@/lib/sha256'
  * pages. The Item store and the Collection store build their lists on it;
  * each decides which items its caller may reach.
  */
+
+const tagNamesSchema = z.array(z.string())
 
 const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
@@ -156,7 +159,9 @@ export function toGalleryItem(row: ItemRow): GalleryItem {
     note: row.note,
     publishedAt: row.published_at,
     sourceUrl: safeHttpUrl(row.source_url),
-    tags: (JSON.parse(row.tags) as string[]).sort((a, b) => a.localeCompare(b)),
+    tags: tagNamesSchema
+      .parse(JSON.parse(row.tags))
+      .sort((a, b) => a.localeCompare(b)),
     title: row.title,
     type: row.type,
   }

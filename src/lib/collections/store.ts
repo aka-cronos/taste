@@ -79,6 +79,10 @@ const BY_NAME = `ORDER BY ${folded('c.name')}, c.id`
 type SummaryRow = Omit<CollectionSummary, 'cover'> &
   Omit<MediaRow, 'file_key'> & { file_key: string | null }
 
+interface TagRow {
+  name: string
+}
+
 const SELECT_SUMMARY = `SELECT c.id, c.name, c.description,
   (SELECT count(*) FROM collection_items WHERE collection_id = c.id) AS count,
   ${mediaColumns('cover')}
@@ -114,7 +118,7 @@ export function ownerCollections(db: D1Database) {
     },
 
     async get(id: string): Promise<CollectionDetail | null> {
-      const [summary, tags] = await db.batch<unknown>([
+      const [summary, tags] = await db.batch<SummaryRow | TagRow>([
         db.prepare(`${SELECT_SUMMARY} WHERE c.id = ?`).bind(id),
         db
           .prepare(`SELECT DISTINCT t.normalized_name AS name
@@ -124,13 +128,11 @@ export function ownerCollections(db: D1Database) {
             WHERE ci.collection_id = ? ORDER BY t.normalized_name`)
           .bind(id),
       ])
-      const row = summary?.results[0] as SummaryRow | undefined
-      return row
+      const row = summary?.results[0]
+      return row && 'id' in row
         ? {
             ...toSummary(row),
-            tags: ((tags?.results ?? []) as { name: string }[]).map(
-              tag => tag.name,
-            ),
+            tags: (tags?.results ?? []).map(tag => tag.name),
           }
         : null
     },

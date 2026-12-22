@@ -3,7 +3,7 @@ import { publicItems } from '@/lib/items/store'
 const PRIVATE_CACHE = 'private, no-store'
 
 interface ServeMediaOptions {
-  bucket: R2Bucket
+  bucket: Pick<R2Bucket, 'get' | 'head'>
   db: D1Database
   /** Checked only for inbox files, so public requests skip the session. */
   isOwner: () => Promise<boolean>
@@ -39,7 +39,11 @@ function requestedPart(
 }
 
 /** The part to serve and the size it is cut from, or null for all of it. */
-async function partToServe(bucket: R2Bucket, key: string, headers: Headers) {
+async function partToServe(
+  bucket: ServeMediaOptions['bucket'],
+  key: string,
+  headers: Headers,
+) {
   const range = headers.get('range')
   const stored = range ? await bucket.head(key) : null
   const ifRange = headers.get('if-range')
