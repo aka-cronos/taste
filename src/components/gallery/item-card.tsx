@@ -25,7 +25,12 @@ function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
 function ImageBody({ item }: { item: GalleryItem }) {
   return item.image ? (
     <CardImage alt={itemLabel(item)} image={item.image} />
-  ) : null
+  ) : (
+    // Every file is a video, which cards can't show yet (#77).
+    <p className='p-3 leading-snug font-medium wrap-anywhere'>
+      {itemLabel(item)}
+    </p>
+  )
 }
 
 function LinkBody({ item }: { item: GalleryItem }) {
