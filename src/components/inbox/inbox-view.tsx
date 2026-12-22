@@ -1,27 +1,25 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { BotIcon, FileTextIcon, LinkIcon, UserIcon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
-import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { ItemDrawer } from '@/components/gallery/item-drawer'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+  itemPanelLink,
+  LEAVE_ACTED_ITEM,
+  useItemPanel,
+} from '@/components/gallery/item-panel'
+import type {
+  InboxAction,
+  InboxRemoval,
+} from '@/components/inbox/inbox-actions'
+import {
+  InboxRemovalDialog,
+  plural,
+  useInboxAction,
+} from '@/components/inbox/inbox-actions'
+import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  deleteInbox,
-  discardInbox,
-  publishInbox,
-} from '@/lib/items/inbox-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { hostnameOf, itemLabel } from '@/lib/items/model'
 
@@ -29,10 +27,6 @@ interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
   count: number
   items: OwnerItem[]
-}
-
-function plural(count: number) {
-  return count === 1 ? '1 item' : `${count} items`
 }
 
 function Thumbnail({ item }: { item: OwnerItem }) {
@@ -71,85 +65,24 @@ function Origin({ origin }: { origin: OwnerItem['origin'] }) {
   )
 }
 
-type Removal = 'discard' | 'delete'
-type Action = 'publish' | Removal
 const mutationKey = ['owner', 'inbox-actions'] as const
-const handlers = {
-  delete: deleteInbox,
-  discard: discardInbox,
-  publish: publishInbox,
-}
-
-const DONE: Record<Action, (items: string) => string> = {
-  delete: items => `Deleted ${items}.`,
-  discard: items => `Discarded ${items}.`,
-  publish: items => `Published ${items} to your gallery.`,
-}
-
-const FAILED: Record<Action, string> = {
-  delete: 'Could not delete. Please try again.',
-  discard: 'Could not discard. Please try again.',
-  publish: 'Could not publish. Please try again.',
-}
-
-/** What each removal does, for its confirmation dialog. */
-function removalCopy(action: Removal, count: number) {
-  const one = count === 1
-  if (action === 'discard') {
-    return {
-      busy: 'Discarding…',
-      confirm: 'Discard',
-      description: `${
-        one
-          ? "Deletes the item and its image. Taste remembers the source so agents won't save it again."
-          : "Deletes the items and their images. Taste remembers their sources so agents won't save them again."
-      } You can undo that in Discarded.`,
-      title: `Discard ${plural(count)}?`,
-    }
-  }
-  return {
-    busy: 'Deleting…',
-    confirm: 'Delete permanently',
-    description: `${
-      one
-        ? 'Permanently deletes the item and its image.'
-        : 'Permanently deletes the items and their images.'
-    } Taste does not remember ${one ? 'it' : 'them'}, so agents may save ${one ? 'it' : 'them'} again.`,
-    title: `Delete ${plural(count)}?`,
-  }
-}
 
 /** The owner's review queue: publish, discard or delete what agents saved. */
 export function InboxView({ count, items }: InboxViewProps) {
-  const queryClient = useQueryClient()
+  const panel = useItemPanel()
+  const hydrated = useHydrated()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState<{
-    action: Removal
+    action: InboxRemoval
     ids: string[]
   } | null>(null)
-  const mutation = useMutation({
+  const { busy, error, reset, run } = useInboxAction({
     mutationKey,
-    mutationFn: ({ action, ids }: { action: Action; ids: string[] }) =>
-      handlers[action]({ data: { ids } }),
-    onSuccess: (changedCount, { action, ids }) => {
-      toast.success(DONE[action](plural(changedCount)))
+    onDone: (_action, ids) => {
       setConfirming(null)
-      setSelected(current => {
-        const next = new Set(current)
-        for (const id of ids) {
-          next.delete(id)
-        }
-        return next
-      })
+      deselect(ids)
     },
   })
-  const busy = mutation.isPending
-  const error = mutation.isError ? FAILED[mutation.variables.action] : ''
-
-  const copy = removalCopy(
-    confirming?.action ?? 'discard',
-    confirming?.ids.length ?? 0,
-  )
 
   // Drop selections for items that are gone after a refresh.
   const selectedIds = items
@@ -169,11 +102,26 @@ export function InboxView({ count, items }: InboxViewProps) {
     })
   }
 
-  function run(action: Action, ids: string[]) {
-    if (queryClient.isMutating({ mutationKey }) || ids.length === 0) {
-      return
+  function deselect(ids: string[]) {
+    setSelected(current => {
+      const next = new Set(current)
+      for (const id of ids) {
+        next.delete(id)
+      }
+      return next
+    })
+  }
+
+  /** Moves the drawer on from the item it just acted on. */
+  function leaveActedItem(action: InboxAction) {
+    const index = items.findIndex(item => item.id === panel.item)
+    const next = index === -1 ? undefined : items[index + 1]
+    if (panel.item) {
+      deselect([panel.item])
     }
-    mutation.mutate({ action, ids })
+    return next && action !== 'delete'
+      ? panel.openItem(next.id, LEAVE_ACTED_ITEM)
+      : panel.close(LEAVE_ACTED_ITEM)
   }
 
   return (
@@ -252,6 +200,7 @@ export function InboxView({ count, items }: InboxViewProps) {
           <ul aria-label='Inbox items' className='flex flex-col gap-3'>
             {items.map(item => {
               const label = itemLabel(item)
+              const { mask, ...panelLink } = itemPanelLink(item.id)
               return (
                 <li
                   className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3'
@@ -269,8 +218,10 @@ export function InboxView({ count, items }: InboxViewProps) {
                     <div className='flex flex-wrap items-center gap-2'>
                       <Link
                         className='leading-snug font-medium wrap-anywhere hover:underline'
-                        params={{ id: item.id }}
-                        to='/items/$id'
+                        {...panelLink}
+                        // The browser follows a click before hydration, and
+                        // only the unmasked URL opens the drawer.
+                        mask={hydrated ? mask : undefined}
                       >
                         {label}
                       </Link>
@@ -357,35 +308,19 @@ export function InboxView({ count, items }: InboxViewProps) {
         </>
       )}
 
-      <AlertDialog
-        onOpenChange={open => {
-          if (!(open || queryClient.isMutating({ mutationKey }))) {
-            setConfirming(null)
-            mutation.reset()
-          }
+      <InboxRemovalDialog
+        action={confirming?.action ?? 'discard'}
+        busy={busy}
+        count={confirming?.ids.length ?? 0}
+        error={error}
+        onCancel={() => {
+          setConfirming(null)
+          reset()
         }}
+        onConfirm={() => confirming && run(confirming.action, confirming.ids)}
         open={confirming !== null}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{copy.title}</AlertDialogTitle>
-            <AlertDialogDescription>{copy.description}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {error && confirming ? <p role='alert'>{error}</p> : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={() =>
-                confirming && run(confirming.action, confirming.ids)
-              }
-              variant='destructive'
-            >
-              {busy ? copy.busy : copy.confirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
+      <ItemDrawer onActed={leaveActedItem} />
     </ReviewLayout>
   )
 }

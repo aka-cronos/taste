@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAppForm } from '@/components/forms/app-form'
@@ -7,6 +6,11 @@ import {
   DiscardChangesDialog,
   useDiscardGuard,
 } from '@/components/gallery/discard-changes'
+import type { InboxAction } from '@/components/inbox/inbox-actions'
+import {
+  InboxRemovalDialog,
+  useInboxAction,
+} from '@/components/inbox/inbox-actions'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,26 +40,78 @@ const textFields = [
   ['creditUrl', 'Credit URL'],
 ] as const
 
+/** The Discard button of an inbox item and its confirmation. */
+function DiscardItem({
+  disabled,
+  id,
+  mutationKey,
+  onDiscarded,
+}: {
+  disabled: boolean
+  id: string
+  mutationKey: readonly unknown[]
+  onDiscarded: () => unknown
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const { busy, error, reset, run } = useInboxAction({
+    mutationKey,
+    onDone: async () => {
+      setConfirming(false)
+      await onDiscarded()
+    },
+  })
+  return (
+    <>
+      <Button
+        disabled={disabled || busy}
+        onClick={() => setConfirming(true)}
+        type='button'
+        variant='destructive'
+      >
+        Discard item
+      </Button>
+      <InboxRemovalDialog
+        action='discard'
+        busy={busy}
+        count={1}
+        error={error}
+        onCancel={() => {
+          setConfirming(false)
+          reset()
+        }}
+        onConfirm={() => run('discard', [id])}
+        open={confirming}
+      />
+    </>
+  )
+}
+
+/**
+ * The owner's controls for an item. Navigating away with unsaved edits asks
+ * first, and waits for a pending action.
+ */
 export function ItemEditor({
-  confirmDiscard = false,
   initial,
-  onDeleted,
+  onActed,
   onEditingEnd,
   startEditing = false,
   tags,
 }: {
-  /** Ask before navigation closes or switches the drawer with unsaved edits. */
-  confirmDiscard?: boolean
   initial: ItemEditorData
-  /** Where to go after deleting; the gallery by default. */
-  onDeleted?: () => Promise<unknown>
-  /** Called when the owner saves or cancels edits. */
+  /**
+   * Called when an action on the item is done, before the app's data is
+   * refreshed. Leave the item here when the action removed it.
+   */
+  onActed: (action: InboxAction) => unknown
+  /**
+   * Called when the owner saves or cancels edits. A save is still settling,
+   * so navigate with `ignoreBlocker`.
+   */
   onEditingEnd?: () => unknown
   /** Open with the edit form showing, for example from the inbox. */
   startEditing?: boolean
   tags: string[]
 }) {
-  const router = useRouter()
   const [editing, setEditing] = useState(startEditing)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -71,40 +127,46 @@ export function ItemEditor({
       await onEditingEnd?.()
     },
   })
-  const visibility = useMutation({
+  const publish = useInboxAction({ mutationKey, onDone: onActed })
+  const moveToInbox = useMutation({
     mutationKey,
-    mutationFn: (nextStatus: ItemEditorData['status']) =>
-      changeItemVisibility({
-        data: {
-          id: initial.id,
-          status: nextStatus,
-        },
-      }),
-    onSuccess: (_result, nextStatus) =>
-      toast.success(
-        nextStatus === 'inbox'
-          ? 'Moved to inbox.'
-          : 'Published to your gallery.',
-      ),
+    mutationFn: () =>
+      changeItemVisibility({ data: { id: initial.id, status: 'inbox' } }),
+    onSuccess: () => toast.success('Moved to inbox.'),
   })
-  const remove = useMutation({
+  // Leave the deleted detail before MutationCache.onSuccess refetches it.
+  const onRemoved = async () => {
+    setConfirmDelete(false)
+    await onActed('delete')
+  }
+  const removeFromInbox = useInboxAction({ mutationKey, onDone: onRemoved })
+  const removePublished = useMutation({
     mutationKey,
     mutationFn: async () => {
       await permanentlyDeleteItem({ data: { id: initial.id } })
-      // Leave the deleted detail before MutationCache.onSuccess refetches it.
-      setConfirmDelete(false)
       toast.success('Item permanently deleted.')
-      await (onDeleted ? onDeleted() : router.navigate({ to: '/' }))
+      await onRemoved()
     },
   })
-  const actionBusy = visibility.isPending || remove.isPending
+  const remove =
+    status === 'inbox'
+      ? {
+          ...removeFromInbox,
+          run: () => removeFromInbox.run('delete', [initial.id]),
+        }
+      : {
+          busy: removePublished.isPending,
+          error: removePublished.isError
+            ? 'Could not delete the item. Please try again.'
+            : '',
+          reset: removePublished.reset,
+          run: () => removePublished.mutate(),
+        }
+  const actionBusy = publish.busy || moveToInbox.isPending || remove.busy
   const message =
-    save.error || visibility.error
+    save.error || moveToInbox.error
       ? 'Could not update the item. Please try again.'
-      : ''
-  const deleteMessage = remove.error
-    ? 'Could not delete the item. Please try again.'
-    : ''
+      : publish.error
   const form = useAppForm({
     defaultValues,
     onSubmit: async ({ value }) => {
@@ -115,11 +177,30 @@ export function ItemEditor({
   const isBusy = () =>
     queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
   const guard = useDiscardGuard({
-    enabled: confirmDiscard,
     isBusy,
     isDirty: () => editing && form.state.isDirty,
   })
-  const deleteLabel = remove.isPending ? 'Deleting…' : 'Delete permanently'
+  function toggleEditing() {
+    setEditing(!editing)
+    form.reset(defaultValues)
+    save.reset()
+    moveToInbox.reset()
+    publish.reset()
+    if (editing) {
+      onEditingEnd?.()
+    }
+  }
+  function toggleVisibility() {
+    if (isBusy()) {
+      return
+    }
+    if (status === 'published') {
+      moveToInbox.mutate()
+    } else {
+      publish.run('publish', [initial.id])
+    }
+  }
+  const deleteLabel = remove.busy ? 'Deleting…' : 'Delete permanently'
 
   return (
     <form.Subscribe selector={state => state.isSubmitting}>
@@ -139,15 +220,7 @@ export function ItemEditor({
             <div className='flex flex-wrap gap-2'>
               <Button
                 disabled={disabled}
-                onClick={() => {
-                  setEditing(!editing)
-                  form.reset(defaultValues)
-                  save.reset()
-                  visibility.reset()
-                  if (editing) {
-                    onEditingEnd?.()
-                  }
-                }}
+                onClick={toggleEditing}
                 type='button'
                 variant='outline'
               >
@@ -156,14 +229,7 @@ export function ItemEditor({
               <Button
                 aria-describedby={editing ? 'visibility-help' : undefined}
                 disabled={disabled || editing}
-                onClick={() => {
-                  if (isBusy()) {
-                    return
-                  }
-                  visibility.mutate(
-                    status === 'published' ? 'inbox' : 'published',
-                  )
-                }}
+                onClick={toggleVisibility}
                 type='button'
                 variant='outline'
               >
@@ -171,98 +237,111 @@ export function ItemEditor({
               </Button>
             </div>
             {editing ? (
-              <p className='text-muted-foreground text-sm' id='visibility-help'>
-                Save or cancel your edits before changing visibility.
-              </p>
-            ) : null}
-            {editing ? (
-              <form
-                noValidate
-                onSubmit={async event => {
-                  event.preventDefault()
-                  if (isBusy()) {
-                    return
-                  }
-                  await form.handleSubmit()
-                }}
-              >
-                <FieldSet disabled={disabled}>
-                  {textFields.map(([name, label]) => (
-                    <form.AppField key={name} name={name}>
-                      {field =>
-                        name === 'description' || name === 'note' ? (
-                          <field.TextareaField
-                            label={label}
-                            maxLength={10_000}
-                          />
-                        ) : (
-                          <field.TextField label={label} maxLength={10_000} />
-                        )
-                      }
+              <>
+                <p
+                  className='text-muted-foreground text-sm'
+                  id='visibility-help'
+                >
+                  Save or cancel your edits before changing visibility.
+                </p>
+                <form
+                  noValidate
+                  onSubmit={async event => {
+                    event.preventDefault()
+                    if (isBusy()) {
+                      return
+                    }
+                    await form.handleSubmit()
+                  }}
+                >
+                  <FieldSet disabled={disabled}>
+                    {textFields.map(([name, label]) => (
+                      <form.AppField key={name} name={name}>
+                        {field =>
+                          name === 'description' || name === 'note' ? (
+                            <field.TextareaField
+                              label={label}
+                              maxLength={10_000}
+                            />
+                          ) : (
+                            <field.TextField label={label} maxLength={10_000} />
+                          )
+                        }
+                      </form.AppField>
+                    ))}
+                    <form.AppField name='tags'>
+                      {field => (
+                        <field.TagsField
+                          disabled={disabled}
+                          label='Tags'
+                          suggestions={tags}
+                        />
+                      )}
                     </form.AppField>
-                  ))}
-                  <form.AppField name='tags'>
-                    {field => (
-                      <field.TagsField
-                        disabled={disabled}
-                        label='Tags'
-                        suggestions={tags}
-                      />
-                    )}
-                  </form.AppField>
-                  <form.AppForm>
-                    <form.SubmitButton disabled={actionBusy}>
-                      Save changes
-                    </form.SubmitButton>
-                  </form.AppForm>
-                </FieldSet>
-              </form>
+                    <form.AppForm>
+                      <form.SubmitButton disabled={actionBusy}>
+                        Save changes
+                      </form.SubmitButton>
+                    </form.AppForm>
+                  </FieldSet>
+                </form>
+              </>
             ) : null}
-            <AlertDialog
-              onOpenChange={open => {
-                if (!isBusy()) {
-                  remove.reset()
-                  setConfirmDelete(open)
-                }
-              }}
-              open={confirmDelete}
-            >
-              <AlertDialogTrigger
-                disabled={disabled}
-                render={<Button variant='destructive' />}
+            <div className='flex flex-wrap gap-2'>
+              {status === 'inbox' ? (
+                <DiscardItem
+                  disabled={disabled}
+                  id={initial.id}
+                  mutationKey={mutationKey}
+                  onDiscarded={() => onActed('discard')}
+                />
+              ) : null}
+              <AlertDialog
+                onOpenChange={open => {
+                  if (!isBusy()) {
+                    remove.reset()
+                    setConfirmDelete(open)
+                  }
+                }}
+                open={confirmDelete}
               >
-                Delete item
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    Permanently delete this item?
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This removes the item and its stored image or cover. There
-                    is no trash and this cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                {deleteMessage ? <p role='alert'>{deleteMessage}</p> : null}
-                <AlertDialogFooter>
-                  <AlertDialogCancel disabled={disabled}>
-                    Cancel
-                  </AlertDialogCancel>
-                  <AlertDialogAction
-                    disabled={disabled}
-                    onClick={() => {
-                      if (isBusy()) {
-                        return
-                      }
-                      remove.mutate()
-                    }}
-                    variant='destructive'
-                  >
-                    {deleteLabel}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+                <AlertDialogTrigger
+                  disabled={disabled}
+                  render={<Button variant='destructive' />}
+                >
+                  Delete item
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      Permanently delete this item?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This removes the item and its stored image or cover. There
+                      is no trash and this cannot be undone.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  {remove.error ? <p role='alert'>{remove.error}</p> : null}
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={disabled}>
+                      Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      disabled={disabled}
+                      onClick={() => {
+                        if (isBusy()) {
+                          return
+                        }
+                        remove.run()
+                      }}
+                      variant='destructive'
+                    >
+                      {deleteLabel}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
             {message && !confirmDelete ? <p role='alert'>{message}</p> : null}
             <DiscardChangesDialog
               onDiscard={() => {

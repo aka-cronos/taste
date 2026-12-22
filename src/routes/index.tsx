@@ -4,53 +4,26 @@ import { z } from 'zod'
 import { AddItem } from '@/components/gallery/add-item'
 import { GalleryFilters } from '@/components/gallery/gallery-filters'
 import { GalleryGrid } from '@/components/gallery/gallery-grid'
-import { itemMask } from '@/components/gallery/item-card'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
+import {
+  itemPanelSearchSchema,
+  prefetchPanelItem,
+  useItemPanel,
+} from '@/components/gallery/item-panel'
 import { useOwner } from '@/lib/auth/use-owner'
 import { galleryFiltersSchema } from '@/lib/items/search'
-import {
-  galleryQuery,
-  itemQuery,
-  ownerTagsQuery,
-  tagsQuery,
-} from '@/lib/queries'
+import { galleryQuery, ownerTagsQuery, tagsQuery } from '@/lib/queries'
 
-const gallerySearchSchema = galleryFiltersSchema.and(
-  z
-    .object({
-      // The add form's drawer is open.
-      add: z.boolean().optional().catch(undefined),
-      error: z.string().trim().optional().catch(undefined),
-      // The item open in the drawer; see `itemMask`.
-      item: z.string().trim().optional().catch(undefined),
-    })
-    .catch({})
-    .transform(({ add, error, item }) => ({
-      ...(add ? { add } : {}),
-      ...(error ? { error } : {}),
-      ...(item ? { item } : {}),
-    })),
-)
+const gallerySearchSchema = galleryFiltersSchema
+  .and(
+    z
+      .object({ error: z.string().trim().optional().catch(undefined) })
+      .catch({})
+      .transform(({ error }) => (error ? { error } : {})),
+  )
+  .and(itemPanelSearchSchema)
 
 type GallerySearch = z.output<typeof gallerySearchSchema>
-type Filters = Omit<GallerySearch, 'add' | 'item'>
-type Panel = Pick<GallerySearch, 'add' | 'item'>
-
-/**
- * Navigation to the gallery with `filters` and the drawer in `panel` open.
- * An open drawer is masked: an item shows its page's URL, the add form the
- * gallery's.
- */
-function galleryLocation(filters: Filters, { add, item }: Panel) {
-  if (item) {
-    return { mask: itemMask(item), search: { ...filters, item } }
-  }
-  if (add) {
-    const mask = { search: filters, to: '/', unmaskOnReload: true } as const
-    return { mask, search: { ...filters, add } }
-  }
-  return { search: filters }
-}
 
 function galleryLoaderDeps({ search }: { search: GallerySearch }) {
   return { filters: galleryFiltersSchema.parse(search), item: search.item }
@@ -68,14 +41,7 @@ export const Route = createFileRoute('/')({
         ...tagsQuery(),
         revalidateIfStale: true,
       }),
-      deps.item
-        ? context.queryClient
-            .ensureQueryData({
-              ...itemQuery(deps.item, context.owner?.email),
-              revalidateIfStale: true,
-            })
-            .catch(() => undefined)
-        : undefined,
+      prefetchPanelItem(context, deps.item),
     ])
   },
   loaderDeps: galleryLoaderDeps,
@@ -89,7 +55,8 @@ export const Route = createFileRoute('/')({
 
 function GalleryPage() {
   const owner = useOwner()
-  const { add, item, ...filters } = Route.useSearch()
+  const { add: _add, item: _item, ...filters } = Route.useSearch()
+  const panel = useItemPanel()
   const { data: tags } = useSuspenseQuery(tagsQuery())
   // The add form suggests every tag in use, inbox-only ones included.
   const { data: ownerTags = [] } = useQuery({
@@ -97,34 +64,28 @@ function GalleryPage() {
     enabled: Boolean(owner),
   })
   const navigate = Route.useNavigate()
-  const showPanel = (panel: Panel, options?: { ignoreBlocker?: boolean }) =>
-    navigate({
-      ...galleryLocation(filters, panel),
-      resetScroll: false,
-      ...options,
-    })
   return (
     <main className='mx-auto max-w-6xl px-4 py-6'>
       <h1 className='sr-only'>Taste</h1>
       {owner ? (
         <AddItem
           onOpenChange={(open, options) =>
-            showPanel(open ? { add: true } : {}, options)
+            open ? panel.openAdd() : panel.close(options)
           }
-          open={Boolean(add)}
+          open={panel.add}
           tags={ownerTags}
         />
       ) : null}
       <GalleryFilters
         filters={filters}
-        onChange={search => navigate(galleryLocation(search, { add, item }))}
+        onChange={search => navigate({ search })}
         tags={tags}
       />
       <GalleryGrid
         filtered={Boolean(filters.q || filters.type || filters.tags?.length)}
         filters={filters}
       />
-      <ItemDrawer id={item} onClose={options => showPanel({}, options)} />
+      <ItemDrawer />
     </main>
   )
 }

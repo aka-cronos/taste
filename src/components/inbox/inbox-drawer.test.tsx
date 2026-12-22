@@ -1,0 +1,367 @@
+import type { QueryClient } from '@tanstack/react-query'
+import type { RouterHistory } from '@tanstack/react-router'
+import {
+  createMemoryHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Owner } from '@/lib/auth/owner'
+import {
+  deleteInbox,
+  discardInbox,
+  getInbox,
+  publishInbox,
+} from '@/lib/items/inbox-server'
+import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
+import type { OwnerItem } from '@/lib/items/model'
+import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import type { Route as RootRoute } from '@/routes/__root'
+import { Route as InboxRoute } from '@/routes/inbox'
+import { Route as ItemRoute } from '@/routes/items/$id'
+import { ownerItemFor } from '@/test/owner-item'
+import { hydrateRouter } from '@/test/router'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
+vi.mock('@/lib/items/inbox-server', () => ({
+  deleteInbox: vi.fn(),
+  discardInbox: vi.fn(),
+  getInbox: vi.fn(),
+  publishInbox: vi.fn(),
+}))
+vi.mock('@/lib/items/manage-server', () => ({
+  changeItemVisibility: vi.fn(),
+  getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
+  permanentlyDeleteItem: vi.fn(),
+  saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
+vi.mock('@/lib/request-origin', () => ({
+  getRequestOrigin: () => 'https://taste.example',
+}))
+window.scrollTo = () => undefined
+
+const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
+const DISCARD_COPY =
+  /Taste remembers the source so agents won't save it again\. You can undo that in Discarded\./u
+
+/** The stored items, in inbox order. */
+let stored: OwnerItem[]
+
+function saved(id: string, title: string) {
+  return ownerItemFor(
+    {
+      credit: null,
+      description: `${title} description`,
+      id,
+      image: null,
+      note: `${title} note`,
+      publishedAt: 1,
+      sourceUrl: null,
+      tags: [],
+      title,
+      type: 'note',
+    },
+    { origin: 'agent', status: 'inbox' },
+  )
+}
+
+function idOf(options: { data?: unknown } | undefined) {
+  return (options as { data: { id: string } }).data.id
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  stored = [saved('a', 'Alpha'), saved('b', 'Beta'), saved('c', 'Gamma')]
+  vi.mocked(getInbox).mockImplementation(() => {
+    const items = stored.filter(item => item.status === 'inbox')
+    return Promise.resolve({ count: items.length, items })
+  })
+  vi.mocked(getOwnerTags).mockResolvedValue([])
+  vi.mocked(getOwnerItem).mockImplementation(options =>
+    Promise.resolve(stored.find(item => item.id === idOf(options)) ?? null),
+  )
+  vi.mocked(publishInbox).mockImplementation(options => {
+    const { ids } = (options as { data: { ids: string[] } }).data
+    stored = stored.map(item =>
+      ids.includes(item.id) ? { ...item, status: 'published' } : item,
+    )
+    return Promise.resolve(ids.length)
+  })
+  vi.mocked(discardInbox).mockImplementation(options => {
+    const { ids } = (options as { data: { ids: string[] } }).data
+    stored = stored.filter(item => !ids.includes(item.id))
+    return Promise.resolve(ids.length)
+  })
+  vi.mocked(deleteInbox).mockImplementation(options => {
+    const { ids } = (options as { data: { ids: string[] } }).data
+    stored = stored.filter(item => !ids.includes(item.id))
+    return Promise.resolve(ids.length)
+  })
+})
+afterEach(cleanup)
+
+interface InboxLocation {
+  history?: RouterHistory
+  url?: string
+}
+
+function createInboxRouter({ history, url = '/inbox' }: InboxLocation = {}) {
+  const queryClient = createQueryClient()
+  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+    beforeLoad: (async () => {
+      const data = await Promise.resolve({
+        contactUrl: null,
+        inboxCount: 3,
+        owner,
+      })
+      queryClient.setQueryData(bootstrapKey, data)
+      return data
+    }) as typeof RootRoute.options.beforeLoad,
+  })
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: '/' }),
+    createRoute({
+      ...ItemRoute.options,
+      getParentRoute: () => root,
+      path: '/items/$id',
+    }),
+    createRoute({
+      ...InboxRoute.options,
+      getParentRoute: () => root,
+      path: '/inbox',
+    }),
+    createRoute({ getParentRoute: () => root, path: '/inbox/discarded' }),
+  ])
+  const router = createRouter({
+    context: { queryClient },
+    history: history ?? createMemoryHistory({ initialEntries: [url] }),
+    routeTree,
+  })
+  setupRouterSsrQueryIntegration({ queryClient, router })
+  return router
+}
+
+async function openInbox(location?: InboxLocation) {
+  const router = createInboxRouter(location)
+  await act(() => router.load())
+  const view = render(<RouterProvider router={router as never} />)
+  return { router, view }
+}
+
+function drawer(name: string) {
+  return screen.findByRole('dialog', { name })
+}
+
+async function openItem(name: string) {
+  fireEvent.click(screen.getByRole('link', { name }))
+  return within(await drawer(name))
+}
+
+async function waitForNoDrawer() {
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
+function select(name: string) {
+  fireEvent.click(screen.getByRole('checkbox', { name: `Select ${name}` }))
+}
+
+function isSelected(name: string) {
+  return (
+    screen
+      .getByRole('checkbox', { name: `Select ${name}` })
+      .getAttribute('aria-checked') === 'true'
+  )
+}
+
+async function confirmDiscard() {
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'Discard 1 item?',
+  })
+  expect(within(dialog).getByText(DISCARD_COPY)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
+}
+
+it('opens an item in a drawer over the inbox with the item URL in the address bar', async () => {
+  const { router } = await openInbox()
+  const dialog = await openItem('Alpha')
+  expect(router.history.location.pathname).toBe('/items/a')
+  expect(router.state.location.pathname).toBe('/inbox')
+  expect(router.state.location.search).toEqual({ item: 'a' })
+  expect(dialog.getByRole('button', { name: 'Publish item' })).toBeTruthy()
+  expect(dialog.getByRole('button', { name: 'Discard item' })).toBeTruthy()
+  expect(dialog.getByRole('button', { name: 'Delete item' })).toBeTruthy()
+})
+
+it('opens the drawer from a click before hydration, then masks the link', async () => {
+  let servedHref = ''
+  const { container, errors } = await hydrateRouter(createInboxRouter, html => {
+    const link = within(html).getByRole('link', { name: 'Alpha' })
+    // Nothing handles the click yet: the browser follows the served href.
+    expect(fireEvent.click(link)).toBe(true)
+    servedHref = link.getAttribute('href') ?? ''
+  })
+  expect(servedHref).toBe('/inbox?item=a')
+  expect(errors).toEqual([])
+  expect(
+    within(container).getByRole('link', { name: 'Alpha' }).getAttribute('href'),
+  ).toBe('/items/a')
+  container.remove()
+  await openInbox({ url: servedHref })
+  expect(await drawer('Alpha')).toBeTruthy()
+})
+
+it('restores the drawer from a linked inbox URL and ignores a malformed one', async () => {
+  const { view } = await openInbox({ url: '/inbox?item=b' })
+  expect(await drawer('Beta')).toBeTruthy()
+  view.unmount()
+  await openInbox({ url: '/inbox?item=%5B1%5D' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Alpha' })).toBeTruthy()
+})
+
+it('shows the same item on its full page after reloading an open drawer, as home does', async () => {
+  const { router, view } = await openInbox()
+  await openItem('Alpha')
+  view.unmount()
+  // A new router over the same history entry is a page reload.
+  await openInbox({ history: router.history })
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'Alpha' }),
+  ).toBeTruthy()
+})
+
+it('keeps the selection while the drawer is open and after it closes', async () => {
+  const { router } = await openInbox()
+  select('Beta')
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  await waitForNoDrawer()
+  expect(router.history.location.href).toBe('/inbox')
+  expect(isSelected('Beta')).toBe(true)
+  expect(isSelected('Alpha')).toBe(false)
+})
+
+it('publishes from the drawer and advances through the inbox, closing after the last item', async () => {
+  const { router } = await openInbox()
+  select('Beta')
+  select('Gamma')
+  let dialog = await openItem('Beta')
+  fireEvent.click(dialog.getByRole('button', { name: 'Publish item' }))
+  dialog = within(await drawer('Gamma'))
+  expect(publishInbox).toHaveBeenCalledWith({ data: { ids: ['b'] } })
+  expect(toast.success).toHaveBeenLastCalledWith(
+    'Published 1 item to your gallery.',
+  )
+  expect(router.history.location.pathname).toBe('/items/c')
+  // Keyboard users stay in the drawer, not on the page behind it.
+  expect(document.activeElement).toBe(await drawer('Gamma'))
+  await waitFor(() =>
+    expect(
+      dialog
+        .getByRole('button', { name: 'Publish item' })
+        .hasAttribute('disabled'),
+    ).toBe(false),
+  )
+  fireEvent.click(dialog.getByRole('button', { name: 'Publish item' }))
+  await waitForNoDrawer()
+  await waitFor(() =>
+    expect(screen.queryByRole('link', { name: 'Gamma' })).toBeNull(),
+  )
+  expect(router.history.location.href).toBe('/inbox')
+  expect(screen.queryByRole('link', { name: 'Beta' })).toBeNull()
+  expect(isSelected('Alpha')).toBe(false)
+  expect(screen.getByText('Select all')).toBeTruthy()
+})
+
+it('returns to the inbox with Back after advancing', async () => {
+  const { router } = await openInbox()
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Publish item' }))
+  await drawer('Beta')
+  await act(() => router.history.back())
+  await waitForNoDrawer()
+  expect(router.history.location.href).toBe('/inbox')
+})
+
+it('discards from the drawer after confirming with the inbox copy, then advances', async () => {
+  await openInbox()
+  select('Alpha')
+  select('Gamma')
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Discard item' }))
+  expect(discardInbox).not.toHaveBeenCalled()
+  await confirmDiscard()
+  await drawer('Beta')
+  expect(discardInbox).toHaveBeenCalledWith({ data: { ids: ['a'] } })
+  expect(toast.success).toHaveBeenLastCalledWith('Discarded 1 item.')
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  fireEvent.click(
+    within(await drawer('Beta')).getByRole('button', { name: 'Close' }),
+  )
+  await waitForNoDrawer()
+  expect(screen.queryByRole('link', { name: 'Alpha' })).toBeNull()
+  expect(isSelected('Gamma')).toBe(true)
+  expect(screen.getByText('1 selected')).toBeTruthy()
+})
+
+it('keeps the item and its confirmation open when a discard fails', async () => {
+  vi.mocked(discardInbox).mockRejectedValueOnce(new Error('offline'))
+  const { router } = await openInbox()
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Discard item' }))
+  await confirmDiscard()
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Could not discard. Please try again.',
+  )
+  expect(router.state.location.search).toEqual({ item: 'a' })
+  await confirmDiscard()
+  expect(await drawer('Beta')).toBeTruthy()
+})
+
+it('deletes through the inbox action and closes the drawer instead of advancing', async () => {
+  const { router } = await openInbox()
+  select('Alpha')
+  select('Beta')
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete item' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Delete permanently' }),
+  )
+  await waitForNoDrawer()
+  expect(deleteInbox).toHaveBeenCalledWith({ data: { ids: ['a'] } })
+  expect(toast.success).toHaveBeenLastCalledWith('Deleted 1 item.')
+  await waitFor(() =>
+    expect(screen.queryByRole('link', { name: 'Alpha' })).toBeNull(),
+  )
+  expect(router.history.location.href).toBe('/inbox')
+  expect(isSelected('Beta')).toBe(true)
+  expect(screen.getByText('1 selected')).toBeTruthy()
+})
+
+it('asks before a dirty edit is lost by closing the inbox drawer', async () => {
+  await openInbox()
+  const dialog = await openItem('Alpha')
+  fireEvent.click(dialog.getByRole('button', { name: 'Edit item' }))
+  fireEvent.change(dialog.getByLabelText('Title'), {
+    target: { value: 'Unsaved' },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(
+    await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
+  ).toBeTruthy()
+})

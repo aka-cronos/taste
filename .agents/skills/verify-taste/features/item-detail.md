@@ -1,13 +1,13 @@
 # Item detail & editor
 
-Each published item can be viewed either in a drawer over the gallery (`/?item=<id>`, masked to `/items/<id>`) or on its standalone page (`/items/<id>`). Signed-in owners can also view inbox items and edit or delete items from the detail view.
+Each published item can be viewed either in a drawer over the gallery or the inbox (`/?item=<id>`, `/inbox?item=<id>`, both masked to `/items/<id>`) or on its standalone page (`/items/<id>`). Signed-in owners can also view inbox items and edit or delete items from the detail view.
 
 ## Sub-features
 
 - Masked drawer view from the gallery grid with close action returning to `/`.
 - Standalone item page (`/items/<id>`) with title, image/link/note body, description, credit, tags, and Open Graph / Twitter share metadata for published items.
 - Not-found state (`Item not found` with `Back to the gallery` link) for unknown IDs or inbox items when signed out.
-- Owner editor (`/items/<id>?edit=true` or edit toggle) for updating metadata, tags, status, or deleting an item.
+- Owner editor (`/items/<id>?edit=true` or edit toggle) for updating metadata, tags, status, or deleting an item; inbox items can also be discarded. Leaving with unsaved edits asks first, in the drawer and on the full page.
 
 ## How to get to it (user POV)
 

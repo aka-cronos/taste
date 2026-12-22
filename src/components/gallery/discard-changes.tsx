@@ -1,6 +1,6 @@
-import type { ParsedLocation } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useState } from 'react'
+import { panelIdentity } from '@/components/gallery/item-panel'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,15 +13,6 @@ import {
 } from '@/components/ui/alert-dialog'
 
 /**
- * The page and gallery drawer a location shows. Filters can change behind an
- * open drawer without leaving it.
- */
-function panelOf({ pathname, search }: ParsedLocation) {
-  const { add, item } = search as { add?: unknown; item?: unknown }
-  return JSON.stringify([pathname, item ?? null, add ?? null])
-}
-
-/**
  * While `enabled`, holds navigations that would close or switch the open
  * drawer (or leave the page) when `isDirty()` returns true, until the owner
  * discards or keeps their changes. Reloading or closing the tab asks the
@@ -32,11 +23,11 @@ function panelOf({ pathname, search }: ParsedLocation) {
  * `() => form.state.isDirty`.
  */
 export function useDiscardGuard({
-  enabled,
+  enabled = true,
   isDirty,
   isBusy = () => false,
 }: {
-  enabled: boolean
+  enabled?: boolean
   isDirty: () => boolean
   isBusy?: () => boolean
 }) {
@@ -57,8 +48,8 @@ export function useDiscardGuard({
         }
         if (
           !dirty() ||
-          panelOf(router.parseLocation(currentLocation)) ===
-            panelOf(router.parseLocation(nextLocation))
+          panelIdentity(router.parseLocation(currentLocation)) ===
+            panelIdentity(router.parseLocation(nextLocation))
         ) {
           return false
         }

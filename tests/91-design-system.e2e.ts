@@ -196,7 +196,8 @@ describe('design system user paths', { session: 'owner' }, () => {
       await screen.getByText('Inbox · only you can see this').waitFor()
       await screen.getByRole('button', 'Close').tap()
       await screen.getByRole('dialog', label).waitFor({ state: 'hidden' })
-      await app.open('/inbox')
+      // A tap before hydration is dropped, so wait for the page to settle.
+      await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
       await screen.getByRole('link', label).waitFor()
 
       await screen

@@ -16,6 +16,14 @@ import type { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox'
 import { Route as DiscardedRoute } from '@/routes/inbox_.discarded'
 
+vi.mock('@/lib/items/manage-server', () => ({
+  changeItemVisibility: vi.fn(),
+  getOwnerItem: vi.fn(),
+  getOwnerTags: vi.fn(),
+  permanentlyDeleteItem: vi.fn(),
+  saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
 vi.mock('@/lib/items/inbox-server', () => ({
   deleteInbox: vi.fn(),
   discardInbox: vi.fn(),

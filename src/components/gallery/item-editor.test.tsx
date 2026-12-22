@@ -16,10 +16,16 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ItemEditor } from '@/components/gallery/item-editor'
 import type { Owner } from '@/lib/auth/owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
+import {
+  deleteInbox,
+  discardInbox,
+  publishInbox,
+} from '@/lib/items/inbox-server'
 import {
   changeItemVisibility,
   getOwnerItem,
@@ -40,6 +46,11 @@ vi.mock('@/lib/items/manage-server', () => ({
   getOwnerTags: vi.fn(),
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
+}))
+vi.mock('@/lib/items/inbox-server', () => ({
+  deleteInbox: vi.fn(),
+  discardInbox: vi.fn(),
+  publishInbox: vi.fn(),
 }))
 vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
 vi.mock('@/lib/request-origin', () => ({
@@ -213,6 +224,10 @@ it('hides and republishes from the same detail page', async () => {
     editor = { ...editor, status: data.status }
     return Promise.resolve()
   })
+  vi.mocked(publishInbox).mockImplementation(() => {
+    editor = { ...editor, status: 'published' }
+    return Promise.resolve(1)
+  })
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Move to inbox' }))
   expect(
@@ -222,6 +237,56 @@ it('hides and republishes from the same detail page', async () => {
   expect(
     await screen.findByRole('button', { name: 'Move to inbox' }),
   ).toBeTruthy()
+})
+it('asks before leaving the full page with unsaved changes', async () => {
+  const router = await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Unsaved' },
+  })
+  fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+  let confirm = await screen.findByRole('alertdialog', {
+    name: 'Discard changes?',
+  })
+  expect(router.state.location.pathname).toBe('/items/item')
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+    'Unsaved',
+  )
+  fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+  confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+})
+it('deletes from the full page without asking about unsaved changes', async () => {
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Unsaved' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Delete permanently' }),
+  )
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+})
+it('offers Discard on inbox items only and leaves the page after it', async () => {
+  vi.mocked(discardInbox).mockResolvedValue(1)
+  editor = { ...editor, status: 'inbox' }
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard item' }))
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Discard 1 item?',
+  })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+  expect(discardInbox).toHaveBeenCalledWith({ data: { ids: ['item'] } })
+})
+it('does not offer Discard on published items', async () => {
+  await open()
+  expect(screen.getByRole('button', { name: 'Delete item' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Discard item' })).toBeNull()
 })
 it('requires confirmation and navigates away only after deleting', async () => {
   await open()
@@ -237,6 +302,33 @@ it('requires confirmation and navigates away only after deleting', async () => {
   )
   expect(await screen.findByText('Gallery home')).toBeTruthy()
   expect(permanentlyDeleteItem).toHaveBeenCalledWith({ data: { id: 'item' } })
+  expect(deleteInbox).not.toHaveBeenCalled()
+})
+it('deletes an inbox item through the inbox action, reporting the server count', async () => {
+  const success = vi.spyOn(toast, 'success')
+  // The item was already gone, for example deleted from another tab.
+  vi.mocked(deleteInbox)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(0)
+  editor = { ...editor, status: 'inbox' }
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }))
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'Permanently delete this item?',
+  })
+  const confirm = within(dialog).getByRole('button', {
+    name: 'Delete permanently',
+  })
+  fireEvent.click(confirm)
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'Could not delete. Please try again.',
+  )
+  expect(success).not.toHaveBeenCalled()
+  fireEvent.click(confirm)
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+  expect(deleteInbox).toHaveBeenLastCalledWith({ data: { ids: ['item'] } })
+  expect(success).toHaveBeenCalledExactlyOnceWith('Deleted 0 items.')
+  expect(permanentlyDeleteItem).not.toHaveBeenCalled()
 })
 it('keeps the delete dialog open when deletion fails and allows a retry', async () => {
   vi.mocked(permanentlyDeleteItem)
