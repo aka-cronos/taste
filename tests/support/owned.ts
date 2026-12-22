@@ -1,27 +1,14 @@
 import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { waitForHydration } from './hydration'
 import { inboxCountTest, inboxWriterTest, test } from './inbox'
 
 /**
- * Waits until React has hydrated the item page's edit controls. The
- * server-rendered buttons are visible before React attaches their click
- * handlers, so waiting on a button's role is not enough: a tap on
- * `Move to inbox` or `Delete item` can land early and be dropped. Polling
- * for the `__reactProps$` key React sets on hydrated nodes closes that gap.
+ * Waits until the item page's edit controls answer taps, such as
+ * `Move to inbox` and `Delete item`.
  */
-export const waitForItemInteractivity = async (browser: Browser) => {
-  await expect
-    .poll(() =>
-      browser.evaluate(() => {
-        const button = document.querySelector('#edit button')
-        return (
-          button !== null &&
-          Object.keys(button).some(key => key.startsWith('__reactProps$'))
-        )
-      }),
-    )
-    .toBe(true)
-}
+export const waitForItemInteractivity = (browser: Browser) =>
+  waitForHydration(browser, '#edit button')
 
 const withOwnedPaths = (base: typeof test) =>
   base.extend<{ ownedPaths: string[] }>({

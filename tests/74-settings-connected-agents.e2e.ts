@@ -2,11 +2,13 @@ import type { Browser, WebApp, WebFixtures } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForHydration } from './support/hydration'
 import { test } from './support/inbox'
 import type { McpClient } from './support/mcp'
 import {
   connectMcpClient,
   disconnectAgents,
+  listTools,
   mcpClient,
   mcpClientTest,
   noAgentsTest,
@@ -47,20 +49,6 @@ async function useDisconnected(
   }
 }
 
-async function waitForHydration(browser: Browser, selector: string) {
-  await expect
-    .poll(() =>
-      browser.evaluate(sel => {
-        const node = document.querySelector(sel)
-        return (
-          node !== null &&
-          Object.keys(node).some(key => key.startsWith('__reactProps$'))
-        )
-      }, selector),
-    )
-    .toBe(true)
-}
-
 function agentRow(screen: Fixtures['screen'], agent: McpClient) {
   return screen.getByRole('listitem').filter({
     has: screen.getByText(agent.name, { exact: true }),
@@ -80,36 +68,10 @@ async function disconnect(
   await expect(agentRow(screen, agent)).toHaveCount(0)
 }
 
-function listTools(app: WebApp, token?: string) {
-  const headers = new Headers({
-    accept: 'application/json, text/event-stream',
-    'content-type': 'application/json',
-  })
-  if (token) {
-    headers.set('authorization', `Bearer ${token}`)
-  }
-  return fetch(`${app.baseUrl}/mcp`, {
-    body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
-    headers,
-    method: 'POST',
-  })
-}
-
-async function toolNames(response: Response) {
-  expect(response.status).toBe(200)
-  const text = await response.text()
-  const json = response.headers.get('content-type')?.includes('event-stream')
-    ? text
-        .split('\n')
-        .find(line => line.startsWith('data:'))
-        ?.slice(5)
-    : text
-  const { result } = expect(JSON.parse(json ?? 'null')).toMatchSchema(
-    z.object({
-      result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
-    }),
-  )
-  return result.tools.map(tool => tool.name)
+async function toolNames(app: WebApp, token: string) {
+  const { names, status } = await listTools(app, token)
+  expect(status).toBe(200)
+  return names
 }
 
 async function recordClipboard(browser: Browser) {
@@ -144,12 +106,10 @@ test.describe('Settings and connected MCP agents', () => {
       )
 
       expect((await listTools(app)).status).toBe(401)
-      const readTools = await toolNames(await listTools(app, read.accessToken))
+      const readTools = await toolNames(app, read.accessToken)
       expect(readTools).toContain('search_items')
       expect(readTools).not.toContain('save_item')
-      expect(
-        await toolNames(await listTools(app, write.accessToken)),
-      ).toContain('save_item')
+      expect(await toolNames(app, write.accessToken)).toContain('save_item')
     },
   )
 
@@ -244,7 +204,7 @@ test.describe('Settings and connected MCP agents', () => {
         firstAgent,
       )
 
-      await toolNames(await listTools(app, tokens.accessToken))
+      await toolNames(app, tokens.accessToken)
       await app.open('/settings')
       const row = agentRow(screen, firstAgent)
       await expect(row.getByText('Connected')).toBeVisible()
@@ -297,12 +257,12 @@ test.describe('Settings and connected MCP agents', () => {
         WRITE,
         otherAgent,
       )
-      await toolNames(await listTools(app, otherTokens.accessToken))
+      await toolNames(app, otherTokens.accessToken)
 
       await disconnect({ app, browser, screen }, firstAgent)
-      expect(
-        await toolNames(await listTools(app, otherTokens.accessToken)),
-      ).toContain('search_items')
+      expect(await toolNames(app, otherTokens.accessToken)).toContain(
+        'search_items',
+      )
       await expect(
         agentRow(screen, otherAgent).getByText('Connected'),
       ).toBeVisible()
@@ -315,7 +275,11 @@ test.describe('Settings and connected MCP agents', () => {
       session: 'owner',
     },
     async ({ firstAgent, app, browser, screen }) => {
-      await connectMcpClient({ app, browser, screen }, READ, firstAgent)
+      const old = await connectMcpClient(
+        { app, browser, screen },
+        READ,
+        firstAgent,
+      )
       await disconnect({ app, browser, screen }, firstAgent)
 
       const tokens = await connectMcpClient(
@@ -327,9 +291,8 @@ test.describe('Settings and connected MCP agents', () => {
       await expect(
         agentRow(screen, firstAgent).getByText('Pending'),
       ).toBeVisible()
-      expect(
-        await toolNames(await listTools(app, tokens.accessToken)),
-      ).toContain('search_items')
+      expect(await toolNames(app, tokens.accessToken)).toContain('search_items')
+      expect((await listTools(app, old.accessToken)).status).toBe(401)
       await browser.reload()
       await expect(
         agentRow(screen, firstAgent).getByText('Connected'),

@@ -226,18 +226,18 @@ export const noAgentsTest = inboxCountTest.extend<{ noAgents: undefined }>({
 })
 
 /** Sends one MCP request over the stateless HTTP transport. */
-export async function callMcp(
+export async function callMcp<Body = unknown>(
   app: WebApp,
-  accessToken: string,
+  accessToken: string | undefined,
   method: string,
   params: Record<string, unknown> = {},
-): Promise<{ body: unknown; status: number }> {
+): Promise<{ body: Body; status: number }> {
   const response = await fetch(`${app.baseUrl}/mcp`, {
     body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
     headers: {
       accept: 'application/json, text/event-stream',
-      authorization: `Bearer ${accessToken}`,
       'content-type': 'application/json',
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
     },
     method: 'POST',
   })
@@ -250,26 +250,29 @@ export async function callMcp(
         .map(line => line.slice('data:'.length))
         .join('')
     : text
-  return { body: JSON.parse(json), status: response.status }
+  return { body: JSON.parse(json) as Body, status: response.status }
 }
 
 /** Calls one MCP tool. */
-export async function callTool(
+export const callTool = (
   app: WebApp,
   accessToken: string,
   name: string,
   args: Record<string, unknown> = {},
-) {
-  const { body, status } = await callMcp(app, accessToken, 'tools/call', {
-    arguments: args,
-    name,
-  })
-  return {
-    body: body as {
-      result?: { content: { text: string }[]; isError?: boolean }
-    },
-    status,
-  }
+) =>
+  callMcp<{ result?: { content: { text: string }[]; isError?: boolean } }>(
+    app,
+    accessToken,
+    'tools/call',
+    { arguments: args, name },
+  )
+
+/** The status of `tools/list` and the tool names it returns; none on an error. */
+export async function listTools(app: WebApp, accessToken?: string) {
+  const { body, status } = await callMcp<{
+    result?: { tools: { name: string }[] }
+  }>(app, accessToken, 'tools/list')
+  return { names: body.result?.tools.map(tool => tool.name) ?? [], status }
 }
 
 /** Checks that a tool call succeeded and returns its parsed JSON text. */
