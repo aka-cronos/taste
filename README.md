@@ -23,14 +23,20 @@ The maintainer renders `.dev.vars` from `.dev.vars.tpl` with 1Password
 
 `pnpm dev` runs the app inside the Workers runtime with local D1 (`DB`) and R2
 (`BUCKET`) bindings. `GET /api/health` reports whether both are reachable.
-Stored images are served from R2 at `/media/<key>`: images of published items
-are public, images of inbox items are visible to the owner only. Media responses
-are not cached, so hiding or deleting an item takes effect on subsequent requests.
+Stored images and MP4 clips are served from R2 at `/media/<key>`: files of published
+items are public, files of inbox items are visible to the owner only. Media responses
+are not cached, so hiding or deleting an item takes effect on subsequent requests,
+and they support range requests, so clips can seek.
+
+An item holds up to 10 files, in order: PNG, JPEG, GIF or WebP images up to 10 MB and
+MP4 clips up to 15 MB. The first is its cover. For now only agents can save more than
+one, and the site shows an item's first image; showing every file is
+[#77](https://github.com/aka-cronos/taste/issues/77).
 
 Saving a PNG, JPEG or WebP image also stores two lighter WebP versions next to
 the original, each only when it is smaller: a preview (up to 800 px wide) for
 lists and a display version (up to 2048 px on its long edge) for the item's
-detail, where **Load original** shows the original. GIFs keep only the original.
+detail, where **Load original** shows the original. GIFs and MP4 clips keep only the original.
 The [Cloudflare Images](https://developers.cloudflare.com/images/) binding
 (`IMAGES`) makes them; `pnpm dev` simulates it offline and free of charge, without
 WebP animation or the exact quality.
@@ -79,7 +85,7 @@ Sign in and open an item to edit its title, description, note, tags and credit
 in place. Tag suggestions include existing inbox tags and are owner-only.
 Move an item to the inbox to hide it; its detail URL stays accessible to the
 owner, who can publish it again. Deleting an item requires confirmation and
-permanently removes its stored image or link cover with its lighter versions, tag links and search entry.
+permanently removes its stored files with their lighter versions, tag links and search entry.
 
 Group items by theme or project in **Collections**. Create one from the header
 link, then add items to it from their detail view; inbox items can be in
@@ -103,15 +109,22 @@ scopes. If a client reuses a saved read-only scope, recreate its connection or
 configure it to request `mcp:read mcp:write` explicitly.
 
 - `save_item` requires `type` (`image`, `link`, or `note`) and a non-empty
-  `description`. For a post, pass `sourceUrl` with `type: "link"`. For an image,
-  pass either `imageUrl` or raw `imageBase64` plus `imageContentType` (PNG, JPEG,
-  GIF, or WebP, up to 10 MB). For a note, pass `note`; cite sources with
+  `description`. For a post, pass `sourceUrl` with `type: "link"`. For its
+  files, on `image` and `link` items, pass `media`: up to 10 entries in order, each
+  a `url` or raw `base64` plus `contentType` (PNG, JPEG, GIF or WebP up to 10 MB,
+  MP4 up to 15 MB). Prefer `url`: base64 files travel together in one request, and a
+  Worker has 128 MB of memory. `imageUrl`, or `imageBase64` plus `imageContentType`,
+  is shorthand for one image on `image` items and cannot be combined with `media`.
+  One invalid file rejects the whole save. A link without `media` gets the page's own
+  cover. For a video over 15 MB, use `type: "link"` without `media`. For a note, pass `note`; cite sources with
   `creditUrl`. Notes reject `sourceUrl` so they cannot collide with saved links
   or images.
 - Optional metadata: `title`, `tags`, `creditAuthor`, `creditUrl`, and `note`.
   New items always enter the inbox with agent origin. Duplicates return
   `duplicate: true` and the existing item, merging tags while preserving its
-  metadata and visibility. Discarded sources are rejected.
+  metadata and visibility. An item is a duplicate when its `sourceUrl` or any of its
+  files is already saved. Discarded sources are rejected, any single file of a
+  discarded item included.
 - `update_item` takes `id` and any of `title`, `description`, `note`, `tags`,
   `creditAuthor`, or `creditUrl`. Only supplied fields change; `tags` replaces
   the tag list. Empty strings clear optional text and credit fields.
