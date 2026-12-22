@@ -220,6 +220,22 @@ describe('Settings', () => {
     expect(screen.getByText('Connected')).toBeTruthy()
   })
 
+  it('closes the confirmation even when the list cannot be refreshed', async () => {
+    agents = [pending]
+    vi.mocked(disconnectAgent).mockImplementation(() => {
+      vi.mocked(getAgents).mockRejectedValue(new Error('Offline'))
+      return Promise.resolve(undefined)
+    })
+    await openApp('/settings')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Disconnect Claude' }),
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByText('Pending')).toBeTruthy()
+  })
+
   it('keeps the agent and says so when disconnecting fails', async () => {
     agents = [pending]
     vi.mocked(disconnectAgent).mockRejectedValue(new Error('Offline'))
