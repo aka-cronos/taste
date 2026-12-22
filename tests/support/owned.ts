@@ -1,6 +1,6 @@
 import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { inboxCountTest, test } from './inbox'
+import { inboxCountTest, inboxWriterTest, test } from './inbox'
 
 /**
  * Waits until React has hydrated the item page's edit controls. The
@@ -61,6 +61,9 @@ const withOwnedPaths = (base: typeof test) =>
  * `ownedPaths` and the fixture deletes them afterwards, pass or fail.
  */
 export const ownedTest = withOwnedPaths(test)
+
+/** An `ownedTest` that moves its items into or out of the inbox. */
+export const ownedInboxWriterTest = withOwnedPaths(inboxWriterTest)
 
 /** An `ownedTest` that asserts the inbox count. */
 export const ownedInboxCountTest = withOwnedPaths(inboxCountTest)
