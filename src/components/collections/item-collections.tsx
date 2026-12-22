@@ -91,8 +91,8 @@ export function ItemCollections({
             {(values: ItemCollection[]) =>
               values.map(collection => (
                 <ComboboxChip
-                  aria-label={`Remove from ${collection.name}`}
                   key={collection.id}
+                  removeLabel={`Remove from ${collection.name}`}
                 >
                   {collection.name}
                 </ComboboxChip>

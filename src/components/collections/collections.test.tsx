@@ -507,9 +507,7 @@ it('adds an inbox item to two collections and removes it from one', async () => 
     ).toBe(false),
   )
   fireEvent.click(
-    within(screen.getByLabelText('Remove from One')).getByRole('button', {
-      hidden: true,
-    }),
+    screen.getByRole('button', { hidden: true, name: 'Remove from One' }),
   )
   await waitFor(async () => expect(await members()).toEqual([two]))
   expect(await test.store.get(beta.id)).toEqual(beta)
