@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForHydration } from './support/hydration'
 import { inboxWriterTest } from './support/inbox'
 import { callTool, mcpAccessToken, mcpClientTest } from './support/mcp'
 
@@ -132,13 +133,12 @@ describe('One item intake', { session: 'owner' }, () => {
         JSON.parse(duplicate.body.result?.content[0]?.text ?? 'null'),
       ).toMatchSchema(savedSchema)
       await app.open('/inbox')
-      await screen.getByRole('link', title).waitFor()
-      await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
-      await screen
+      const discard = screen
         .getByRole('listitem')
         .filter({ has: screen.getByRole('link', title) })
         .getByRole('button', 'Discard')
-        .tap()
+      await waitForHydration(browser, `[aria-label="Select ${title}"]`)
+      await discard.tap()
       await screen.getByRole('alertdialog').getByRole('button', 'Discard').tap()
       await screen.getByRole('link', title).waitFor({ state: 'hidden' })
       const rejected = await callTool(app, token, 'save_item', input)

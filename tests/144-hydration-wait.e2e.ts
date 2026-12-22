@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import {
+  clientEntry,
+  holdResponse,
+  waitForHydration,
+} from './support/hydration'
 import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -19,11 +24,9 @@ describe('controls before hydration', { session: 'owner' }, () => {
         .getByRole('listitem')
         .filter({ has: screen.getByRole('link', label) })
         .getByRole('button', 'Discard')
-      const clientEntry = '**/@id/virtual:tanstack-start-dev-client-entry'
-      const { promise: released, resolve: release } =
-        Promise.withResolvers<void>()
+      const { pending, release } = holdResponse()
       await browser.route(clientEntry, async route => {
-        await released
+        await pending
         await route.continue()
       })
 
@@ -34,6 +37,7 @@ describe('controls before hydration', { session: 'owner' }, () => {
         let tapped = false
         await Promise.all([
           (async () => {
+            await waitForHydration(browser, `[aria-label="Select ${label}"]`)
             await discard.tap()
             tapped = true
           })(),

@@ -2,13 +2,12 @@ import { randomBytes } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { test } from '@e2e-dev/web'
 import { credentials, expect } from 'e2e'
-import { holdResponse } from './support/hydration'
+import { clientEntry, holdResponse } from './support/hydration'
 import { mcpClientTest, startAuthorization } from './support/mcp'
 import { ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 async function openWithoutHydration(browser: Browser, url: string) {
-  const clientEntry = '**/@id/virtual:tanstack-start-dev-client-entry'
   let blockedScript = false
   await browser.route(clientEntry, async route => {
     await route.abort()

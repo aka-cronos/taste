@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForEditForm } from './support/hydration'
 import { ownedTest } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -48,7 +49,7 @@ describe('dependency refactor user paths', { session: 'owner' }, () => {
       ownedPaths.push(await publishNote({ app, screen }, labels[0]))
       ownedPaths.push(await publishNote({ app, screen }, labels[1]))
       await app.open(`${ownedPaths[0]}?edit=true`)
-      await screen.getByRole('textbox', 'Title').waitFor()
+      await waitForEditForm(screen)
       const edited = `Edited ${labels[0]}`
 
       await screen.getByRole('textbox', 'Title').fill(edited)

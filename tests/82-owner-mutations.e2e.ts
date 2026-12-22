@@ -3,6 +3,7 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { credentials, expect } from 'e2e'
+import { waitForEditForm, waitForHydration } from './support/hydration'
 import {
   inboxCountTest,
   inboxLinkWithCount,
@@ -10,6 +11,7 @@ import {
   readInboxCount,
   test,
 } from './support/inbox'
+import { waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
@@ -22,27 +24,24 @@ type OwnedUi = Ui & { ownedItems: OwnedItem[] }
 
 const inboxLink = /^Inbox,/u
 
-// Opens a page and waits for the network to settle before checking its controls.
-async function open({ app, browser }: Ui, path: string) {
-  await browser.goto(new URL(path, app.baseUrl).href, {
-    waitUntil: 'networkidle',
-  })
-}
-
 async function removeOwnedItem(ui: Ui, item: OwnedItem) {
   const { screen } = ui
-  await open(ui, item.path)
+  await ui.app.open(item.path)
   if (!(await screen.getByRole('heading', 'Item not found').isVisible())) {
-    await screen.getByRole('button', 'Delete item').waitFor()
+    await waitForItemInteractivity(ui.browser)
     await screen.getByRole('button', 'Delete item').tap()
     await screen.getByRole('button', 'Delete permanently').tap()
     await screen.getByRole('alertdialog').waitFor({ state: 'hidden' })
     await screen.getByRole('button', 'Add item').waitFor()
   }
   if (item.discardedLabel) {
-    await open(ui, '/inbox/discarded')
+    await ui.app.open('/inbox/discarded')
     const forget = screen.getByRole('button', `Forget ${item.discardedLabel}`)
     if (await forget.isVisible()) {
+      await waitForHydration(
+        ui.browser,
+        `[aria-label="Forget ${item.discardedLabel}"]`,
+      )
       await forget.tap()
       await forget.waitFor({ state: 'hidden' })
     }
@@ -79,9 +78,7 @@ const ownedInboxWriterTest = withOwnedItems(inboxWriterTest)
 const ownedInboxCountTest = withOwnedItems(inboxCountTest)
 
 async function publishOwnedNote(ui: OwnedUi, label: string) {
-  const path = await publishNote(ui, label, {
-    open: target => open(ui, target),
-  })
+  const path = await publishNote(ui, label)
   ui.ownedItems.push({ path })
   return path
 }
@@ -91,7 +88,7 @@ async function publishOwnedNote(ui: OwnedUi, label: string) {
 async function publishLink(ui: OwnedUi, label: string) {
   const { screen } = ui
   const source = `https://example.com/?verification82=${randomUUID()}`
-  await open(ui, '/?add=true')
+  await ui.app.open('/?add=true')
   await screen.getByRole('dialog', 'Add item').waitFor()
   await screen.getByRole('textbox', 'URL').fill(source)
   await screen.getByRole('textbox', 'Description').fill(label)
@@ -106,7 +103,8 @@ async function publishLink(ui: OwnedUi, label: string) {
     throw new Error(`Published link ${label} has no detail link`)
   }
   ui.ownedItems.push({ path, discardedLabel: label })
-  await open(ui, `${path}?edit=true`)
+  await ui.app.open(`${path}?edit=true`)
+  await waitForEditForm(screen)
   await screen.getByRole('textbox', 'Title').fill(label)
   await screen.getByRole('button', 'Save changes').tap()
   await screen.getByRole('heading', label).waitFor()
@@ -115,9 +113,17 @@ async function publishLink(ui: OwnedUi, label: string) {
 
 async function moveToInbox(ui: Ui, path: string) {
   const { screen } = ui
-  await open(ui, path)
+  await ui.app.open(path)
+  await waitForItemInteractivity(ui.browser)
   await screen.getByRole('button', 'Move to inbox').tap()
   await screen.getByText('Inbox · only you can see this').waitFor()
+}
+
+// The item page asks the server for its collections once it hydrates. Ending
+// the session has to come after that answer, or it is the one the test reads.
+async function waitForItemSettled({ browser, screen }: Ui) {
+  await waitForItemInteractivity(browser)
+  await expect(screen.getByPlaceholder('Loading…')).toBeHidden()
 }
 
 function inboxRow(screen: Screen, label: string) {
@@ -133,7 +139,8 @@ describe('owner actions', { session: 'owner' }, () => {
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
       const path = await publishOwnedNote(ui, `Visibility 82 ${randomUUID()}`)
-      await open(ui, path)
+      await ui.app.open(path)
+      await waitForItemInteractivity(browser)
       const before = await readInboxCount(screen)
 
       await screen.getByRole('button', 'Move to inbox').tap()
@@ -157,10 +164,11 @@ describe('owner actions', { session: 'owner' }, () => {
       ] as const
       await moveToInbox(ui, await publishOwnedNote(ui, labels[0]))
       await moveToInbox(ui, await publishOwnedNote(ui, labels[1]))
-      await open(ui, '/inbox')
-      await inboxRow(screen, labels[1]).waitFor()
+      await ui.app.open('/inbox')
+      const first = screen.getByRole('checkbox', `Select ${labels[0]}`)
+      await waitForHydration(browser, `[aria-label="Select ${labels[0]}"]`)
 
-      await screen.getByRole('checkbox', `Select ${labels[0]}`).check()
+      await first.check()
       await screen.getByRole('checkbox', `Select ${labels[1]}`).check()
       await screen.getByRole('button', 'Publish selected').tap()
 
@@ -181,10 +189,11 @@ describe('owner actions', { session: 'owner' }, () => {
       const label = `Discard 82 ${randomUUID()}`
       await moveToInbox(ui, await publishOwnedNote(ui, keep))
       await moveToInbox(ui, await publishLink(ui, label))
-      await open(ui, '/inbox')
-      await inboxRow(screen, label).waitFor()
+      await ui.app.open('/inbox')
+      const discard = inboxRow(screen, label).getByRole('button', 'Discard')
+      await waitForHydration(browser, `[aria-label="Select ${label}"]`)
 
-      await inboxRow(screen, label).getByRole('button', 'Discard').tap()
+      await discard.tap()
       await screen
         .getByRole('alertdialog', 'Discard 1 item?')
         .getByRole('button', 'Discard')
@@ -210,10 +219,11 @@ describe('owner actions', { session: 'owner' }, () => {
       const label = `Delete 82 ${randomUUID()}`
       await moveToInbox(ui, await publishOwnedNote(ui, keep))
       await moveToInbox(ui, await publishOwnedNote(ui, label))
-      await open(ui, '/inbox')
-      await inboxRow(screen, label).waitFor()
+      await ui.app.open('/inbox')
+      const remove = inboxRow(screen, label).getByRole('button', 'Delete')
+      await waitForHydration(browser, `[aria-label="Select ${label}"]`)
 
-      await inboxRow(screen, label).getByRole('button', 'Delete').tap()
+      await remove.tap()
       await screen
         .getByRole('alertdialog', 'Delete 1 item?')
         .getByRole('button', 'Delete permanently')
@@ -232,16 +242,20 @@ describe('owner actions', { session: 'owner' }, () => {
       const ui = { app, browser, ownedItems, screen }
       const label = `Forget 82 ${randomUUID()}`
       await moveToInbox(ui, await publishLink(ui, label))
-      await open(ui, '/inbox')
-      await inboxRow(screen, label).getByRole('button', 'Discard').tap()
+      await ui.app.open('/inbox')
+      const discard = inboxRow(screen, label).getByRole('button', 'Discard')
+      await waitForHydration(browser, `[aria-label="Select ${label}"]`)
+      await discard.tap()
       await screen
         .getByRole('alertdialog', 'Discard 1 item?')
         .getByRole('button', 'Discard')
         .tap()
       await screen.getByText('Discarded 1 item.').waitFor()
-      await open(ui, '/inbox/discarded')
+      await ui.app.open('/inbox/discarded')
+      const forget = screen.getByRole('button', `Forget ${label}`)
+      await waitForHydration(browser, `[aria-label="Forget ${label}"]`)
 
-      await screen.getByRole('button', `Forget ${label}`).tap()
+      await forget.tap()
 
       await expect(
         screen.getByText('Forgot 1 item. Agents can save it again.'),
@@ -253,10 +267,9 @@ describe('owner actions', { session: 'owner' }, () => {
 
   test('the add form shows a validation error under its field', async ({
     app,
-    browser,
     screen,
   }) => {
-    await open({ app, browser, screen }, '/?add=true')
+    await app.open('/?add=true')
     await screen.getByRole('dialog', 'Add item').waitFor()
 
     await screen.getByRole('textbox', 'URL').fill('not a url')
@@ -276,7 +289,8 @@ describe('owner actions', { session: 'owner' }, () => {
       const before = `Edit 82 before ${randomUUID()}`
       const after = `Edit 82 after ${randomUUID()}`
       const path = await publishOwnedNote(ui, before)
-      await open(ui, `${path}?edit=true`)
+      await ui.app.open(`${path}?edit=true`)
+      await waitForEditForm(screen)
 
       await screen.getByRole('textbox', 'Title').fill(after)
       await screen.getByRole('button', 'Save changes').tap()
@@ -293,8 +307,8 @@ describe('owner actions', { session: 'owner' }, () => {
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
       const label = `Expired mutation 82 ${randomUUID()}`
-      await open(ui, await publishOwnedNote(ui, label))
-      await screen.getByRole('button', 'Move to inbox').waitFor()
+      await ui.app.open(await publishOwnedNote(ui, label))
+      await waitForItemSettled(ui)
       await browser.clearCookies()
 
       const [response] = await Promise.all([
@@ -315,11 +329,10 @@ describe('owner actions', { session: 'owner' }, () => {
     'a 401 from an owner query ends the session',
     async ({ app, browser, ownedItems, screen }) => {
       const ui = { app, browser, ownedItems, screen }
-      await open(
-        ui,
+      await ui.app.open(
         await publishOwnedNote(ui, `Expired query 82 ${randomUUID()}`),
       )
-      await screen.getByRole('button', 'Move to inbox').waitFor()
+      await waitForItemSettled(ui)
       await browser.clearCookies()
 
       const [response] = await Promise.all([
@@ -343,14 +356,16 @@ test('signing out removes owner controls and guards the inbox', async ({
   browser,
   screen,
 }) => {
-  await open({ app, browser, screen }, '/test-login')
+  await app.open('/test-login')
   await screen
     .getByLabel('Test login password')
     .fill(credentials.user('owner').password)
   await screen.getByRole('button', 'Sign in as test owner').tap()
   await screen.getByRole('heading', 'Inbox').waitFor()
 
-  await screen.getByRole('button', 'Sign out').tap()
+  const signOut = screen.getByRole('button', 'Sign out')
+  await waitForHydration(browser, 'header button')
+  await signOut.tap()
 
   await expect(screen.getByRole('button', 'Sign in')).toBeVisible()
   await expect(
