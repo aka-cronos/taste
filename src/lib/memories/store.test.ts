@@ -183,6 +183,49 @@ describe('reviewing the inbox', () => {
     await memories.edit(id, draft('neon'))
     expect((await memories.profile()).notMyTaste).toEqual([])
   })
+
+  describe('with an inbox memory edited to a discarded text', () => {
+    let id: string
+    beforeEach(async () => {
+      at(1000)
+      const rejected = await memories.save(draft('Warm palettes'), 'agent')
+      await memories.discard([rejected.id])
+      ;({ id } = await memories.save(draft('Big type'), 'agent'))
+      await memories.edit(id, draft('WARM palettes'))
+    })
+
+    it('keeps the discard, also after the memory is deleted', async () => {
+      expect((await memories.profile()).notMyTaste).toEqual(['Warm palettes'])
+      expect(await memories.remove([id])).toBe(1)
+      expect((await memories.profile()).notMyTaste).toEqual(['Warm palettes'])
+      await expect(
+        memories.save(draft('Warm palettes'), 'agent'),
+      ).rejects.toThrow('discarded')
+    })
+
+    it('forgets only that discard when the memory is published', async () => {
+      const other = await memories.save(draft('Neon'), 'agent')
+      await memories.discard([other.id])
+      expect(await memories.publish([id])).toBe(1)
+      expect(await memories.profile()).toMatchObject({
+        memories: [{ id, text: 'WARM palettes' }],
+        notMyTaste: ['Neon'],
+      })
+    })
+
+    it('renews the discard when the memory is discarded', async () => {
+      at(2000)
+      const other = await memories.save(draft('Neon'), 'agent')
+      await memories.discard([other.id])
+      at(3000)
+      expect(await memories.discard([id])).toBe(1)
+      expect(await memories.list('inbox')).toEqual([])
+      expect((await memories.profile()).notMyTaste).toEqual([
+        'WARM palettes',
+        'Neon',
+      ])
+    })
+  })
 })
 
 describe('the taste profile', () => {

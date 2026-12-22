@@ -20,7 +20,7 @@ A free, flat label on items. A tag is its normalized name (trimmed, lowercased, 
 A named group of items that the owner curates around a theme or project, with an optional description. Unlike a tag, it exists without items and never changes them: an item can be in many collections, whatever its status, and each **membership** records when the item was added. Collections are private: only the owner knows they exist.
 
 **Memory**:
-A short insight about the owner's taste, with up to 5 items as **evidence**. Agents propose memories, which wait in the inbox; the owner's own are published at once. Two memories with the same text, ignoring case and spacing, are one. Deleting an evidence item removes it from the memory, which stays. Discarding a memory (inbox only) keeps its text, so agents cannot propose it again unless the owner writes it. Memories are private to the owner and their agents.
+A short insight about the owner's taste, with up to 5 items as **evidence**. Agents propose memories, which wait in the inbox; the owner's own are published at once. Two memories with the same text, ignoring case and spacing, are one. Deleting an evidence item removes it from the memory, which stays. Discarding a memory (inbox only) keeps its text, so agents cannot propose it again unless the owner publishes that text. Memories are private to the owner and their agents.
 
 **Taste profile**:
 The owner's published memories. Agents read it before curating, together with the insights the owner discarded last.

@@ -10,7 +10,8 @@ import type {
 /**
  * The Memory store: every read and write of memories, their evidence and
  * their discards in D1. Two memories with the same normalized text are the
- * same memory, and a memory never shares its text with a discard.
+ * same memory. A published memory never shares its text with a discard; an
+ * inbox memory the owner edited can, until they publish or discard it.
  *
  * Memories are private, so only owner-only code and the owner's agents may
  * call it.
@@ -93,13 +94,15 @@ function errorFor({ discarded, duplicate, missing }: Blockers) {
 }
 
 const SELECTED = 'id IN (SELECT value FROM json_each(?1))'
+const INBOX_SELECTED = `FROM memories WHERE status = 'inbox' AND ${SELECTED}`
 
 /** Reads and writes of the owner's memories. */
 export function ownerMemories(db: D1Database) {
   /**
    * Runs the statement that writes the memory's row, then replaces its
-   * evidence and forgets a discard of its text. One batch checks and writes,
-   * so concurrent writes, discards and item deletions cannot get in between.
+   * evidence and, when the memory is published, forgets a discard of its
+   * text. One batch checks and writes, so concurrent writes, discards and item
+   * deletions cannot get in between.
    */
   async function write(
     id: string,
@@ -121,7 +124,9 @@ export function ownerMemories(db: D1Database) {
         .prepare(`${row.sql} AND ${ALLOWED}`)
         .bind(...params, text, Date.now(), ...row.values),
       allowed(`DELETE FROM memory_discards
-        WHERE normalized_text = ?2 AND ${EXISTING}`),
+        WHERE normalized_text = ?2 AND EXISTS (
+          SELECT 1 FROM memories WHERE id = ?1 AND status = 'published'
+        )`),
       allowed('DELETE FROM memory_evidence WHERE memory_id = ?1'),
       allowed(`INSERT INTO memory_evidence (memory_id, item_id, position)
         SELECT ?1, value, key FROM json_each(?3) WHERE ${EXISTING}`),
@@ -191,7 +196,8 @@ export function ownerMemories(db: D1Database) {
 
     /**
      * Replaces a memory's text and evidence, for the owner; its status stays.
-     * Throws a MemoryError when it cannot be changed.
+     * Only a published memory removes a discard of its new text. Throws a
+     * MemoryError when it cannot be changed.
      */
     edit(id: string, draft: MemoryDraft): Promise<Memory> {
       return write(
@@ -206,15 +212,24 @@ export function ownerMemories(db: D1Database) {
       )
     },
 
-    /** Publishes inbox memories. Returns how many were published. */
+    /**
+     * Publishes inbox memories and removes the discards of their texts.
+     * Returns how many were published.
+     */
     async publish(ids: readonly string[]): Promise<number> {
-      const { results } = await db
-        .prepare(`UPDATE memories SET status = 'published', updated_at = ?2,
-          published_at = ?2 WHERE status = 'inbox' AND ${SELECTED}
-          RETURNING id`)
-        .bind(JSON.stringify(ids), Date.now())
-        .all()
-      return results.length
+      const json = JSON.stringify(ids)
+      const [, published] = await db.batch([
+        db
+          .prepare(`DELETE FROM memory_discards WHERE normalized_text IN (
+            SELECT normalized_text ${INBOX_SELECTED})`)
+          .bind(json),
+        db
+          .prepare(`UPDATE memories SET status = 'published', updated_at = ?2,
+            published_at = ?2 WHERE status = 'inbox' AND ${SELECTED}
+            RETURNING id`)
+          .bind(json, Date.now()),
+      ])
+      return published?.results.length ?? 0
     },
 
     /**
@@ -224,14 +239,15 @@ export function ownerMemories(db: D1Database) {
      */
     async discard(ids: readonly string[]): Promise<number> {
       const json = JSON.stringify(ids)
-      const inbox = `FROM memories WHERE status = 'inbox' AND ${SELECTED}`
       const [, deleted] = await db.batch([
         db
           .prepare(`INSERT INTO memory_discards
               (text, normalized_text, discarded_at)
-            SELECT text, normalized_text, ?2 ${inbox}`)
+            SELECT text, normalized_text, ?2 ${INBOX_SELECTED}
+            ON CONFLICT (normalized_text) DO UPDATE
+            SET text = excluded.text, discarded_at = excluded.discarded_at`)
           .bind(json, Date.now()),
-        db.prepare(`DELETE ${inbox} RETURNING id`).bind(json),
+        db.prepare(`DELETE ${INBOX_SELECTED} RETURNING id`).bind(json),
       ])
       return deleted?.results.length ?? 0
     },
