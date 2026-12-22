@@ -12,9 +12,12 @@ import {
 import {
   saveItemSchema,
   saveMcpItem,
+  saveMcpMemory,
+  saveMemorySchema,
   updateItemSchema,
   updateMcpItem,
 } from '@/lib/mcp/write'
+import { ownerMemories } from '@/lib/memories/store'
 
 const IMAGE_URLS = new Set(['displayUrl', 'previewUrl', 'url'])
 
@@ -30,8 +33,8 @@ function result(value: unknown, origin: string) {
 }
 
 /**
- * The MCP server for the owner's items. Write tools are offered only when
- * the access token grants writes.
+ * The MCP server for the owner's items and memories. Write tools are offered
+ * only when the access token grants writes.
  */
 export function createTools(
   storage: IntakeStorage,
@@ -112,6 +115,16 @@ export function createTools(
         },
         async () => result(await items.tags(), origin),
       )
+      server.registerTool(
+        'get_taste_profile',
+        {
+          annotations,
+          description:
+            'Get what is known about the owner’s taste: memories (short insights the owner approved, each with the ids of the items that show it as evidence) and notMyTaste (insights the owner discarded lately). Call this before curating. Call get_item on an evidence id only when you need to see an example.',
+          inputSchema: z.object({}),
+        },
+        async () => result(await ownerMemories(storage.db).profile(), origin),
+      )
       registerReadPrompts(server)
       if (writes) {
         server.registerTool(
@@ -143,6 +156,20 @@ export function createTools(
             inputSchema: updateItemSchema,
           },
           async input => result(await updateMcpItem(items, input), origin),
+        )
+        server.registerTool(
+          'save_memory',
+          {
+            annotations: {
+              destructiveHint: false,
+              openWorldHint: false,
+              readOnlyHint: false,
+            },
+            description:
+              'Propose a memory: one short insight about the owner’s taste. Call it when you notice a pattern backed by at least 2 saved items, and cite those items as evidence. Call get_taste_profile first and skip insights it already covers. The memory waits in the owner’s inbox for approval. Rejected when the same text is already saved or the owner discarded it; do not reword and retry. Cannot edit or delete memories.',
+            inputSchema: saveMemorySchema,
+          },
+          async input => result(await saveMcpMemory(storage.db, input), origin),
         )
       }
       return server

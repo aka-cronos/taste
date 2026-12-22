@@ -239,13 +239,15 @@ describe('private MCP OAuth', () => {
         .sort(),
     ).toEqual([
       'get_item',
+      'get_taste_profile',
       'list_tags',
       'save_item',
+      'save_memory',
       'search_items',
       'update_item',
     ])
   })
-  it('completes PKCE consent and calls all three tools with private search and absolute images', async () => {
+  it('completes PKCE consent and calls the read tools with private search and absolute images', async () => {
     const state = await setup()
     const store = ownerItems(state)
     const hidden = await addItem(store, {
@@ -264,7 +266,7 @@ describe('private MCP OAuth', () => {
       ).result.tools
         .map((tool: { name: string }) => tool.name)
         .sort(),
-    ).toEqual(['get_item', 'list_tags', 'search_items'])
+    ).toEqual(['get_item', 'get_taste_profile', 'list_tags', 'search_items'])
     for (const [name, args] of [
       [
         'search_items',
@@ -369,6 +371,7 @@ describe('private MCP OAuth', () => {
     )
     expect(listed.result.tools?.map(tool => tool.name).sort()).toEqual([
       'get_item',
+      'get_taste_profile',
       'list_tags',
       'search_items',
     ])
@@ -629,8 +632,10 @@ describe('private MCP OAuth', () => {
         .sort(),
     ).toEqual([
       'get_item',
+      'get_taste_profile',
       'list_tags',
       'save_item',
+      'save_memory',
       'search_items',
       'update_item',
     ])

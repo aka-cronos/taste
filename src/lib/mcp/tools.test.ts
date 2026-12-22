@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
+import { ownerMemories } from '@/lib/memories/store'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket, fakeImages, imageOf, shrinkingImages } from '@/test/items'
 
@@ -28,10 +29,14 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-async function tool<T>(name: string, args: object = {}): Promise<T> {
+async function tool<T>(
+  name: string,
+  args: object = {},
+  writes = true,
+): Promise<T> {
   const response = await createTools({ bucket, db, images }, ORIGIN, {
     fetchUrl,
-    writes: true,
+    writes,
   }).fetch(
     new Request(`${ORIGIN}/mcp`, {
       body: JSON.stringify({
@@ -57,8 +62,12 @@ async function tool<T>(name: string, args: object = {}): Promise<T> {
       method: 'POST',
     }),
   )
-  const { result } = (await response.json()) as {
+  const { error, result } = (await response.json()) as {
+    error?: { message: string }
     result: { content: { text: string }[]; isError?: boolean }
+  }
+  if (error) {
+    throw new Error(error.message)
   }
   const text = result.content[0]?.text ?? ''
   if (result.isError) {
@@ -234,5 +243,82 @@ describe('MCP item tools', () => {
       ),
       url: `${ORIGIN}/media/items/${item.id}`,
     })
+  })
+})
+
+describe('MCP memory tools', () => {
+  const saveNote = async (note: string) =>
+    (await tool<Saved>('save_item', { description: note, note, type: 'note' }))
+      .item.id
+
+  it('save_memory proposes a memory with evidence to the inbox', async () => {
+    const evidence = [await saveNote('One'), await saveNote('Two')]
+    const memory = await tool<{ id: string }>('save_memory', {
+      evidence,
+      text: ' Warm palettes ',
+    })
+    expect(memory).toMatchObject({
+      evidence,
+      origin: 'agent',
+      publishedAt: null,
+      status: 'inbox',
+      text: 'Warm palettes',
+    })
+    // The owner has not approved it yet.
+    expect(await tool('get_taste_profile')).toEqual({
+      memories: [],
+      notMyTaste: [],
+    })
+    await ownerMemories(db).publish([memory.id])
+    expect(await tool('get_taste_profile', {}, false)).toEqual({
+      memories: [
+        {
+          createdAt: expect.any(Number),
+          evidence,
+          id: memory.id,
+          text: 'Warm palettes',
+        },
+      ],
+      notMyTaste: [],
+    })
+  })
+
+  it('save_memory says why it rejects a memory', async () => {
+    const { id } = await tool<{ id: string }>('save_memory', { text: 'Neon' })
+    await expect(tool('save_memory', { text: 'NEON' })).rejects.toThrow(
+      'This memory is already waiting in the inbox.',
+    )
+    await ownerMemories(db).discard([id])
+    await expect(tool('save_memory', { text: ' neon ' })).rejects.toThrow(
+      'The owner discarded this memory',
+    )
+    await expect(
+      tool('save_memory', { evidence: ['nope'], text: 'Warm' }),
+    ).rejects.toThrow('These evidence items do not exist: nope.')
+    await expect(
+      tool('save_memory', { text: 'a'.repeat(501) }),
+    ).rejects.toThrow('500 characters')
+    await expect(
+      tool('save_memory', { status: 'published', text: 'Warm' }),
+    ).rejects.toThrow('status')
+    expect(await tool('get_taste_profile')).toEqual({
+      memories: [],
+      notMyTaste: ['Neon'],
+    })
+  })
+
+  it('save_memory hides internal errors', async () => {
+    vi.spyOn(console, 'error').mockReturnValueOnce()
+    vi.spyOn(db, 'batch').mockRejectedValueOnce(new Error('D1_ERROR: secret'))
+    await expect(tool('save_memory', { text: 'Warm' })).rejects.toThrow(
+      'Could not save the memory. Try again.',
+    )
+  })
+
+  it('save_memory needs write access', async () => {
+    await expect(tool('save_memory', { text: 'Warm' }, false)).rejects.toThrow(
+      'save_memory',
+    )
+    expect(await ownerMemories(db).list('inbox')).toEqual([])
   })
 })
