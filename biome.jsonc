@@ -30,8 +30,7 @@
   "linter": {
     "rules": {
       "nursery": {
-        // Warn until #90 removes the existing casts, then error.
-        "noUnsafeTypeAssertion": "warn"
+        "noUnsafeTypeAssertion": "error"
       },
       "performance": {
         // Inline handlers on JSX props are standard in React and Base UI.
