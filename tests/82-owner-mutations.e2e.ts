@@ -4,78 +4,21 @@ import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { credentials, expect } from 'e2e'
 import { waitForEditForm, waitForHydration } from './support/hydration'
+import { inboxLinkWithCount, readInboxCount, test } from './support/inbox'
+import type { OwnedItem } from './support/owned'
 import {
-  inboxCountTest,
-  inboxLinkWithCount,
-  inboxWriterTest,
-  readInboxCount,
-  test,
-} from './support/inbox'
-import { waitForItemInteractivity } from './support/owned'
+  ownedInboxCountTest,
+  ownedInboxWriterTest,
+  ownedTest,
+  waitForItemInteractivity,
+} from './support/owned'
 import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type Screen = Ui['screen']
-interface OwnedItem {
-  discardedLabel?: string
-  path: string
-}
 type OwnedUi = Ui & { ownedItems: OwnedItem[] }
 
 const inboxLink = /^Inbox,/u
-
-async function removeOwnedItem(ui: Ui, item: OwnedItem) {
-  const { screen } = ui
-  await ui.app.open(item.path)
-  if (!(await screen.getByRole('heading', 'Item not found').isVisible())) {
-    await waitForItemInteractivity(ui.browser)
-    await screen.getByRole('button', 'Delete item').tap()
-    await screen.getByRole('button', 'Delete permanently').tap()
-    await screen.getByRole('alertdialog').waitFor({ state: 'hidden' })
-    await screen.getByRole('button', 'Add item').waitFor()
-  }
-  if (item.discardedLabel) {
-    await ui.app.open('/inbox/discarded')
-    const forget = screen.getByRole('button', `Forget ${item.discardedLabel}`)
-    if (await forget.isVisible()) {
-      await waitForHydration(
-        ui.browser,
-        `[aria-label="Forget ${item.discardedLabel}"]`,
-      )
-      await forget.tap()
-      await forget.waitFor({ state: 'hidden' })
-    }
-  }
-}
-
-const withOwnedItems = (base: typeof test) =>
-  base.extend<{ ownedItems: OwnedItem[] }>({
-    ownedItems: async ({ app, browser, screen }, use) => {
-      const items: OwnedItem[] = []
-      const cookies = await browser.cookies()
-      try {
-        await use(items)
-      } finally {
-        await browser.setCookies(cookies)
-        const removeNext = async (index: number): Promise<void> => {
-          const item = items[index]
-          if (!item) {
-            return
-          }
-          try {
-            await removeOwnedItem({ app, browser, screen }, item)
-          } finally {
-            await removeNext(index + 1)
-          }
-        }
-        await removeNext(0)
-      }
-    },
-  })
-
-const ownedTest = withOwnedItems(test)
-const ownedInboxWriterTest = withOwnedItems(inboxWriterTest)
-const ownedInboxCountTest = withOwnedItems(inboxCountTest)
 
 async function publishOwnedNote(ui: OwnedUi, label: string) {
   const path = await publishNote(ui, label)

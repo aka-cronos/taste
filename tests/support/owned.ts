@@ -1,5 +1,5 @@
-import type { Browser } from '@e2e-dev/web'
-import { expect } from 'e2e'
+import type { Browser, WebFixtures } from '@e2e-dev/web'
+import type { TestFixtures } from 'e2e'
 import { waitForHydration } from './hydration'
 import { inboxCountTest, inboxWriterTest, test } from './inbox'
 
@@ -10,47 +10,105 @@ import { inboxCountTest, inboxWriterTest, test } from './inbox'
 export const waitForItemInteractivity = (browser: Browser) =>
   waitForHydration(browser, '#edit button')
 
-const withOwnedPaths = (base: typeof test) =>
-  base.extend<{ ownedPaths: string[] }>({
+type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
+
+/** An item a test created and its fixture removes. */
+export interface OwnedItem {
+  /**
+   * The label `/inbox/discarded` shows for the item, when the test discards
+   * it and it leaves a record there. Items without a source or an image leave
+   * none.
+   */
+  discardedLabel?: string
+  path: string
+}
+
+const removeOwnedItem = async (
+  { app, browser, screen }: Ui,
+  { discardedLabel, path }: OwnedItem,
+) => {
+  await app.open(path)
+  if (!(await screen.getByRole('heading', 'Item not found').isVisible())) {
+    await waitForItemInteractivity(browser)
+    await screen.getByRole('button', 'Delete item').tap()
+    await screen.getByRole('button', 'Delete permanently').tap()
+    await screen.getByRole('alertdialog').waitFor({ state: 'hidden' })
+    await screen.getByRole('button', 'Add item').waitFor()
+  }
+  if (discardedLabel) {
+    await app.open('/inbox/discarded')
+    const forget = screen.getByRole('button', `Forget ${discardedLabel}`)
+    if (await forget.isVisible()) {
+      await waitForHydration(browser, `[aria-label="Forget ${discardedLabel}"]`)
+      await forget.tap()
+      await forget.waitFor({ state: 'hidden' })
+    }
+  }
+}
+
+/**
+ * Runs `body`, then removes the items `owned` returns, pass or fail. Restores
+ * the cookies first, for tests that end the session, and goes on to the next
+ * item when one fails.
+ */
+const removingOwned = async (
+  ui: Ui,
+  owned: () => readonly OwnedItem[],
+  body: () => Promise<void>,
+) => {
+  const cookies = await ui.browser.cookies()
+  try {
+    await body()
+  } finally {
+    await ui.browser.setCookies(cookies)
+    const items = owned()
+    const removeNext = async (index: number): Promise<void> => {
+      const item = items[index]
+      if (!item) {
+        return
+      }
+      try {
+        await removeOwnedItem(ui, item)
+      } finally {
+        await removeNext(index + 1)
+      }
+    }
+    await removeNext(0)
+  }
+}
+
+const withOwnedItems = (base: typeof test) =>
+  base.extend<{ ownedItems: OwnedItem[]; ownedPaths: string[] }>({
+    ownedItems: async ({ app, browser, screen }, use) => {
+      const items: OwnedItem[] = []
+      await removingOwned(
+        { app, browser, screen },
+        () => items,
+        () => use(items),
+      )
+    },
     ownedPaths: async ({ app, browser, screen }, use) => {
       const paths: string[] = []
-      try {
-        await use(paths)
-      } finally {
-        const removeNext = async (index: number): Promise<void> => {
-          const path = paths[index]
-          if (!path) {
-            return
-          }
-          await browser.goto(new URL(path, app.baseUrl).href, {
-            waitUntil: 'networkidle',
-          })
-          await waitForItemInteractivity(browser)
-          const deleteButton = screen.getByRole('button', 'Delete item')
-          const confirmButton = screen.getByRole('button', 'Delete permanently')
-          await expect(async () => {
-            if (!(await confirmButton.isVisible())) {
-              await deleteButton.tap()
-            }
-            await expect(confirmButton).toBeVisible({ timeout: 1000 })
-          }).toPass()
-          await confirmButton.tap()
-          await screen.getByRole('button', 'Add item').waitFor()
-          await removeNext(index + 1)
-        }
-        await removeNext(0)
-      }
+      await removingOwned(
+        { app, browser, screen },
+        () => paths.map(path => ({ path })),
+        () => use(paths),
+      )
     },
   })
 
 /**
  * A test that owns the items it creates: push each item's path to
- * `ownedPaths` and the fixture deletes them afterwards, pass or fail.
+ * `ownedPaths` as soon as it exists and the fixture deletes it afterwards,
+ * pass or fail. An item the test already deleted or discarded is skipped.
+ * When discarding it leaves a record in `/inbox/discarded`, push it to
+ * `ownedItems` with its `discardedLabel` instead, and the fixture forgets the
+ * record too.
  */
-export const ownedTest = withOwnedPaths(test)
+export const ownedTest = withOwnedItems(test)
 
 /** An `ownedTest` that moves its items into or out of the inbox. */
-export const ownedInboxWriterTest = withOwnedPaths(inboxWriterTest)
+export const ownedInboxWriterTest = withOwnedItems(inboxWriterTest)
 
 /** An `ownedTest` that asserts the inbox count. */
-export const ownedInboxCountTest = withOwnedPaths(inboxCountTest)
+export const ownedInboxCountTest = withOwnedItems(inboxCountTest)

@@ -278,7 +278,6 @@ describe('inbox item drawer', { session: 'owner' }, () => {
           await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
         },
       )
-      ui.ownedPaths.splice(ui.ownedPaths.indexOf(middle.path), 1)
       await showDrawer(ui, last.label, afterMiddle)
       const afterLast = await actAndAdvance(ui, last.label, publishItem)
       await closeDrawer(ui, afterLast)
@@ -293,14 +292,13 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     'Delete closes the drawer and removes the item from the inbox',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
-      const { label, path } = await createNote(ui)
+      const { label } = await createNote(ui)
       await ui.app.open('/inbox')
       const drawer = await openDrawer(ui, label)
 
       await drawer.getByRole('button', 'Delete item').tap()
       await ui.screen.getByRole('button', 'Delete permanently').tap()
       await ui.screen.getByText('Deleted 1 item.', { exact: true }).waitFor()
-      ui.ownedPaths.splice(ui.ownedPaths.indexOf(path), 1)
 
       await expect(ui.browser).toHaveURL('/inbox')
       await expect(drawer).toBeHidden()

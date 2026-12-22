@@ -218,7 +218,6 @@ describe('private collections', { session: 'owner' }, () => {
     await expect(
       screen.getByRole('heading', 'Taste', { exact: true }),
     ).toBeVisible()
-    ownedPaths.splice(ownedPaths.indexOf(path), 1)
 
     await app.open(secondPath)
     await expect(

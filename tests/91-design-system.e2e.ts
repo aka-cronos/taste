@@ -182,13 +182,13 @@ describe('design system user paths', { session: 'owner' }, () => {
 
   ownedInboxWriterTest(
     'discarded images retain their label after reload',
-    async ({ app, browser, ownedPaths, screen }) => {
+    async ({ app, browser, ownedItems, screen }) => {
       const label = `Discard91${randomUUID()}${'LongUnbrokenTitle'.repeat(7)}`
       const path = await publishImage({ app, browser, screen }, label, {
         height: 200,
         width: 200,
       })
-      ownedPaths.push(path)
+      ownedItems.push({ discardedLabel: label, path })
       await screen.getByRole('link', label).tap()
       await screen.getByRole('dialog', label).waitFor()
       await screen.getByRole('button', 'Move to inbox').tap()
@@ -211,7 +211,6 @@ describe('design system user paths', { session: 'owner' }, () => {
         .getByRole('alertdialog', 'Discard 1 item?')
         .waitFor({ state: 'hidden' })
       await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
-      ownedPaths.splice(ownedPaths.indexOf(path), 1)
       await app.open('/inbox/discarded')
       await screen.getByText(label).waitFor()
       await browser.reload()
