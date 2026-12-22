@@ -23,6 +23,8 @@ const gallerySearchSchema = galleryFiltersSchema
       .transform(({ error }) => (error ? { error } : {})),
   )
   .and(itemPanelSearchSchema)
+  // The root validates it too, but the middleware below drops every param this
+  // schema does not name, which would close the Settings drawer.
   .and(settingsSearchSchema)
 
 type GallerySearch = z.output<typeof gallerySearchSchema>
