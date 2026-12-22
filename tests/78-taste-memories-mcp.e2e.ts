@@ -38,8 +38,11 @@ function toolData(reply: Awaited<ReturnType<typeof callTool>>): unknown {
 
 const test = ownedTest.extend<{
   memories: {
+    create: (text: string) => Promise<z.infer<typeof memory>>
     createEvidence: () => Promise<string>
     discard: (id: string, text: string) => Promise<number>
+    edit: (id: string, text: string) => Promise<z.infer<typeof memory>>
+    remove: (id: string) => Promise<number>
     list: (status: 'inbox' | 'published') => Promise<unknown>
     propose: (
       token: string,
@@ -55,6 +58,21 @@ const test = ownedTest.extend<{
     await app.open('/')
     try {
       await use({
+        create: async text => {
+          const created = await browser.evaluate(
+            async ({ url, draft }) => {
+              const { createMemory }: OwnerFunctions = await import(url)
+              return {
+                ...(await createMemory({
+                  data: { text: draft, evidence: [] },
+                })),
+              }
+            },
+            { url: ownerModule, draft: text },
+          )
+          ids.push(created.id)
+          return expect(created).toMatchSchema(memory)
+        },
         createEvidence: async () => {
           const path = await publishNote(
             { app, screen },
@@ -76,6 +94,24 @@ const test = ownedTest.extend<{
           }
           return count
         },
+        edit: async (id, text) => {
+          const edited = await browser.evaluate(
+            async ({ url, data }) => {
+              const { editMemory }: OwnerFunctions = await import(url)
+              return { ...(await editMemory({ data })) }
+            },
+            { url: ownerModule, data: { id, text, evidence: [] } },
+          )
+          return expect(edited).toMatchSchema(memory)
+        },
+        remove: id =>
+          browser.evaluate(
+            async ({ url, memoryId }) => {
+              const { deleteMemories }: OwnerFunctions = await import(url)
+              return deleteMemories({ data: { ids: [memoryId] } })
+            },
+            { url: ownerModule, memoryId: id },
+          ),
         list: async status =>
           JSON.parse(
             await browser.evaluate(
@@ -113,18 +149,16 @@ const test = ownedTest.extend<{
           async ({ url, memoryIds, discardTexts }) => {
             const { createMemory, deleteMemories }: OwnerFunctions =
               await import(url)
-            try {
-              await discardTexts.reduce(async (prior, text) => {
-                await prior
-                // An owner can restore the exact text, which clears its discard marker.
-                const restored = await createMemory({
-                  data: { text, evidence: [] },
-                })
-                memoryIds.push(restored.id)
-              }, Promise.resolve())
-            } finally {
-              await deleteMemories({ data: { ids: memoryIds } })
-            }
+            await deleteMemories({ data: { ids: memoryIds } })
+            await discardTexts.reduce(async (prior, text) => {
+              await prior
+              // Restoring a discard clears it. Delete each restored row before
+              // moving on because two discards can share normalized text.
+              const restored = await createMemory({
+                data: { text, evidence: [] },
+              })
+              await deleteMemories({ data: { ids: [restored.id] } })
+            }, Promise.resolve())
             return null
           },
           { url: ownerModule, memoryIds: ids, discardTexts: discarded },
@@ -194,6 +228,18 @@ test('Proposing a discarded or duplicate memory is rejected with a clear message
     'already waiting in the inbox',
   )
   expect(await memories.discard(saved.id, text)).toBe(1)
+  const replacement = await memories.propose(token, newInsight())
+  const edited = await memories.edit(replacement.id, proposal.text)
+  expect(edited.status).toBe('inbox')
+  const beforeRemoval = expect(
+    toolData(await callTool(app, token, 'get_taste_profile')),
+  ).toMatchSchema(profile)
+  expect(beforeRemoval.notMyTaste).toContain(text)
+  expect(await memories.remove(replacement.id)).toBe(1)
+  const actual = expect(
+    toolData(await callTool(app, token, 'get_taste_profile')),
+  ).toMatchSchema(profile)
+  expect(actual.notMyTaste).toContain(text)
   const discarded = await callTool(app, token, 'save_memory', proposal)
   expect(discarded.body.result?.isError).toBe(true)
   expect(discarded.body.result?.content[0]?.text).toContain(
@@ -230,6 +276,68 @@ test('get_taste_profile returns only published memories with evidence ids, plus 
     ),
   ).toBe(false)
   expect(actual.notMyTaste).toContain(rejected.text)
+
+  const readProfile = async () =>
+    expect(
+      toolData(await callTool(app, read, 'get_taste_profile')),
+    ).toMatchSchema(profile)
+  const editToDiscarded = async () => {
+    const discarded = await memories.propose(write, newInsight())
+    expect(await memories.discard(discarded.id, discarded.text)).toBe(1)
+    const replacement = await memories.propose(write, newInsight())
+    const edited = await memories.edit(
+      replacement.id,
+      discarded.text.toUpperCase(),
+    )
+    expect(edited.status).toBe('inbox')
+    return { discarded, edited }
+  }
+
+  const toPublish = await editToDiscarded()
+  expect((await readProfile()).notMyTaste).toContain(toPublish.discarded.text)
+  expect(await memories.publish(toPublish.edited.id)).toBe(1)
+  const afterPublish = await readProfile()
+  expect(
+    afterPublish.memories.find(entry => entry.id === toPublish.edited.id),
+  ).toMatchObject({ text: toPublish.edited.text })
+  expect(afterPublish.notMyTaste).not.toContain(toPublish.discarded.text)
+  expect(afterPublish.notMyTaste).toContain(rejected.text)
+
+  const toDiscard = await editToDiscarded()
+  const unrelated = await memories.propose(write, newInsight())
+  expect(await memories.discard(unrelated.id, unrelated.text)).toBe(1)
+  expect((await readProfile()).notMyTaste[0]).toBe(unrelated.text)
+  expect(
+    await memories.discard(toDiscard.edited.id, toDiscard.edited.text),
+  ).toBe(1)
+  const afterDiscard = await readProfile()
+  expect(afterDiscard.notMyTaste.slice(0, 2)).toEqual([
+    toDiscard.edited.text,
+    unrelated.text,
+  ])
+  const remaining = expect(await memories.list('inbox')).toMatchSchema(
+    z.array(memory),
+  )
+  expect(remaining.some(entry => entry.id === toDiscard.edited.id)).toBe(false)
+
+  const publishedEdit = await memories.edit(
+    approved.id,
+    unrelated.text.toUpperCase(),
+  )
+  expect(publishedEdit.status).toBe('published')
+  const afterEdit = await readProfile()
+  expect(
+    afterEdit.memories.find(entry => entry.id === approved.id),
+  ).toMatchObject({ text: publishedEdit.text, evidence: [] })
+  expect(afterEdit.notMyTaste).not.toContain(unrelated.text)
+
+  const manual = await memories.create(toDiscard.discarded.text)
+  expect(manual).toMatchObject({ status: 'published', origin: 'manual' })
+  const afterCreate = await readProfile()
+  expect(
+    afterCreate.memories.find(entry => entry.id === manual.id),
+  ).toMatchObject({ text: manual.text })
+  expect(afterCreate.notMyTaste).not.toContain(toDiscard.edited.text)
 })
 
 test('Deleting an item removes it from memory evidence without deleting the memory.', {
