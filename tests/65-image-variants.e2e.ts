@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
@@ -47,15 +48,17 @@ function tinyWebpBytes(): number[] {
   ]
 }
 
-function clearVariantsInDb(id: string) {
-  executeLocalSql(
+async function clearVariantsInDb(app: WebApp, id: string) {
+  await executeLocalSql(
+    app,
     `UPDATE items SET preview_key = NULL, display_key = NULL, variants_at = NULL WHERE id = '${id}';`,
   )
 }
 
 /** The stored variants of an item, as `/media` paths; null without one. */
-function variantPaths(id: string) {
-  const [row] = executeLocalSql(
+async function variantPaths(app: WebApp, id: string) {
+  const [row] = await executeLocalSql(
+    app,
     `SELECT preview_key, display_key FROM items WHERE id = '${id}';`,
   )
   const path = (key: unknown) => (key ? `/media/${key}` : null)
@@ -63,8 +66,8 @@ function variantPaths(id: string) {
 }
 
 /** Like `variantPaths`, for an item that must have both variants. */
-function bothVariantPaths(id: string) {
-  const { display, preview } = variantPaths(id)
+async function bothVariantPaths(app: WebApp, id: string) {
+  const { display, preview } = await variantPaths(app, id)
   if (!(display && preview)) {
     throw new Error(`Item ${id} has no variants`)
   }
@@ -118,7 +121,10 @@ describe('image variants (#65)', { session: 'owner' }, () => {
             previewType: prev.headers.get('content-type'),
           }
         },
-        { original: `/media/items/${largeId}`, ...bothVariantPaths(largeId) },
+        {
+          original: `/media/items/${largeId}`,
+          ...(await bothVariantPaths(app, largeId)),
+        },
       )
 
       expect(largeStats.originalStatus).toBe(200)
@@ -145,7 +151,10 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       )
 
       expect(tinyStatus).toBe(200)
-      expect(variantPaths(tinyId)).toEqual({ display: null, preview: null })
+      expect(await variantPaths(app, tinyId)).toEqual({
+        display: null,
+        preview: null,
+      })
     },
   )
 
@@ -158,7 +167,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         ownedPaths,
         label,
       )
-      const variants = bothVariantPaths(id)
+      const variants = await bothVariantPaths(app, id)
 
       const cardSrc = await browser.evaluate(async itemLabel => {
         const link = [...document.querySelectorAll('article a')].find(
@@ -306,7 +315,10 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         hasLoadOriginal: false,
         src: `/media/items/${id}`,
       })
-      expect(variantPaths(id)).toEqual({ display: null, preview: null })
+      expect(await variantPaths(app, id)).toEqual({
+        display: null,
+        preview: null,
+      })
     },
   )
 
@@ -319,7 +331,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         ownedPaths,
         label,
       )
-      clearVariantsInDb(id)
+      await clearVariantsInDb(app, id)
 
       await app.open(`/?q=${label}`)
       const cardSrc = await browser.evaluate(async itemLabel => {
@@ -375,7 +387,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         screen.getByText('Inbox · only you can see this'),
       ).toBeVisible()
 
-      const { display, preview } = bothVariantPaths(id)
+      const { display, preview } = await bothVariantPaths(app, id)
       const imagePaths = [`/media/items/${id}`, preview, display]
       const visitorStatuses = await Promise.all(
         imagePaths.map(url =>
@@ -430,7 +442,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         ownedPaths,
         label,
       )
-      clearVariantsInDb(id)
+      await clearVariantsInDb(app, id)
 
       await app.open(path)
       const runBackfill = async (after: string) => {
@@ -472,11 +484,11 @@ describe('image variants (#65)', { session: 'owner' }, () => {
 
       // Settled images are never picked up again. A flow in another file may be
       // between saving an image and settling it, so poll until none is.
-      const settled = bothVariantPaths(id)
+      const settled = await bothVariantPaths(app, id)
       await expect
         .poll(() => runBackfill(''))
         .toEqual({ failed: [], next: null, processed: 0 })
-      expect(bothVariantPaths(id)).toEqual(settled)
+      expect(await bothVariantPaths(app, id)).toEqual(settled)
 
       await app.open(path)
       await expect(
@@ -489,7 +501,7 @@ describe('image variants (#65)', { session: 'owner' }, () => {
         }
         return new URL(img.src).pathname
       })
-      expect(srcAfter).toBe(bothVariantPaths(id).display)
+      expect(srcAfter).toBe((await bothVariantPaths(app, id)).display)
     },
   )
 })
