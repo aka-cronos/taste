@@ -9,6 +9,7 @@ import { useOwner } from '@/lib/auth/use-owner'
 import type { ItemView } from '@/lib/items/item-view'
 import { itemLabel } from '@/lib/items/model'
 import { itemShareMeta } from '@/lib/items/share'
+import { loadedData } from '@/lib/loaded-data'
 import { itemQuery } from '@/lib/queries'
 import { getRequestOrigin } from '@/lib/request-origin'
 
@@ -51,7 +52,7 @@ function itemHead(data: ItemPageData | undefined) {
 
 export const Route = createFileRoute('/items/$id')({
   component: ItemPage,
-  head: ({ loaderData }) => itemHead(loaderData),
+  head: route => itemHead(loadedData(route)),
   loader: loadItem,
   notFoundComponent: () => <NotFound title='Item not found' />,
   // `?edit=true` opens the owner's edit form straight away.

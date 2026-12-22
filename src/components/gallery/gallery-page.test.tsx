@@ -24,6 +24,9 @@ import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/index'
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/add', () => ({ addManualItem: vi.fn() }))
 
 vi.mock('@/lib/items/server', () => ({
@@ -198,6 +201,44 @@ it('keeps every tag picked while the first results are still loading', async () 
   await act(async () => finish())
   await waitFor(() =>
     expect(router.state.location.search.tags).toEqual(['poster', 'warm']),
+  )
+})
+
+it('keeps a type still loading when a search is submitted', async () => {
+  const { router } = await openGallery('/')
+  let finish: () => void = () => undefined
+  vi.mocked(listGallery).mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = () => resolve({ items: [], nextCursor: null })
+    }),
+  )
+  fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), {
+    target: { value: 'link' },
+  })
+  expect(screen.getByDisplayValue('Link')).toBeTruthy()
+  expect(router.state.resolvedLocation?.search).toEqual({})
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'warm' } })
+  submitSearch()
+  await act(async () => finish())
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ q: 'warm', type: 'link' }),
+  )
+})
+
+it('adds a tag to the ones in a URL that is still loading', async () => {
+  const { router } = await openGallery('/')
+  let finish: () => void = () => undefined
+  vi.mocked(listGallery).mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = () => resolve({ items: [], nextCursor: null })
+    }),
+  )
+  await act(async () => router.history.push('/?tags=%5B%22poster%22%5D'))
+  expect(router.state.resolvedLocation?.search).toEqual({})
+  await pickTag('warm')
+  await act(async () => finish())
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ tags: ['poster', 'warm'] }),
   )
 })
 

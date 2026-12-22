@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { OwnerItem } from '@/lib/items/model'
+import type { ItemListInput } from '@/lib/items/read'
 import {
   galleryFiltersSchema,
   normalizeGalleryFilters,
 } from '@/lib/items/search'
-import type { ItemListInput, OwnerItems } from '@/lib/items/store'
+import type { OwnerItems } from '@/lib/items/store'
 import { publicItems } from '@/lib/items/store'
 import type { ItemFixture } from '@/test/items'
 import { addItem, createTestStore } from '@/test/items'

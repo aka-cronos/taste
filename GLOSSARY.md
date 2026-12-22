@@ -16,6 +16,9 @@ An item's status. Published items are public. Inbox items were saved by an agent
 **Tag**:
 A free, flat label on items. A tag is its normalized name (trimmed, lowercased, whitespace collapsed), so `Brutalism` and `brutalism` are one tag, stored and returned as `brutalism`. A tag exists only while at least one item uses it. Visitors see only the tags of published items; the owner sees every tag in use.
 
+**Collection**:
+A named group of items that the owner curates around a theme or project, with an optional description. Unlike a tag, it exists without items and never changes them: an item can be in many collections, whatever its status, and each **membership** records when the item was added. Collections are private: only the owner knows they exist.
+
 **Credit**:
 Who made an item and where the original lives: the credit author and URL, falling back to the source URL's hostname.
 

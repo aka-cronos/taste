@@ -5,6 +5,7 @@ import {
   queryOptions,
 } from '@tanstack/react-query'
 import { getBootstrap } from '@/lib/bootstrap'
+import type { CollectionSort } from '@/lib/collections/model'
 import type { GalleryPage } from '@/lib/items/model'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 import { bootstrapKey } from '@/lib/query-client'
@@ -90,4 +91,63 @@ export const ownerTagsQuery = (email: string) =>
         (await import('@/lib/items/manage-server')).getOwnerTags({ signal }),
       ),
     queryKey: ['owner', email, 'tags'],
+  })
+export const collectionsQuery = (email: string) =>
+  queryOptions({
+    queryFn: ({ signal, client }) =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/collections/server')).getCollections({ signal }),
+      ),
+    queryKey: ['owner', email, 'collections'],
+  })
+/** A collection, or null when it does not exist. */
+export const collectionQuery = (email: string, id: string) =>
+  queryOptions({
+    queryFn: ({ signal, client }) =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/collections/server')).getCollection({
+          data: { id },
+          signal,
+        }),
+      ),
+    queryKey: ['owner', email, 'collection', id],
+  })
+/** A collection's items, a page at a time, as `GalleryGrid` shows them. */
+export const collectionItemsQuery = (
+  email: string,
+  id: string,
+  input: unknown,
+  sort?: CollectionSort,
+) => {
+  const filters = normalizeGalleryFilters(input)
+  return infiniteQueryOptions({
+    getNextPageParam: (page: GalleryPage) => page.nextCursor ?? undefined,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ client, pageParam, signal }): Promise<GalleryPage> =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/collections/server')).listCollectionItems({
+          data: { ...filters, cursor: pageParam, id, sort },
+          signal,
+        }),
+      ),
+    queryKey: [
+      'owner',
+      email,
+      'collection-items',
+      id,
+      { ...filters, sort },
+    ] as const,
+  })
+}
+/** Every collection and whether an item is in it. */
+export const itemCollectionsQuery = (email: string, itemId: string) =>
+  queryOptions({
+    queryFn: ({ signal, client }) =>
+      ownerRequest(client, email, async () =>
+        (await import('@/lib/collections/server')).getItemCollections({
+          data: { id: itemId },
+          signal,
+        }),
+      ),
+    queryKey: ['owner', email, 'item-collections', itemId],
   })

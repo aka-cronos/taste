@@ -15,6 +15,8 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as TestLoginRouteImport } from './routes/test-login'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as CollectionsIndexRouteImport } from './routes/collections/index'
+import { Route as CollectionsIdRouteImport } from './routes/collections/$id'
 import { Route as InboxDiscardedRouteImport } from './routes/inbox_.discarded'
 import { Route as ItemsIdRouteImport } from './routes/items/$id'
 import { Route as McpAuthorizeRouteImport } from './routes/mcp_.authorize'
@@ -51,6 +53,16 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CollectionsIndexRoute = CollectionsIndexRouteImport.update({
+  id: '/collections/',
+  path: '/collections/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CollectionsIdRoute = CollectionsIdRouteImport.update({
+  id: '/collections/$id',
+  path: '/collections/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InboxDiscardedRoute = InboxDiscardedRouteImport.update({
   id: '/inbox_/discarded',
   path: '/inbox/discarded',
@@ -84,10 +96,12 @@ export interface FileRoutesByFullPath {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
+  '/collections/': typeof CollectionsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
@@ -97,10 +111,12 @@ export interface FileRoutesByTo {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
+  '/collections': typeof CollectionsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -111,10 +127,12 @@ export interface FileRoutesById {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/collections/$id': typeof CollectionsIdRoute
   '/inbox_/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp_/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
+  '/collections/': typeof CollectionsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -126,10 +144,12 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/collections/$id'
     | '/inbox/discarded'
     | '/items/$id'
     | '/mcp/authorize'
     | '/media/$'
+    | '/collections/'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -139,10 +159,12 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/collections/$id'
     | '/inbox/discarded'
     | '/items/$id'
     | '/mcp/authorize'
     | '/media/$'
+    | '/collections'
     | '/api/auth/$'
   id:
     | '__root__'
@@ -152,10 +174,12 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/collections/$id'
     | '/inbox_/discarded'
     | '/items/$id'
     | '/mcp_/authorize'
     | '/media/$'
+    | '/collections/'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -166,10 +190,12 @@ export interface RootRouteChildren {
   TestLoginRoute: typeof TestLoginRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  CollectionsIdRoute: typeof CollectionsIdRoute
   InboxDiscardedRoute: typeof InboxDiscardedRoute
   ItemsIdRoute: typeof ItemsIdRoute
   McpAuthorizeRoute: typeof McpAuthorizeRoute
   MediaSplatRoute: typeof MediaSplatRoute
+  CollectionsIndexRoute: typeof CollectionsIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -217,6 +243,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/collections/': {
+      id: '/collections/'
+      path: '/collections'
+      fullPath: '/collections/'
+      preLoaderRoute: typeof CollectionsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/collections/$id': {
+      id: '/collections/$id'
+      path: '/collections/$id'
+      fullPath: '/collections/$id'
+      preLoaderRoute: typeof CollectionsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/inbox_/discarded': {
       id: '/inbox_/discarded'
       path: '/inbox/discarded'
@@ -262,10 +302,12 @@ const rootRouteChildren: RootRouteChildren = {
   TestLoginRoute: TestLoginRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiHealthRoute: ApiHealthRoute,
+  CollectionsIdRoute: CollectionsIdRoute,
   InboxDiscardedRoute: InboxDiscardedRoute,
   ItemsIdRoute: ItemsIdRoute,
   McpAuthorizeRoute: McpAuthorizeRoute,
   MediaSplatRoute: MediaSplatRoute,
+  CollectionsIndexRoute: CollectionsIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

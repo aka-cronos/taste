@@ -16,6 +16,9 @@ import type { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox'
 import { Route as DiscardedRoute } from '@/routes/inbox_.discarded'
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),

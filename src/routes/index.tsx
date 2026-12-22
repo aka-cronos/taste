@@ -78,12 +78,16 @@ function GalleryPage() {
       ) : null}
       <GalleryFilters
         filters={filters}
-        onChange={search => navigate({ search })}
+        onChange={update =>
+          navigate({
+            search: latest => update(galleryFiltersSchema.parse(latest)),
+          })
+        }
         tags={tags}
       />
       <GalleryGrid
         filtered={Boolean(filters.q || filters.type || filters.tags?.length)}
-        filters={filters}
+        query={galleryQuery(filters)}
       />
       <ItemDrawer />
     </main>

@@ -21,6 +21,7 @@ import {
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import type { DiscardEntry, OwnerStorage, SavedItem } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
+import { sha256Hex } from '@/lib/sha256'
 
 const GIF_SIGNATURE = /^GIF8[79]a$/u
 const DISCARDED_MESSAGE =
@@ -214,13 +215,6 @@ async function acquireOptionalCover(
   }
 }
 
-async function originalImageHash(bytes: Uint8Array) {
-  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))
-  return Array.from(new Uint8Array(digest), byte =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
-}
-
 function parseRequest(request: unknown): IntakeRequest {
   const parsed = intakeRequestSchema.safeParse(request)
   if (parsed.success) {
@@ -334,7 +328,7 @@ export async function intakeItem(
   }
 
   const contentHash =
-    req.type === 'image' && image ? await originalImageHash(image.bytes) : null
+    req.type === 'image' && image ? await sha256Hex(image.bytes) : null
   await rejectIfDiscarded(items, policy.discard, {
     contentHash,
     sourceUrl: null,

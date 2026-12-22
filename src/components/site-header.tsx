@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { InboxIcon, LogInIcon, LogOutIcon } from 'lucide-react'
+import { InboxIcon, LibraryIcon, LogInIcon, LogOutIcon } from 'lucide-react'
 import { useState } from 'react'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
@@ -60,12 +60,20 @@ export function SiteHeader({
                 </Badge>
               ) : null}
             </Link>
+            <Link
+              className={buttonVariants({ variant: 'ghost' })}
+              to='/collections'
+            >
+              <LibraryIcon />
+              {/* Phones only have room for the icon. */}
+              <span className='sr-only sm:not-sr-only'>Collections</span>
+            </Link>
             <span className='text-muted-foreground hidden text-sm sm:inline'>
               {owner.name || owner.email}
             </span>
             <Button disabled={isSigningOut} onClick={onSignOut} variant='ghost'>
               <LogOutIcon />
-              Sign out
+              <span className='sr-only sm:not-sr-only'>Sign out</span>
             </Button>
           </>
         ) : (

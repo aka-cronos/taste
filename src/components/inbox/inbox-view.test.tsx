@@ -16,6 +16,9 @@ import type { OwnerItem } from '@/lib/items/model'
 import { renderWithRouter } from '@/test/router'
 import { InboxView } from './inbox-view'
 
+vi.mock('@/lib/collections/server', async () =>
+  (await import('@/test/collections-server')).createCollectionsServerFake(),
+)
 vi.mock('@/lib/items/manage-server', () => ({
   changeItemVisibility: vi.fn(),
   getOwnerItem: vi.fn(),

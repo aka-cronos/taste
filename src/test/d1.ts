@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SQLInputValue } from 'node:sqlite'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+
+// Node 22 leaves `node:sqlite` out of `builtinModules`, so a static import
+// makes Vite try to bundle it for jsdom tests, and fail.
+const sqliteModule = process.getBuiltinModule('node:sqlite')
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../migrations')
 
@@ -69,7 +72,7 @@ class Statement {
  * statement with more than 100 bound parameters.
  */
 export function createTestD1() {
-  const sqlite = new DatabaseSync(':memory:')
+  const sqlite = new sqliteModule.DatabaseSync(':memory:')
   sqlite.exec('PRAGMA foreign_keys = ON')
   for (const file of readdirSync(MIGRATIONS_DIR).sort()) {
     if (file.endsWith('.sql')) {

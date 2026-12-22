@@ -1,4 +1,5 @@
 import { SearchIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { startTransition, useOptimistic } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,36 +24,51 @@ import { ITEM_TYPES } from '@/lib/items/model'
 import type { GalleryFilters as Filters } from '@/lib/items/search'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 
+/** One change, as an update of whatever filters it lands on. */
+type FiltersUpdate = (latest: Filters) => Filters
+
 interface GalleryFiltersProps {
+  /** More controls for the same list, after the type. */
+  children?: ReactNode
   filters: Filters
-  /** May return a promise that settles once `filters` holds the change. */
-  onChange: (filters: Filters) => void | Promise<void>
+  /**
+   * Applies the update to the latest URL: `filters` lags behind it while a
+   * navigation loads. May return a promise that settles once `filters` holds
+   * the change.
+   */
+  onChange: (update: FiltersUpdate) => void | Promise<void>
+  searchPlaceholder?: string
   tags: string[]
 }
 
 export function GalleryFilters({
+  children,
   filters: applied,
   onChange,
+  searchPlaceholder = 'Search',
   tags,
 }: GalleryFiltersProps) {
-  // Show a change at once, so the next one builds on it while results load.
-  const [filters, setFilters] = useOptimistic(applied)
+  // The controls show a change at once, by running the same update on the
+  // filters they show as the host runs on the URL.
+  const [filters, showUpdate] = useOptimistic(
+    applied,
+    (shown, update: FiltersUpdate) => update(shown),
+  )
   const selected = filters.tags ?? []
   const availableTags = [...new Set([...tags, ...selected])].sort()
-  const apply = (next: Filters) =>
+  const apply = (update: FiltersUpdate) =>
     startTransition(async () => {
-      setFilters(next)
-      await onChange(next)
+      showUpdate(update)
+      await onChange(update)
     })
-  const update = (changes: { [K in keyof Filters]?: unknown }) =>
-    apply(normalizeGalleryFilters({ ...filters, ...changes }))
   return (
     <div className='mb-6 flex flex-col gap-3 md:flex-row md:items-end'>
       <search className='min-w-0 md:flex-1'>
         <form
           onSubmit={event => {
             event.preventDefault()
-            update({ q: new FormData(event.currentTarget).get('q') })
+            const q = new FormData(event.currentTarget).get('q')
+            apply(latest => normalizeGalleryFilters({ ...latest, q }))
           }}
         >
           <Field>
@@ -68,7 +84,7 @@ export function GalleryFilters({
                 id='gallery-search'
                 key={filters.q ?? ''}
                 name='q'
-                placeholder='Search'
+                placeholder={searchPlaceholder}
                 type='search'
               />
             </InputGroup>
@@ -78,7 +94,20 @@ export function GalleryFilters({
       {/* Outside the form: Enter in the tags filter must not submit it. */}
       {availableTags.length ? (
         <TagsFilter
-          onChange={nextTags => update({ tags: nextTags })}
+          onChange={nextTags =>
+            apply(latest =>
+              normalizeGalleryFilters({
+                ...latest,
+                // Only what this pick changed; other tags may be loading.
+                tags: [
+                  ...(latest.tags ?? []).filter(
+                    tag => nextTags.includes(tag) || !selected.includes(tag),
+                  ),
+                  ...nextTags.filter(tag => !selected.includes(tag)),
+                ],
+              }),
+            )
+          }
           options={availableTags}
           selected={selected}
         />
@@ -87,7 +116,10 @@ export function GalleryFilters({
         <FieldLabel htmlFor='gallery-type'>Type</FieldLabel>
         <NativeSelect
           id='gallery-type'
-          onChange={event => update({ type: event.target.value })}
+          onChange={event => {
+            const type = event.target.value
+            apply(latest => normalizeGalleryFilters({ ...latest, type }))
+          }}
           value={filters.type ?? ''}
         >
           <NativeSelectOption value=''>All types</NativeSelectOption>
@@ -98,10 +130,11 @@ export function GalleryFilters({
           ))}
         </NativeSelect>
       </Field>
+      {children}
       {filters.q || filters.type || selected.length ? (
         <Button
           className='self-start md:self-end'
-          onClick={() => apply({})}
+          onClick={() => apply(() => ({}))}
           variant='ghost'
         >
           Clear filters
