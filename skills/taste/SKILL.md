@@ -34,11 +34,17 @@ Every item you save or edit meets all of these:
   would use.
 - **Credit**: `creditAuthor` is the creator's name or handle; `creditUrl`
   their profile or the original work.
-- **Shape**: an image from a post is `type: "image"` with `imageUrl` (largest
-  media URL) and `sourceUrl` (the post). Taste deduplicates by `sourceUrl`, so
-  further images from the same post omit `sourceUrl` and put the post in
-  `creditUrl`. A page is `type: "link"` with `sourceUrl`. A thought is
-  `type: "note"` with `note`.
+- **Shape**: one item per post, page or thought. A post with visuals is
+  `type: "image"` with `sourceUrl` (the post) and its files in `media`. A page
+  is `type: "link"` with `sourceUrl`. A thought is `type: "note"` with `note`.
+- **Media**: when a post has several photos, GIFs or short videos, send them
+  all in `media`, in post order; the first is the cover. Each entry is the
+  `url` of the largest file, or `base64` plus `contentType` when it has no URL;
+  the base64 files of one call add up to 17 MB at most.
+  Up to 10 files: PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves
+  GIFs as MP4, so send that MP4. One invalid file rejects the whole save. When
+  a video is over 15 MB, save the post as `type: "link"` with `sourceUrl` and
+  no `media`: Taste keeps a cover thumbnail and the link to the original.
 
 Saved items land in the owner's inbox; the owner publishes or discards them on
 the website. A rejected save means the owner discarded that source: skip it.

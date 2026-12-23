@@ -6,7 +6,7 @@ import type {
   ItemType,
   OwnerItem,
 } from '@/lib/items/model'
-import { hostnameOf, normalizeTagName } from '@/lib/items/model'
+import { hostnameOf, mediaKind, normalizeTagName } from '@/lib/items/model'
 import type {
   Condition,
   ItemListInput,
@@ -24,7 +24,7 @@ import {
 
 /**
  * The Item store: every read and write of items, tags, item tags and discard
- * entries in D1, and of item images in R2. How items are read is shared with
+ * entries in D1, and of item media in R2. How items are read is shared with
  * the Collection store through `read.ts`; no other statement leaves this module.
  *
  * Visitor code gets `publicItems`, which can only reach published items.
@@ -36,9 +36,9 @@ export const INBOX_PAGE_SIZE = 100
 const DISCARDS_PAGE_SIZE = 200
 const DISCARD_TITLE_MAX = 200
 
-/** What identifies an item's source: its URL and original image hash. */
+/** What identifies an item's source: its URL and the hashes of its files. */
 export interface ItemSource {
-  contentHash: string | null
+  contentHashes: readonly string[]
   sourceUrl: string | null
 }
 
@@ -66,9 +66,11 @@ export type OwnerListInput = ItemListInput & {
   status?: ItemStatus
 }
 
-/** An image to store with a new item. Dimensions are stored as given. */
-export interface NewItemImage {
+/** A file to store with a new item. Dimensions are stored as given. */
+export interface NewItemMedia {
   bytes: ArrayBuffer | Uint8Array
+  /** Hash of the bytes, or null when the file does not identify the item. */
+  contentHash: string | null
   contentType: string
   height?: number | null
   width?: number | null
@@ -86,13 +88,19 @@ export interface ImageVariants {
 }
 
 /** An item to save. Validating it and computing its source is the caller's. */
-export interface NewItem extends ItemSource {
+export interface NewItem {
   creditAuthor: string | null
   creditUrl: string | null
   description: string
-  image?: NewItemImage
+  /**
+   * The item's files, in order. `save` takes one at a time and stores it
+   * before asking for the next, so an async source that loads them on demand
+   * never holds them all in memory. If it throws, nothing is saved.
+   */
+  media?: AsyncIterable<NewItemMedia> | Iterable<NewItemMedia>
   note: string | null
   origin: ItemOrigin
+  sourceUrl: string | null
   status: ItemStatus
   tags: readonly string[]
   title: string | null
@@ -134,21 +142,34 @@ const ORDERS = {
 // as one JSON array and expanded with json_each.
 const IN_JSON = 'IN (SELECT value FROM json_each(?))'
 
-function bySource(urlParam: number, hashParam: number) {
-  return `(?${urlParam} IS NOT NULL AND source_url = ?${urlParam}) OR (?${hashParam} IS NOT NULL AND content_hash = ?${hashParam})`
+/**
+ * Matches the rows of `items` or `discards` that share a source: the same URL,
+ * or any of the file hashes in a JSON array.
+ */
+function bySource(
+  table: 'discards' | 'items',
+  urlParam: number,
+  hashesParam: number,
+) {
+  const hashes =
+    table === 'items'
+      ? 'SELECT item_id FROM item_media'
+      : 'SELECT discard_id FROM discard_hashes'
+  return `source_url = ?${urlParam} OR id IN (${hashes}
+    WHERE content_hash IN (SELECT value FROM json_each(?${hashesParam})))`
 }
 
 const DISCARD_SELECT = `SELECT id, title, source_url AS sourceUrl,
   source_host AS sourceHost, discarded_at AS discardedAt FROM discards`
-const DISCARD_MATCH = bySource(1, 2)
+const DISCARD_MATCH = bySource('discards', 1, 2)
 const DISCARD_LOOKUP = `${DISCARD_SELECT} WHERE ${DISCARD_MATCH} ORDER BY discarded_at DESC LIMIT 1`
-const NOT_DISCARDED = `NOT EXISTS (SELECT 1 FROM discards WHERE ${bySource(2, 3)})`
+const NOT_DISCARDED = `NOT EXISTS (SELECT 1 FROM discards WHERE ${bySource('discards', 2, 3)})`
 
-/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hash. */
+/** The item, new or existing, with a source: ?1 new id, ?2 URL, ?3 hashes. */
 function sourceMatch(guard?: string) {
   const where = guard
-    ? `(id = ?1 OR ${bySource(2, 3)}) AND ${guard}`
-    : `id = ?1 OR ${bySource(2, 3)}`
+    ? `(id = ?1 OR ${bySource('items', 2, 3)}) AND ${guard}`
+    : `id = ?1 OR ${bySource('items', 2, 3)}`
   return `SELECT id FROM items
   WHERE ${where}
   ORDER BY CASE WHEN source_url = ?2 THEN 0 ELSE 1 END, created_at, id LIMIT 1`
@@ -163,12 +184,12 @@ const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
 )`
 
 /**
- * New keys for an item's image versions; originals are `items/<id>`. Every
- * attempt to store them gets its own, so cleaning up after one never touches
- * the files of another.
+ * New keys for the lighter versions of the image at `key`. Every attempt to
+ * store them gets its own, so cleaning up after one never touches the files of
+ * another.
  */
-function newVariantKeys(id: string) {
-  const folder = `items/${id}/${crypto.randomUUID()}`
+function newVariantKeys(key: string) {
+  const folder = `${key}/${crypto.randomUUID()}`
   return { display: `${folder}/display`, preview: `${folder}/preview` }
 }
 
@@ -216,8 +237,8 @@ export function publicItems(db: D1Database) {
       key: string,
     ): Promise<'public' | 'private' | 'missing'> {
       const status = await db
-        .prepare(`SELECT status FROM items
-          WHERE image_key = ?1 OR preview_key = ?1 OR display_key = ?1`)
+        .prepare(`SELECT i.status FROM item_media m
+          JOIN items i ON i.id = m.item_id WHERE ${pointsAt('?1')}`)
         .bind(key)
         .first<ItemStatus>('status')
       if (!status) {
@@ -228,12 +249,38 @@ export function publicItems(db: D1Database) {
   }
 }
 
-/** Columns with the keys of an item's stored files. */
-const FILE_KEYS = 'image_key, preview_key, display_key'
+/** Columns with the keys of one of an item's stored files. */
+const FILE_KEYS = 'file_key, preview_key, display_key'
 type FileKeysRow = Record<
-  'display_key' | 'image_key' | 'preview_key',
+  'display_key' | 'file_key' | 'preview_key',
   string | null
 >
+
+/** Matches the media `m` whose original or lighter version has a key. */
+function pointsAt(key: string) {
+  return `(m.file_key = ${key} OR m.preview_key = ${key} OR m.display_key = ${key})`
+}
+
+/** R2 deletes at most this many files per call. */
+const MAX_FILES_PER_DELETE = 1000
+
+/** An image waiting for its lighter versions. */
+export interface PendingImage {
+  itemId: string
+  key: string
+}
+
+/** A stored file, ready to be recorded as a row of `item_media`. */
+interface StoredMedia {
+  bytes: number
+  contentHash: string | null
+  contentType: string
+  height: number | null
+  key: string
+  position: number
+  variantsAt: number | null
+  width: number | null
+}
 
 export interface OwnerStorage {
   bucket: Pick<R2Bucket, 'delete' | 'put'>
@@ -279,23 +326,24 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
    */
   async function deleteFiles(rows: FileKeysRow[]) {
     const keys = rows
-      .flatMap(row => [row.image_key, row.preview_key, row.display_key])
+      .flatMap(row => [row.file_key, row.preview_key, row.display_key])
       .filter(key => key !== null)
-    if (keys.length > 0) {
-      await bucket.delete(keys)
+    for (let from = 0; from < keys.length; from += MAX_FILES_PER_DELETE) {
+      // biome-ignore lint/performance/noAwaitInLoops: one call is the norm
+      await bucket.delete(keys.slice(from, from + MAX_FILES_PER_DELETE))
     }
   }
 
   /**
    * Inserts the item unless its source is saved already (?1 new id, ?2 URL,
-   * ?3 hash). When `rejectDiscarded` is true, also blocks the insert if a
+   * ?3 hashes). When `rejectDiscarded` is true, also blocks the insert if a
    * matching discard entry exists. D1 runs batches one at a time, so
    * concurrent saves and discards serialize cleanly.
    */
   function insertNew(
     input: NewItem,
     match: unknown[],
-    key: string | null,
+    cover: StoredMedia | undefined,
     rejectDiscarded: boolean,
   ) {
     const now = Date.now()
@@ -305,10 +353,10 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         source_url, origin, status, content_hash, image_key, image_width,
         image_height, created_at, updated_at, published_at, credit_author,
         credit_url, original_bytes)
-      SELECT ?1, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?3, ?10, ?11, ?12, ?13, ?13,
+      SELECT ?1, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?18, ?10, ?11, ?12, ?13, ?13,
         ?14, ?15, ?16, ?17
       WHERE NOT EXISTS (
-        SELECT 1 FROM items WHERE ${bySource(2, 3)}
+        SELECT 1 FROM items WHERE ${bySource('items', 2, 3)}
       )${discardGuard}`)
       .bind(
         ...match,
@@ -318,55 +366,117 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         input.note || null,
         input.origin,
         input.status,
-        key,
-        input.image?.width ?? null,
-        input.image?.height ?? null,
+        cover?.key ?? null,
+        cover?.width ?? null,
+        cover?.height ?? null,
         now,
         input.status === 'published' ? now : null,
         input.creditAuthor || null,
         input.creditUrl || null,
-        input.image?.bytes.byteLength ?? null,
+        cover?.bytes ?? null,
+        cover?.contentHash ?? null,
       )
   }
 
   /**
-   * Deletes the files a failed or superseded write stored for an item, except
-   * those its row points at: a write that committed after all keeps them.
-   * Never throws, so the write's own error is the one that surfaces.
+   * Records the files of a new item (?1), if its insert went through. The
+   * insert already added the cover, through a trigger that cannot know its
+   * type, so this replaces that row.
    */
-  async function deleteUnusedFiles(id: string, keys: string[]) {
+  function insertMedia(id: string, media: StoredMedia[]) {
+    const field = (name: keyof StoredMedia) =>
+      `json_extract(value, '$.${name}')`
+    return db
+      .prepare(`INSERT OR REPLACE INTO item_media (item_id, position, file_key,
+        content_type, width, height, content_hash, original_bytes, variants_at)
+      SELECT ?1, ${field('position')}, ${field('key')},
+        ${field('contentType')}, ${field('width')}, ${field('height')},
+        ${field('contentHash')}, ${field('bytes')}, ${field('variantsAt')}
+      FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM items WHERE id = ?1)`)
+      .bind(id, JSON.stringify(media))
+  }
+
+  /**
+   * Deletes the files a failed or superseded write stored, except those a row
+   * points at: a write that committed after all keeps them. Never throws, so
+   * the write's own error is the one that surfaces.
+   */
+  async function deleteUnusedFiles(keys: string[]) {
+    if (keys.length === 0) {
+      return
+    }
     try {
-      const row = await db
-        .prepare(`SELECT ${FILE_KEYS} FROM items WHERE id = ?`)
-        .bind(id)
-        .first<FileKeysRow>()
-      const used = Object.values(row ?? {})
-      const unused = keys.filter(key => !used.includes(key))
-      if (unused.length > 0) {
-        await bucket.delete(unused)
+      const { results } = await db
+        .prepare(`SELECT f.value AS key FROM json_each(?) f WHERE NOT EXISTS (
+          SELECT 1 FROM item_media m WHERE ${pointsAt('f.value')})`)
+        .bind(JSON.stringify(keys))
+        .all<{ key: string }>()
+      if (results.length > 0) {
+        await bucket.delete(results.map(({ key }) => key))
       }
     } catch (error) {
-      console.error('Failed to clean up unused image files:', keys, error)
+      console.error('Failed to clean up unused media files:', keys, error)
     }
+  }
+
+  /**
+   * Stores the files of a new item one by one. A file repeated in the list is
+   * kept once. Every key goes to `written` before its upload, so the caller
+   * can clean up whatever happens.
+   */
+  async function storeMedia(
+    id: string,
+    files: NonNullable<NewItem['media']>,
+    written: string[],
+  ) {
+    const media: StoredMedia[] = []
+    for await (const { bytes, contentHash, contentType, ...size } of files) {
+      if (contentHash && media.some(file => file.contentHash === contentHash)) {
+        continue
+      }
+      const key =
+        media.length === 0
+          ? `items/${id}`
+          : `items/${id}/${crypto.randomUUID()}`
+      written.push(key)
+      await bucket.put(key, bytes, { httpMetadata: { contentType } })
+      media.push({
+        bytes: bytes.byteLength,
+        contentHash,
+        contentType,
+        height: size.height ?? null,
+        key,
+        position: media.length,
+        // Videos get no lighter versions, so there is nothing to wait for.
+        variantsAt: mediaKind(contentType) === 'video' ? Date.now() : null,
+        width: size.width ?? null,
+      })
+    }
+    return media
   }
 
   function saveStatements(
     input: NewItem,
-    match: unknown[],
-    key: string | null,
-    tags: string[],
+    id: string,
+    media: StoredMedia[],
     reject: boolean,
   ) {
+    const hashes = JSON.stringify(
+      media.flatMap(({ contentHash }) => contentHash ?? []),
+    )
+    const match = [id, input.sourceUrl, hashes]
+    const tags = normalizeTags(input.tags)
     const itemMatch = reject ? SOURCE_MATCH_NOT_DISCARDED : SOURCE_MATCH
     const discardStep = reject
-      ? db.prepare(DISCARD_LOOKUP).bind(input.sourceUrl, input.contentHash)
+      ? db.prepare(DISCARD_LOOKUP).bind(input.sourceUrl, hashes)
       : // An item and a discard entry never share a source.
         db
           .prepare(`DELETE FROM discards WHERE ${DISCARD_MATCH}`)
-          .bind(input.sourceUrl, input.contentHash)
+          .bind(input.sourceUrl, hashes)
     return [
       ...(reject ? [discardStep] : []),
-      insertNew(input, match, key, reject),
+      insertNew(input, match, media[0], reject),
+      ...(media.length ? [insertMedia(id, media)] : []),
       ...(reject ? [] : [discardStep]),
       ...(tags.length ? linkTags(itemMatch, match, tags) : []),
       db.prepare(`${selectItems()} WHERE i.id = (${itemMatch})`).bind(...match),
@@ -377,8 +487,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
    * Saves an item, or returns the existing item with the same source with
    * the new tags merged in. With `'clear'` (default), saving a source removes
    * its discard entry. With `'reject'`, a matching discard entry checked in
-   * the same batch aborts the write and returns `{ discarded }`. The image is
-   * stored only when the item is new.
+   * the same batch aborts the write and returns `{ discarded }`. Files are
+   * kept only when the item is new: whatever else happens, an error from
+   * `input.media` included, the ones already stored are deleted again.
    */
   async function save(
     input: NewItem,
@@ -393,19 +504,13 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     discardPolicy: SaveDiscardPolicy = 'clear',
   ): Promise<SaveOutcome> {
     const id = crypto.randomUUID()
-    const key = input.image ? `items/${id}` : null
-    const match = [id, input.sourceUrl, input.contentHash]
-    const tags = normalizeTags(input.tags)
     const reject = discardPolicy === 'reject'
-    if (input.image && key) {
-      await bucket.put(key, input.image.bytes, {
-        httpMetadata: { contentType: input.image.contentType },
-      })
-    }
+    const written: string[] = []
     let saved: ItemRow | undefined
     try {
+      const media = await storeMedia(id, input.media ?? [], written)
       const results = await db.batch<unknown>(
-        saveStatements(input, match, key, tags, reject),
+        saveStatements(input, id, media, reject),
       )
       const discarded = reject
         ? (results[0]?.results[0] as DiscardEntry | undefined)
@@ -419,8 +524,8 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       }
       return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
     } finally {
-      if (key && saved?.id !== id) {
-        await deleteUnusedFiles(id, [key])
+      if (saved?.id !== id) {
+        await deleteUnusedFiles(written)
       }
     }
   }
@@ -441,11 +546,11 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       return { ...page, items: page.items.map(toOwnerItem) }
     },
 
-    /** The saved item with this source URL or original image, if any. */
+    /** The saved item with this source URL or any of these files, if any. */
     async find(source: ItemSource): Promise<OwnerItem | null> {
       const row = await db
         .prepare(`${selectItems()} WHERE i.id = (${SOURCE_MATCH})`)
-        .bind(null, source.sourceUrl, source.contentHash)
+        .bind(null, source.sourceUrl, JSON.stringify(source.contentHashes))
         .first<ItemRow>()
       return row ? toOwnerItem(row) : null
     },
@@ -474,42 +579,50 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
     save,
 
-    /** Images whose variants are not settled, by item id after `after`. */
-    async withoutVariants(
-      after: string,
-      limit: number,
-    ): Promise<{ id: string; key: string }[]> {
+    /**
+     * Images whose variants are not settled, of one item or of all, by key
+     * after `after`.
+     */
+    async withoutVariants({
+      after = '',
+      itemId,
+      limit,
+    }: {
+      after?: string
+      itemId?: string
+      limit: number
+    }): Promise<PendingImage[]> {
       const { results } = await db
-        .prepare(`SELECT id, image_key AS key FROM items
-          WHERE image_key IS NOT NULL AND variants_at IS NULL AND id > ?
-          ORDER BY id LIMIT ?`)
-        .bind(after, limit)
-        .all<{ id: string; key: string }>()
+        .prepare(`SELECT item_id AS itemId, file_key AS key FROM item_media
+          WHERE variants_at IS NULL AND file_key > ?1
+            AND (?2 IS NULL OR item_id = ?2)
+          ORDER BY file_key LIMIT ?3`)
+        .bind(after, itemId ?? null, limit)
+        .all<PendingImage>()
       return results
     },
 
     /**
-     * Stores the variants of an item's image and settles them, so the
-     * backfill skips the item from then on. When another call settled them
-     * first, its variants stay. Returns the item, or null when it was deleted
-     * in the meantime. Files that end up unrecorded, because of either or a
-     * failure in R2 or D1, are deleted again.
+     * Stores the variants of the image at `key` and settles them, so the
+     * backfill skips it from then on. When another call settled them first,
+     * its variants stay. Files that end up unrecorded, because of that, a
+     * deleted item or a failure in R2 or D1, are deleted again.
      */
     async addVariants(
-      id: string,
+      key: string,
       { display, height, originalBytes, preview, width }: ImageVariants,
-    ): Promise<OwnerItem | null> {
-      const keys = newVariantKeys(id)
+    ): Promise<void> {
+      const keys = newVariantKeys(key)
       const files = [
-        { bytes: preview, key: keys.preview },
-        { bytes: display, key: keys.display },
-      ].flatMap(({ bytes, key }) => (bytes ? [{ bytes, key }] : []))
+        { bytes: preview, name: keys.preview },
+        { bytes: display, name: keys.display },
+      ].flatMap(({ bytes, name }) => (bytes ? [{ bytes, name }] : []))
       let recorded = false
       try {
         // Every put settles before the cleanup, so none lands after it.
         const puts = await Promise.allSettled(
-          files.map(({ bytes, key }) =>
-            bucket.put(key, bytes, {
+          files.map(({ bytes, name }) =>
+            bucket.put(name, bytes, {
               httpMetadata: { contentType: 'image/webp' },
             }),
           ),
@@ -519,12 +632,12 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           throw failed.reason
         }
         const { results } = await db
-          .prepare(`UPDATE items SET preview_key = ?2, display_key = ?3,
-            original_bytes = ?4, image_width = coalesce(?5, image_width),
-            image_height = coalesce(?6, image_height), variants_at = ?7
-            WHERE id = ?1 AND variants_at IS NULL RETURNING id`)
+          .prepare(`UPDATE item_media SET preview_key = ?2,
+            display_key = ?3, original_bytes = ?4, width = coalesce(?5, width),
+            height = coalesce(?6, height), variants_at = ?7
+            WHERE file_key = ?1 AND variants_at IS NULL RETURNING file_key`)
           .bind(
-            id,
+            key,
             preview ? keys.preview : null,
             display ? keys.display : null,
             originalBytes,
@@ -537,13 +650,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       } finally {
         if (!recorded) {
           // A rejected put may still have stored its file, so all keys go.
-          await deleteUnusedFiles(
-            id,
-            files.map(({ key }) => key),
-          )
+          await deleteUnusedFiles(files.map(({ name }) => name))
         }
       }
-      return get(id)
     },
 
     /**
@@ -618,17 +727,19 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       if (ids.length === 0) {
         return 0
       }
-      const [deleted] = await db.batch<FileKeysRow>([
+      const selected = JSON.stringify(ids)
+      const [files, deleted] = await db.batch<unknown>([
         db
-          .prepare(
-            `DELETE FROM items WHERE id ${IN_JSON} RETURNING ${FILE_KEYS}`,
-          )
-          .bind(JSON.stringify(ids)),
+          .prepare(`DELETE FROM item_media WHERE item_id ${IN_JSON}
+            RETURNING ${FILE_KEYS}`)
+          .bind(selected),
+        db
+          .prepare(`DELETE FROM items WHERE id ${IN_JSON} RETURNING id`)
+          .bind(selected),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      const rows = deleted?.results ?? []
-      await deleteFiles(rows)
-      return rows.length
+      await deleteFiles((files?.results ?? []) as FileKeysRow[])
+      return deleted?.results.length ?? 0
     },
 
     /**
@@ -663,10 +774,11 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           }
         }),
       )
-      const selected = `SELECT json_extract(value, '$.id') FROM json_each(?1)`
       // Rows are read again inside the batch, so an item published in the
-      // meantime is neither recorded nor deleted, and keeps its file.
-      const [, deleted] = await db.batch<FileKeysRow>([
+      // meantime is neither recorded nor deleted, and keeps its files.
+      const selected = `SELECT id FROM items WHERE status = 'inbox'
+        AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?1))`
+      const [, , files, deleted] = await db.batch<unknown>([
         db
           .prepare(`INSERT INTO discards (source_url, content_hash, title,
             source_host, discarded_at)
@@ -676,25 +788,36 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           WHERE i.status = 'inbox'
             AND (i.source_url IS NOT NULL OR i.content_hash IS NOT NULL)`)
           .bind(labels, Date.now()),
+        // No two items or entries share a source, so it finds the new entry.
         db
-          .prepare(`DELETE FROM items WHERE status = 'inbox'
-            AND id IN (${selected}) RETURNING ${FILE_KEYS}`)
+          .prepare(`INSERT OR IGNORE INTO discard_hashes (discard_id, content_hash)
+          SELECT d.id, m.content_hash FROM items i
+          JOIN item_media m ON m.item_id = i.id
+          JOIN discards d ON d.source_url = i.source_url
+            OR d.content_hash = i.content_hash
+          WHERE i.id IN (${selected}) AND m.content_hash IS NOT NULL`)
+          .bind(labels),
+        db
+          .prepare(`DELETE FROM item_media WHERE item_id IN (${selected})
+            RETURNING ${FILE_KEYS}`)
+          .bind(labels),
+        db
+          .prepare(`DELETE FROM items WHERE id IN (${selected}) RETURNING id`)
           .bind(labels),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      const rows = deleted?.results ?? []
-      await deleteFiles(rows)
-      return rows.length
+      await deleteFiles((files?.results ?? []) as FileKeysRow[])
+      return deleted?.results.length ?? 0
     },
 
-    /** The discard entry matching a source URL or image hash, if any. */
+    /** The discard entry matching a source URL or any file hash, if any. */
     findDiscard(source: ItemSource): Promise<DiscardEntry | null> {
-      if (!(source.sourceUrl || source.contentHash)) {
+      if (!(source.sourceUrl || source.contentHashes.length)) {
         return Promise.resolve(null)
       }
       return db
         .prepare(DISCARD_LOOKUP)
-        .bind(source.sourceUrl, source.contentHash)
+        .bind(source.sourceUrl, JSON.stringify(source.contentHashes))
         .first<DiscardEntry>()
     },
 

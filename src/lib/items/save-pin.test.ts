@@ -369,7 +369,7 @@ describe('MCP save_item pinning', () => {
     }>('tools/list')
     const saveItem = listed.tools.find(tool => tool.name === 'save_item')
     expect(saveItem?.description).toBe(
-      'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Images: type "image" with imageUrl (or raw imageBase64 plus imageContentType) and sourceUrl for the post it came from; only the first image from a post gets sourceUrl, extra images from that post omit it and set creditUrl to the post. Pages: type "link" with sourceUrl. Notes: type "note" with note. Duplicates (same sourceUrl or image) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
+      'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Posts with visuals: type "image" with sourceUrl for the post and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. media takes up to 10 files, each a url (or raw base64 plus contentType): PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves GIFs as MP4. If a video is over 15 MB, save the post as type "link" with sourceUrl and no media: Taste keeps a cover and the link. imageUrl (or imageBase64 plus imageContentType) is shorthand for a single image. Pages: type "link" with sourceUrl; Taste fetches the cover unless you send media. Notes: type "note" with note. Duplicates (same sourceUrl or any same file) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
     )
     expect(
       Object.fromEntries(
@@ -384,10 +384,13 @@ describe('MCP save_item pinning', () => {
         'Rich visual description: subject, style, palette, medium, composition and why it is worth keeping.',
       imageBase64: 'Raw base64 image bytes, without a data: prefix.',
       imageContentType: undefined,
-      imageUrl: 'Largest available image URL. Taste stores a copy.',
+      imageUrl:
+        'Largest available image URL. Taste stores a copy. Shorthand for media with one image; image items only, never together with media.',
+      media:
+        'Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files; those sent as base64, up to 17 MB together. One invalid file rejects the whole save.',
       note: 'The owner’s own note, or the body of a note item.',
       sourceUrl:
-        'Post or page the reference came from; duplicates are detected by it, so set it on only one image per post and cite the post in creditUrl for the rest. Links and images only; for note citations use creditUrl.',
+        'Post or page the reference came from; duplicates are detected by it, so save a post once, with all its files in media. Links and images only; for note citations use creditUrl.',
       tags: '3-8 lowercase tags, reusing existing ones from list_tags.',
       title: 'Short title; links fetch one if omitted.',
       type: undefined,

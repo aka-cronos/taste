@@ -33,6 +33,14 @@ function result(value: unknown, origin: string) {
 }
 
 /**
+ * The largest request, in bytes. It fits the largest single file, a 15 MB clip
+ * (20 MB in base64), or 17 MB of files together, with room for the item's text.
+ * Do not raise it: the SDK holds several copies of the request, so saving that
+ * clip already peaks near 110 MB of the 128 MB a Worker has.
+ */
+const MAX_REQUEST_BYTES = 24 * 1024 * 1024
+
+/**
  * The MCP server for the owner's items and memories. Write tools are offered
  * only when the access token grants writes.
  */
@@ -136,7 +144,7 @@ export function createTools(
               readOnlyHint: false,
             },
             description:
-              'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Images: type "image" with imageUrl (or raw imageBase64 plus imageContentType) and sourceUrl for the post it came from; only the first image from a post gets sourceUrl, extra images from that post omit it and set creditUrl to the post. Pages: type "link" with sourceUrl. Notes: type "note" with note. Duplicates (same sourceUrl or image) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
+              'Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Posts with visuals: type "image" with sourceUrl for the post and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. media takes up to 10 files, each a url (or raw base64 plus contentType): PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves GIFs as MP4. If a video is over 15 MB, save the post as type "link" with sourceUrl and no media: Taste keeps a cover and the link. imageUrl (or imageBase64 plus imageContentType) is shorthand for a single image. Pages: type "link" with sourceUrl; Taste fetches the cover unless you send media. Notes: type "note" with note. Duplicates (same sourceUrl or any same file) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.',
             inputSchema: saveItemSchema,
           },
           async input =>
@@ -174,6 +182,6 @@ export function createTools(
       }
       return server
     },
-    { legacy: 'stateless' },
+    { legacy: 'stateless', maxRequestBodySize: MAX_REQUEST_BYTES },
   )
 }

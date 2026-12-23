@@ -20,6 +20,7 @@ const base = {
   credit: null,
   description: '',
   image: null,
+  media: [],
   note: null,
   publishedAt: 1,
   sourceUrl: null,
@@ -67,6 +68,12 @@ describe('ItemCard', () => {
     expect(img.getAttribute('src')).toBe('/media/k/img.png')
     expect(img.getAttribute('width')).toBe('900')
     expect(screen.getByText('Ana')).toBeTruthy()
+  })
+
+  it('names an image item whose files are all videos', async () => {
+    await renderWithRouter(<ItemCard item={{ ...image, image: null }} />)
+    const card = screen.getByRole('link', { name: 'Orange disc poster' })
+    expect(within(card).getByText('Orange disc poster')).toBeTruthy()
   })
 
   it('renders a link card with cover, title and hostname, once', async () => {

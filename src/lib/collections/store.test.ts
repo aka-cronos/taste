@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CollectionSort } from '@/lib/collections/model'
 import { ownerCollections } from '@/lib/collections/store'
 import { publicItems } from '@/lib/items/store'
-import { addItem, createTestStore } from '@/test/items'
+import { addItem, createTestStore, mp4Clip } from '@/test/items'
 
 let test: ReturnType<typeof createTestStore>
 let collections: ReturnType<typeof ownerCollections>
@@ -158,16 +158,26 @@ describe('the cover', () => {
     await test.store.remove([last.id])
     expect((await collections.get(id))?.cover).toEqual(first.image)
   })
+
+  it('skips videos', async () => {
+    const id = await create('One')
+    const image = await addItem(test.store, { type: 'image' })
+    const clip = await addItem(test.store, { image: mp4Clip(), type: 'image' })
+    await put(id, image.id, 1000)
+    await put(id, clip.id, 2000)
+    expect((await collections.list())[0]?.cover).toEqual(image.image)
+  })
 })
 
 it('covers a collection with the preview of its image', async () => {
   const id = await create('One')
   const { id: itemId } = await addItem(test.store, { type: 'image' })
-  const item = await test.store.addVariants(itemId, {
+  await test.store.addVariants(`items/${itemId}`, {
     originalBytes: 9,
     preview: new Uint8Array([1]),
   })
   await put(id, itemId)
+  const item = await test.store.get(itemId)
   expect(item?.image?.previewUrl).toBeDefined()
   expect((await collections.list())[0]?.cover).toEqual(item?.image)
 })

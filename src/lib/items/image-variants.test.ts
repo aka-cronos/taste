@@ -41,7 +41,7 @@ const keys = () => [...test.bucket.objects.keys()].sort()
 const allKeys = (id: string) => {
   const row = test.sqlite
     .prepare(
-      'SELECT image_key, display_key, preview_key FROM items WHERE id = ?',
+      'SELECT file_key, display_key, preview_key FROM item_media WHERE item_id = ?',
     )
     .get(id)
   return Object.values(row ?? {})
@@ -78,7 +78,7 @@ const failVariantUpdate = ({ commits }: { commits: boolean }) => {
   const prepare = test.db.prepare.bind(test.db)
   vi.spyOn(test.db, 'prepare').mockImplementation(sql => {
     const statement = prepare(sql)
-    if (sql.startsWith('UPDATE items SET preview_key')) {
+    if (sql.startsWith('UPDATE item_media SET preview_key')) {
       const bind = statement.bind.bind(statement)
       statement.bind = (...values) => {
         const bound = bind(...values)
@@ -398,7 +398,7 @@ describe('the backfill', () => {
       image: imageOf('image/png'),
       type: 'image',
     })
-    test.sqlite.exec('UPDATE items SET original_bytes = NULL')
+    test.sqlite.exec('UPDATE item_media SET original_bytes = NULL')
     await pass()
     expect((await test.store.get(id))?.image?.originalBytes).toBe(1000)
   })
@@ -465,7 +465,7 @@ describe('the backfill', () => {
     failDisplayPut()
     test.bucket.delete.mockRejectedValue(new Error('R2 delete'))
     await expect(
-      test.store.addVariants(id, {
+      test.store.addVariants(`items/${id}`, {
         display: new Uint8Array(1),
         originalBytes: 1000,
         preview: new Uint8Array(1),
@@ -497,10 +497,12 @@ describe('the backfill', () => {
         test.bucket.put.mockImplementation(
           put ?? (() => Promise.resolve({} as R2Object)),
         )
-        await test.store.addVariants(id, variants())
+        await test.store.addVariants(`items/${id}`, variants())
         await remove?.(unused)
       })
-      await expect(test.store.addVariants(id, variants())).rejects.toThrow('R2')
+      await expect(
+        test.store.addVariants(`items/${id}`, variants()),
+      ).rejects.toThrow('R2')
       expect(test.bucket.delete).toHaveBeenCalledTimes(1)
       expect(allKeys(id)).toHaveLength(3)
       expect(keys()).toEqual(allKeys(id))
@@ -508,13 +510,11 @@ describe('the backfill', () => {
 
     it('the first one recorded stays and the other leaves no files', async () => {
       const id = await addImage()
-      const [one, two] = await Promise.all([
-        test.store.addVariants(id, variants()),
-        test.store.addVariants(id, variants()),
+      await Promise.all([
+        test.store.addVariants(`items/${id}`, variants()),
+        test.store.addVariants(`items/${id}`, variants()),
       ])
-      expect(one?.image).toHaveProperty('previewUrl')
-      expect(two).toEqual(one)
-      expect(await test.store.get(id)).toEqual(one)
+      expect((await test.store.get(id))?.image).toHaveProperty('previewUrl')
       expect(allKeys(id)).toHaveLength(3)
       expect(keys()).toEqual(allKeys(id))
     })

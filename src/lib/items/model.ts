@@ -15,7 +15,13 @@ export interface GalleryItem {
   credit: Credit | null
   description: string
   id: string
+  /**
+   * The first of its media that is an image, for views that show one still
+   * image; null when it has none.
+   */
   image: GalleryImage | null
+  /** Every stored file, in order; the first one is the cover. */
+  media: GalleryMedia[]
   note: string | null
   publishedAt: number
   /** The original, as an http(s) URL. */
@@ -51,6 +57,18 @@ export interface GalleryImage {
   /** The original. */
   url: string
   width: number | null
+}
+
+export type MediaKind = 'image' | 'video'
+
+/** One of an item's stored files. Videos have no lighter versions. */
+export interface GalleryMedia extends GalleryImage {
+  kind: MediaKind
+}
+
+/** Images saved before their type was recorded have none. */
+export function mediaKind(contentType: string | null): MediaKind {
+  return contentType?.startsWith('video/') ? 'video' : 'image'
 }
 
 /** Who made the item and where to find the original. */

@@ -8,6 +8,7 @@ Taste exposes a private stateless MCP server at `/mcp` protected by OAuth 2.1 wi
 - Consent page (`/mcp/authorize`) showing requested client and read/write permissions.
 - Read tools (`mcp:read`): `search_items`, `get_item`, `list_tags`, `get_taste_profile` (published memories with evidence ids, plus the 20 latest discarded texts).
 - Write tools (`mcp:write`): `save_item` (always saves to `inbox`), `update_item` (edits metadata only; cannot publish or delete), `save_memory` (always saves to `inbox`; rejects a saved or discarded text).
+- `save_item` with `media`: up to 10 ordered images and MP4 clips in one item. The site shows only the first image; check the rest through `item_media` in local D1 and `/media/<key>` (clips answer `Range` with `206`).
 
 ## How to get to it (user POV)
 

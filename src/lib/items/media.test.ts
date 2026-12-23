@@ -10,9 +10,15 @@ let gone: string
 
 const ETAG = '"abc"'
 
-// Just enough of R2: one stored file per key, honoring If-None-Match.
+// Just enough of R2: one stored file per key, honoring If-None-Match and ranges.
 const bucket = {
-  get: (key: string, options?: { onlyIf?: Headers }) => {
+  get: (
+    key: string,
+    options?: {
+      onlyIf?: Headers
+      range?: { length: number; offset: number }
+    },
+  ) => {
     const metadata = {
       httpEtag: ETAG,
       writeHttpMetadata: (headers: Headers) =>
@@ -24,8 +30,17 @@ const bucket = {
     if (options?.onlyIf?.get('if-none-match') === ETAG) {
       return Promise.resolve(metadata)
     }
-    return Promise.resolve({ ...metadata, body: `bytes of ${key}` })
+    const text = `bytes of ${key}`
+    const { length = text.length, offset = 0 } = options?.range ?? {}
+    return Promise.resolve({
+      ...metadata,
+      body: new Response(text.slice(offset, offset + length)).body,
+    })
   },
+  head: (key: string) =>
+    Promise.resolve(
+      key === gone ? null : { httpEtag: ETAG, size: `bytes of ${key}`.length },
+    ),
 } as unknown as R2Bucket
 
 function serve(key: string, isOwner = false, headers?: HeadersInit) {
@@ -98,5 +113,72 @@ describe('serveMedia', () => {
     expect((await serve('items/unknown', true)).status).toBe(404)
     expect((await serve(gone)).status).toBe(404)
     expect((await serve('')).status).toBe(404)
+  })
+
+  describe('with a Range header', () => {
+    const range = (value: string, headers: HeadersInit = {}) =>
+      serve(pub, false, { ...headers, range: value })
+
+    it.each([
+      ['a closed range', 'bytes=0-4', 0, 5],
+      ['one byte', 'bytes=2-2', 2, 3],
+      ['an open range', 'bytes=9-', 9, undefined],
+      ['the end', 'bytes=-6', -6, undefined],
+      ['more than there is', 'bytes=3-9999', 3, undefined],
+      ['a longer end than the file', 'bytes=-9999', 0, undefined],
+    ])('serves %s', async (_, value, from, to) => {
+      const whole = `bytes of ${pub}`
+      const expected = whole.slice(from, to)
+      const start = whole.indexOf(expected)
+      const response = await range(value)
+      expect(response.status).toBe(206)
+      expect(await response.text()).toBe(expected)
+      expect(response.headers.get('content-range')).toBe(
+        `bytes ${start}-${start + expected.length - 1}/${whole.length}`,
+      )
+      expect(response.headers.get('content-length')).toBe(
+        String(expected.length),
+      )
+      expect(response.headers.get('accept-ranges')).toBe('bytes')
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+    })
+
+    it.each(['bytes=9999-', 'bytes=-0'])('answers 416 to %s', async value => {
+      const response = await range(value)
+      expect(response.status).toBe(416)
+      expect(await response.text()).toBe('')
+      expect(response.headers.get('content-range')).toBe(
+        `bytes */${`bytes of ${pub}`.length}`,
+      )
+    })
+
+    it.each(['bytes=0-1,3-4', 'items=0-1', 'bytes=-', 'bytes=5-2', 'junk'])(
+      'serves the whole file for %s',
+      async value => {
+        const response = await range(value)
+        expect(response.status).toBe(200)
+        expect(await response.text()).toBe(`bytes of ${pub}`)
+        expect(response.headers.has('content-range')).toBe(false)
+      },
+    )
+
+    it('honors If-Range and puts If-None-Match first', async () => {
+      const same = await range('bytes=0-4', { 'if-range': ETAG })
+      expect(same.status).toBe(206)
+      const changed = await range('bytes=0-4', { 'if-range': '"old"' })
+      expect(changed.status).toBe(200)
+      for (const value of ['bytes=0-4', 'bytes=9999-']) {
+        // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+        const known = await range(value, { 'if-none-match': ETAG })
+        expect(known.status).toBe(304)
+      }
+    })
+
+    it('keeps inbox files private and missing files missing', async () => {
+      const headers = { range: 'bytes=0-1' }
+      expect((await serve(inbox, false, headers)).status).toBe(404)
+      expect((await serve(inbox, true, headers)).status).toBe(206)
+      expect((await serve(gone, false, headers)).status).toBe(404)
+    })
   })
 })

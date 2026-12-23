@@ -49,7 +49,7 @@ The workflows do not apply D1 migrations. Run `pnpm db:migrate:remote` before a 
 
 ## Image versions of existing items
 
-New images get their lighter versions when they are saved. Images saved before that feature, or while the Images binding failed or was over its free allowance, show their original until you run the backfill. It is safe to run again: it skips images already settled, GIFs included, and retries those that failed.
+New images get their lighter versions when they are saved. Images saved before that feature, or while the Images binding failed or was over its free allowance, show their original until you run the backfill. It is safe to run again: it skips images already settled, GIFs and MP4 clips included, and retries those that failed.
 
 1. Apply the migrations and deploy the version that has the `IMAGES` binding.
 2. Open the site you want to backfill (production, or a Preview for the shared Preview data) and sign in as the owner.
@@ -68,7 +68,7 @@ New images get their lighter versions when they are saved. Images saved before t
 
 The endpoint answers 403 unless the `Origin` header is the site's own origin. The browser sends it for you; from `curl`, add it next to the owner's session cookie: `-H "Origin: https://<site>"`.
 
-Each request handles up to 10 images and reports how many it processed and the ids of those that failed; the reason is in Workers Logs. Every PNG, JPEG or WebP image uses two transformations. With more than 2,500 images on the free plan, the rest fail until the next month: run it again then.
+Each request handles up to 10 images and reports how many it processed and the ids of the items with one that failed; the reason is in Workers Logs. Every PNG, JPEG or WebP image uses two transformations. With more than 2,500 images on the free plan, the rest fail until the next month: run it again then.
 
 ## Shared Preview resources
 

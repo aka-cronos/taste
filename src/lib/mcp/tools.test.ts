@@ -6,7 +6,14 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
 import { ownerMemories } from '@/lib/memories/store'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages, imageOf, shrinkingImages } from '@/test/items'
+import {
+  fakeBucket,
+  fakeImages,
+  imageOf,
+  mp4Clip,
+  pngImage,
+  shrinkingImages,
+} from '@/test/items'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -17,6 +24,8 @@ const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
 
 const ORIGIN = 'https://taste.example.com'
 const PROTOCOL = '2026-07-28'
+const LEGACY_PROTOCOL = '2025-11-25'
+const MB = 1024 * 1024
 
 let db: D1Database
 let bucket: ReturnType<typeof fakeBucket>
@@ -29,12 +38,20 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-async function tool<T>(
+interface CallOptions {
+  /** Speak the previous protocol. */
+  legacy?: boolean
+  /** Whether the access token grants writes. */
+  writes?: boolean
+}
+
+/** Calls a tool over HTTP, in the current protocol or the previous one. */
+function callTool(
   name: string,
   args: object = {},
-  writes = true,
-): Promise<T> {
-  const response = await createTools({ bucket, db, images }, ORIGIN, {
+  { legacy = false, writes = true }: CallOptions = {},
+) {
+  return createTools({ bucket, db, images }, ORIGIN, {
     fetchUrl,
     writes,
   }).fetch(
@@ -44,10 +61,14 @@ async function tool<T>(
         jsonrpc: '2.0',
         method: 'tools/call',
         params: {
-          _meta: {
-            'io.modelcontextprotocol/clientCapabilities': {},
-            'io.modelcontextprotocol/protocolVersion': PROTOCOL,
-          },
+          ...(legacy
+            ? {}
+            : {
+                _meta: {
+                  'io.modelcontextprotocol/clientCapabilities': {},
+                  'io.modelcontextprotocol/protocolVersion': PROTOCOL,
+                },
+              }),
           arguments: args,
           name,
         },
@@ -55,14 +76,28 @@ async function tool<T>(
       headers: {
         accept: 'application/json, text/event-stream',
         'content-type': 'application/json',
-        'MCP-Protocol-Version': PROTOCOL,
-        'Mcp-Method': 'tools/call',
-        'Mcp-Name': name,
+        ...(legacy
+          ? { 'MCP-Protocol-Version': LEGACY_PROTOCOL }
+          : {
+              'MCP-Protocol-Version': PROTOCOL,
+              'Mcp-Method': 'tools/call',
+              'Mcp-Name': name,
+            }),
       },
       method: 'POST',
     }),
   )
-  const { error, result } = (await response.json()) as {
+}
+
+async function tool<T>(
+  name: string,
+  args: object = {},
+  options: CallOptions = {},
+): Promise<T> {
+  const response = await callTool(name, args, options)
+  const body = await response.text()
+  // The previous protocol answers with a one-message event stream.
+  const { error, result } = JSON.parse(body.slice(body.indexOf('{'))) as {
     error?: { message: string }
     result: { content: { text: string }[]; isError?: boolean }
   }
@@ -244,6 +279,115 @@ describe('MCP item tools', () => {
       url: `${ORIGIN}/media/items/${item.id}`,
     })
   })
+
+  it('save_item stores every file of a post in media, in order', async () => {
+    const [photo, gif] = [pngImage(1), mp4Clip()]
+    vi.mocked(fetchUrl).mockImplementation(url =>
+      Promise.resolve(url.endsWith('.mp4') ? gif : photo),
+    )
+    const { item } = await tool<Saved>('save_item', {
+      description: 'A post with a photo, a GIF and a scan',
+      media: [
+        { url: 'https://cdn.example.com/1.png' },
+        // Harmless next to a URL: what the server answers counts.
+        { contentType: 'video/mp4', url: 'https://cdn.example.com/2.mp4' },
+        { base64: btoa('GIF89a'), contentType: 'image/gif' },
+      ],
+      sourceUrl: 'https://x.com/a/1',
+      type: 'image',
+    })
+    const stored = {
+      url: expect.stringMatching(
+        new RegExp(`^${ORIGIN}/media/items/${item.id}`, 'u'),
+      ),
+    }
+    expect(item.media).toEqual([
+      expect.objectContaining({ ...stored, kind: 'image' }),
+      expect.objectContaining({ ...stored, kind: 'video' }),
+      expect.objectContaining({ ...stored, kind: 'image' }),
+    ])
+  })
+
+  it('save_item says which file is wrong and saves nothing', async () => {
+    const save = (media: unknown, rest = {}) =>
+      tool('save_item', {
+        description: 'Post',
+        media,
+        sourceUrl: 'https://x.com/a/1',
+        type: 'image',
+        ...rest,
+      })
+    const good = { base64: PNG_BASE64, contentType: 'image/png' }
+    await expect(
+      save([good, { base64: PNG_BASE64, contentType: 'video/mp4' }]),
+    ).rejects.toThrow('Media 2: Use a PNG')
+    await expect(save([{}])).rejects.toThrow('Media 1: Provide exactly one')
+    await expect(
+      save([good], { imageUrl: 'https://cdn.example.com/1.png' }),
+    ).rejects.toThrow('not both')
+    await expect(save(new Array(11).fill(good))).rejects.toThrow('at most 10')
+    expect(bucket.objects.size).toBe(0)
+    expect(await tool('search_items')).toMatchObject({ items: [] })
+  })
+
+  describe.each([
+    { legacy: false, protocol: PROTOCOL },
+    { legacy: true, protocol: LEGACY_PROTOCOL },
+  ])('base64 files over HTTP ($protocol)', ({ legacy }) => {
+    const base64File = ({
+      bytes,
+      contentType,
+    }: ReturnType<typeof mp4Clip>) => ({
+      base64: Buffer.from(bytes).toString('base64'),
+      contentType,
+    })
+    const post = (...files: ReturnType<typeof mp4Clip>[]) => ({
+      description: 'Post',
+      media: files.map(base64File),
+      type: 'image',
+    })
+
+    it.each([
+      ['a 3 MB GIF', imageOf('image/gif', 3 * MB)],
+      ['a 3 MB clip', mp4Clip({ size: 3 * MB })],
+      ['the largest image', imageOf('image/png', 10 * MB)],
+      ['the largest clip', mp4Clip({ size: 15 * MB })],
+    ])('save_item stores %s', async (_, file) => {
+      const { item } = await tool<Saved>('save_item', post(file), { legacy })
+      expect(item.media).toHaveLength(1)
+      const [stored] = bucket.objects.values()
+      expect(stored?.byteLength).toBe(file.bytes.byteLength)
+    })
+
+    it.each([
+      ['an image', imageOf('image/png', 10 * MB + 1)],
+      ['a clip', mp4Clip({ size: 15 * MB + 1 })],
+    ])('save_item names %s one byte over its limit', async (_, file) => {
+      await expect(tool('save_item', post(file), { legacy })).rejects.toThrow(
+        'Media 1: Use a PNG, JPEG, GIF or WebP image up to 10 MB, or an MP4 clip up to 15 MB.',
+      )
+      expect(bucket.objects.size).toBe(0)
+    })
+
+    it('save_item takes base64 files of up to 17 MB together, and no request over 24 MB', async () => {
+      const clip = mp4Clip({ size: 15 * MB })
+      const { item } = await tool<Saved>(
+        'save_item',
+        post(clip, imageOf('image/png', 2 * MB)),
+        { legacy },
+      )
+      expect(item.media).toHaveLength(2)
+      const response = await callTool(
+        'save_item',
+        post(clip, imageOf('image/png', 4 * MB)),
+        { legacy },
+      )
+      expect(response.status).toBe(413)
+      expect(await response.text()).toContain(
+        `must not exceed ${24 * MB} bytes`,
+      )
+    })
+  })
 })
 
 describe('MCP memory tools', () => {
@@ -270,7 +414,7 @@ describe('MCP memory tools', () => {
       notMyTaste: [],
     })
     await ownerMemories(db).publish([memory.id])
-    expect(await tool('get_taste_profile', {}, false)).toEqual({
+    expect(await tool('get_taste_profile', {}, { writes: false })).toEqual({
       memories: [
         {
           createdAt: expect.any(Number),
@@ -316,9 +460,9 @@ describe('MCP memory tools', () => {
   })
 
   it('save_memory needs write access', async () => {
-    await expect(tool('save_memory', { text: 'Warm' }, false)).rejects.toThrow(
-      'save_memory',
-    )
+    await expect(
+      tool('save_memory', { text: 'Warm' }, { writes: false }),
+    ).rejects.toThrow('save_memory')
     expect(await ownerMemories(db).list('inbox')).toEqual([])
   })
 })

@@ -9,8 +9,16 @@ import { fakeImages } from '@/test/items'
 const ORIGIN = 'https://taste.example.com'
 const SKILL_DIR = join(import.meta.dirname, '../../../skills/taste')
 const PROTOCOL = '2026-07-28'
-const MULTI_IMAGE_RULE =
-  'extra images from that post omit it and set creditUrl to the post'
+const ALL_MEDIA_RULE = 'send them all in media, in post order'
+const MEDIA_RULES = [
+  ALL_MEDIA_RULE,
+  'PNG, JPEG, GIF or WebP',
+  '10 files',
+  'up to 10 MB',
+  'up to 15 MB',
+  'X serves GIFs as MP4',
+  'over 15 MB, save the post as type "link"',
+]
 const MEMORY_RULE = 'at least 2 saved items'
 const SAVE_URL_TEXT = /https:\/\/x\.com\/a\/1[\s\S]*Grid study/u
 
@@ -41,7 +49,7 @@ function rpc(method: string, params: object = {}) {
 
 async function call<T>(writes: boolean, method: string, params?: object) {
   const { db } = createTestD1()
-  const bucket = { delete: vi.fn(), put: vi.fn() }
+  const bucket = { delete: vi.fn(), get: vi.fn(), put: vi.fn() }
   const response = await createTools(
     { bucket, db, images: fakeImages() },
     ORIGIN,
@@ -68,7 +76,11 @@ describe('MCP agent guidance', () => {
   it('teaches curation in the server instructions', async () => {
     const { db } = createTestD1()
     const response = await createTools(
-      { bucket: { delete: vi.fn(), put: vi.fn() }, db, images: fakeImages() },
+      {
+        bucket: { delete: vi.fn(), get: vi.fn(), put: vi.fn() },
+        db,
+        images: fakeImages(),
+      },
       ORIGIN,
       { writes: false },
     ).fetch(
@@ -105,6 +117,7 @@ describe('MCP agent guidance', () => {
       'palette',
       'creditAuthor',
       'get_taste_profile before curating',
+      ...MEDIA_RULES,
       MEMORY_RULE,
     ]) {
       expect(instructions).toContain(rule)
@@ -149,7 +162,7 @@ describe('MCP agent guidance', () => {
       // biome-ignore lint/performance/noAwaitInLoops: check each prompt separately
       const prompt = await text(name, { url: 'https://x.com/a/1' })
       for (const rule of [
-        MULTI_IMAGE_RULE,
+        ALL_MEDIA_RULE,
         'get_taste_profile',
         'save_memory',
         MEMORY_RULE,
@@ -160,9 +173,12 @@ describe('MCP agent guidance', () => {
     const { tools } = await call<{
       tools: { name: string; description: string }[]
     }>(true, 'tools/list')
-    expect(
-      tools.find(tool => tool.name === 'save_item')?.description,
-    ).toContain('extra images from that post omit it')
+    const description = tools.find(
+      tool => tool.name === 'save_item',
+    )?.description
+    for (const rule of MEDIA_RULES) {
+      expect(description).toContain(rule)
+    }
     expect(
       tools.find(tool => tool.name === 'save_memory')?.description,
     ).toContain(MEMORY_RULE)

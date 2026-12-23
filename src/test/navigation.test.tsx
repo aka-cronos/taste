@@ -49,6 +49,7 @@ const note = {
   description: 'Alpha',
   id: 'a',
   image: null,
+  media: [],
   note: 'Alpha',
   publishedAt: 1,
   sourceUrl: null,

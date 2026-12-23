@@ -5,7 +5,7 @@ import type {
   ItemType,
   OwnerItem,
 } from '@/lib/items/model'
-import type { NewItemImage, OwnerItems } from '@/lib/items/store'
+import type { NewItemMedia, OwnerItems } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 
@@ -157,6 +157,78 @@ export function imageOf(
   return { bytes, contentType }
 }
 
+/** An MP4 box with its size in 32 bits; `size` overrides the real one. */
+export function mp4Box(
+  type: string,
+  body: Uint8Array = new Uint8Array(),
+  size?: number,
+) {
+  const bytes = new Uint8Array(8 + body.byteLength)
+  new DataView(bytes.buffer).setUint32(0, size ?? bytes.byteLength)
+  bytes.set(new TextEncoder().encode(type), 4)
+  bytes.set(body, 8)
+  return bytes
+}
+
+/** The payload of a `tkhd` box; version 1 has 64-bit times. */
+export function trackHeader({
+  height,
+  turned = false,
+  version = 0,
+  width,
+}: {
+  height: number
+  turned?: boolean
+  version?: 0 | 1
+  width: number
+}) {
+  const matrix = version === 1 ? 52 : 40
+  const bytes = new Uint8Array(matrix + 44)
+  const view = new DataView(bytes.buffer)
+  view.setUint8(0, version)
+  view.setInt32(matrix, turned ? 0 : 65_536)
+  view.setInt32(matrix + 4, turned ? 65_536 : 0)
+  view.setUint32(matrix + 36, width * 65_536)
+  view.setUint32(matrix + 40, height * 65_536)
+  return bytes
+}
+
+/**
+ * An MP4 of `size` bytes: its `ftyp` box, a silent track header, a video track
+ * header with the given dimensions, and filler. `seed` makes it unique.
+ */
+export function mp4Clip({
+  height = 720,
+  seed = 0,
+  size = 1000,
+  turned = false,
+  width = 1280,
+}: {
+  height?: number
+  seed?: number
+  size?: number
+  turned?: boolean
+  width?: number
+} = {}) {
+  const track = (header: Uint8Array) => mp4Box('trak', mp4Box('tkhd', header))
+  const start = Buffer.concat([
+    mp4Box('ftyp', new TextEncoder().encode('isom\0\0\0\0')),
+    mp4Box(
+      'moov',
+      Buffer.concat([
+        track(trackHeader({ height: 0, turned, width: 0 })),
+        track(trackHeader({ height, turned, width })),
+      ]),
+    ),
+  ])
+  const filler = new Uint8Array(size - start.byteLength - 8)
+  filler[0] = seed
+  return {
+    bytes: new Uint8Array(Buffer.concat([start, mp4Box('mdat', filler)])),
+    contentType: 'video/mp4',
+  }
+}
+
 export interface ItemFixture {
   contentHash?: string | null
   /** When the item is saved (and published, for published items). */
@@ -164,7 +236,9 @@ export interface ItemFixture {
   creditAuthor?: string | null
   creditUrl?: string | null
   description?: string
-  image?: NewItemImage
+  image?: Omit<NewItemMedia, 'contentHash'>
+  /** All of the item's files, instead of `image` and `contentHash`. */
+  media?: NewItemMedia[]
   note?: string | null
   origin?: ItemOrigin
   sourceUrl?: string | null
@@ -186,17 +260,19 @@ export async function addItem(
 ): Promise<OwnerItem> {
   const type = fixture.type ?? 'note'
   images += 1
+  const image =
+    fixture.image ?? (type === 'image' ? pngImage(images) : undefined)
+  // Production hashes every original image.
+  const contentHash =
+    fixture.contentHash ?? (type === 'image' ? `hash-${images}` : null)
   const now = vi.spyOn(Date, 'now')
   now.mockReturnValue(fixture.createdAt ?? 1_700_000_000_000)
   try {
     const { item } = await store.save({
-      // Production hashes every original image.
-      contentHash:
-        fixture.contentHash ?? (type === 'image' ? `hash-${images}` : null),
       creditAuthor: fixture.creditAuthor ?? null,
       creditUrl: fixture.creditUrl ?? null,
       description: fixture.description ?? '',
-      image: fixture.image ?? (type === 'image' ? pngImage(images) : undefined),
+      media: fixture.media ?? (image ? [{ ...image, contentHash }] : []),
       note: fixture.note ?? null,
       origin: fixture.origin ?? 'manual',
       sourceUrl: fixture.sourceUrl ?? null,
