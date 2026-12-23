@@ -101,15 +101,10 @@ interface Client {
   title: string
   token: string
 }
-let accessToken: Promise<string> | undefined
 
 const test = ownedInboxWriterTest.extend<{ client: Client }>({
   client: async ({ app, browser, screen, ownedPaths }, use) => {
-    accessToken ??= mcpAccessToken({ app, browser, screen }).catch(error => {
-      accessToken = undefined
-      throw error
-    })
-    const token = await accessToken
+    const token = await mcpAccessToken({ app, browser, screen })
     const title = `Media verification ${randomUUID()}`
     const call: Client['call'] = (name, args) =>
       callTool(app, token, name, args)

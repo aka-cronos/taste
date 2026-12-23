@@ -1,20 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { inboxWriterTest } from './support/inbox'
-import { callTool, mcpAccessToken } from './support/mcp'
-
-let accessToken: string | undefined
-async function tokenFor(ui: {
-  app: WebApp
-  browser: Browser
-  screen: Parameters<typeof mcpAccessToken>[0]['screen']
-}) {
-  accessToken ??= await mcpAccessToken(ui)
-  return accessToken
-}
+import { callTool, mcpAccessToken, mcpClientTest } from './support/mcp'
 
 const itemSchema = z.object({
   id: z.string(),
@@ -73,51 +62,49 @@ describe('One item intake', { session: 'owner' }, () => {
     )
   })
 
-  test('MCP rejects note source URLs and publishing overrides', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const token = await tokenFor({ app, browser, screen })
-    const note = {
-      type: 'note',
-      note: 'Synthetic note',
-      description: 'Synthetic study',
-    }
-    const source = await callTool(app, token, 'save_item', {
-      ...note,
-      sourceUrl: 'https://example.com',
-    })
-    const override = await callTool(app, token, 'save_item', {
-      ...note,
-      status: 'published',
-    })
+  mcpClientTest(
+    'MCP rejects note source URLs and publishing overrides',
+    async ({ app, browser, screen }) => {
+      const token = await mcpAccessToken({ app, browser, screen })
+      const note = {
+        type: 'note',
+        note: 'Synthetic note',
+        description: 'Synthetic study',
+      }
+      const source = await callTool(app, token, 'save_item', {
+        ...note,
+        sourceUrl: 'https://example.com',
+      })
+      const override = await callTool(app, token, 'save_item', {
+        ...note,
+        status: 'published',
+      })
 
-    expect(source.body.result?.isError).toBe(true)
-    expect(source.body.result?.content[0]?.text).toContain('Use creditUrl')
-    expect(override.body.result?.isError).toBe(true)
-  })
+      expect(source.body.result?.isError).toBe(true)
+      expect(source.body.result?.content[0]?.text).toContain('Use creditUrl')
+      expect(override.body.result?.isError).toBe(true)
+    },
+  )
 
-  test('MCP rejects unreachable required image URLs', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    const token = await tokenFor({ app, browser, screen })
-    const response = await callTool(app, token, 'save_item', {
-      type: 'image',
-      imageUrl: 'http://127.0.0.1/private.png',
-      description: 'Synthetic inaccessible image',
-    })
+  mcpClientTest(
+    'MCP rejects unreachable required image URLs',
+    async ({ app, browser, screen }) => {
+      const token = await mcpAccessToken({ app, browser, screen })
+      const response = await callTool(app, token, 'save_item', {
+        type: 'image',
+        imageUrl: 'http://127.0.0.1/private.png',
+        description: 'Synthetic inaccessible image',
+      })
 
-    expect(response.body.result?.isError).toBe(true)
-    expect(response.body.result?.content[0]?.text).toContain('public')
-  })
+      expect(response.body.result?.isError).toBe(true)
+      expect(response.body.result?.content[0]?.text).toContain('public')
+    },
+  )
 
   inboxWriterTest(
     'agent saves persist in inbox and discarded image sources cannot return',
     async ({ app, browser, screen }) => {
-      const token = await tokenFor({ app, browser, screen })
+      const token = await mcpAccessToken({ app, browser, screen })
       const title = `Intake 81 ${randomUUID()}`
       const input = {
         type: 'image',

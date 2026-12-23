@@ -20,8 +20,6 @@ const tagList = z.array(z.object({ name: z.string(), count: z.number() }))
 const pixel =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1kAAAAASUVORK5CYII='
 
-let accessToken: string | undefined
-
 type Call = (name: string, args?: Record<string, unknown>) => Promise<unknown>
 const itemTest = inboxWriterTest.extend<{ api: Call; ownedIds: Set<string> }>({
   ownedIds: async ({ app, browser, screen }, use) => {
@@ -64,8 +62,7 @@ const itemTest = inboxWriterTest.extend<{ api: Call; ownedIds: Set<string> }>({
     }
   },
   api: async ({ app, browser, screen, ownedIds }, use) => {
-    accessToken ??= await mcpAccessToken({ app, browser, screen })
-    const token = accessToken
+    const token = await mcpAccessToken({ app, browser, screen })
     await use(async (name, args = {}) => {
       const response = await callTool(app, token, name, args)
       if (response.status !== 200 || response.body.result?.isError) {

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
 import { Button } from '@/components/ui/button'
+import { formatDate } from '@/lib/date'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import { itemCountLabel } from '@/lib/items/model'
 import type { DiscardEntry } from '@/lib/items/store'
@@ -13,12 +14,6 @@ interface DiscardedViewProps {
   count: number
   entries: DiscardEntry[]
 }
-
-// A fixed time zone keeps the server and browser renders identical.
-const dateFormat = new Intl.DateTimeFormat('en', {
-  dateStyle: 'medium',
-  timeZone: 'UTC',
-})
 
 export function discardLabel(entry: DiscardEntry) {
   return entry.title || entry.sourceHost || 'Untitled image'
@@ -92,7 +87,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
                       <span>Uploaded image</span>
                     )}
                     <time dateTime={new Date(entry.discardedAt).toISOString()}>
-                      {dateFormat.format(entry.discardedAt)}
+                      {formatDate(entry.discardedAt)}
                     </time>
                   </span>
                 </div>

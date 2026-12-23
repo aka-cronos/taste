@@ -1,74 +1,34 @@
-import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeftIcon } from 'lucide-react'
-import { useState } from 'react'
 import { toast } from 'sonner'
 import { CollectionForm } from '@/components/collections/collection-form'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/confirm-action'
 import { Button } from '@/components/ui/button'
 import type { CollectionSummary } from '@/lib/collections/model'
 import { deleteCollection, updateCollection } from '@/lib/collections/server'
 import { itemCountLabel } from '@/lib/items/model'
 
 function DeleteCollection({ id }: { id: string }) {
-  const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const remove = useMutation({
-    mutationFn: async () => {
-      await deleteCollection({ data: { id } })
-      toast.success('Collection deleted.')
-      // Leave the page before the app's data is refreshed without it.
-      await navigate({ ignoreBlocker: true, replace: true, to: '/collections' })
-    },
-  })
   return (
-    <AlertDialog
-      onOpenChange={next => {
-        if (!remove.isPending) {
-          remove.reset()
-          setOpen(next)
-        }
+    <ConfirmAction
+      action={async () => {
+        await deleteCollection({ data: { id } })
+        toast.success('Collection deleted.')
+        // Leave the page before the app's data is refreshed without it.
+        await navigate({
+          ignoreBlocker: true,
+          replace: true,
+          to: '/collections',
+        })
       }}
-      open={open}
-    >
-      <AlertDialogTrigger render={<Button variant='destructive' />}>
-        Delete collection
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this collection?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Its items stay in your gallery and inbox, with their tags. This
-            cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {remove.isError ? (
-          <p role='alert'>Could not delete the collection. Please try again.</p>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={remove.isPending}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-            variant='destructive'
-          >
-            {remove.isPending ? 'Deleting…' : 'Delete collection'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      busyLabel='Deleting…'
+      confirmLabel='Delete collection'
+      description='Its items stay in your gallery and inbox, with their tags. This cannot be undone.'
+      error='Could not delete the collection. Please try again.'
+      title='Delete this collection?'
+      trigger={<Button variant='destructive' />}
+    />
   )
 }
 

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { InboxIcon, LibraryIcon, LogInIcon, LogOutIcon } from 'lucide-react'
 import { useState } from 'react'
+import { SettingsLink } from '@/components/settings/settings-link'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -69,6 +70,7 @@ export function SiteHeader({
               {/* Phones only have room for the icon. */}
               <span className='sr-only sm:not-sr-only'>Collections</span>
             </Link>
+            <SettingsLink />
             <span className='text-muted-foreground hidden text-sm sm:inline'>
               {owner.name || owner.email}
             </span>
