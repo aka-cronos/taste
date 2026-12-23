@@ -56,12 +56,10 @@ function ImagePreview({ file }: { file: File | undefined }) {
  */
 export function AddItem({
   onOpenChange,
-  onSaved,
   open: controlledOpen,
   tags = [],
 }: {
   onOpenChange?: (open: boolean, options?: { ignoreBlocker?: boolean }) => void
-  onSaved?: () => Promise<unknown>
   open?: boolean
   tags?: string[]
 }) {
@@ -105,10 +103,9 @@ export function AddItem({
     : ''
   const form = useAppForm({
     defaultValues,
-    onSubmit: async () => {
+    onSubmit: () => {
       form.reset()
       setOpen(false, { ignoreBlocker: true })
-      await onSaved?.()
     },
     validators: {
       onBlur: itemFormSchema,

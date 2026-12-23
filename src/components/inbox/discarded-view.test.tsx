@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
@@ -73,6 +74,20 @@ it('forgets an entry', async () => {
     expect(onForget).toHaveBeenCalledWith({ data: { id: 2 } }),
   )
 })
+
+it.each([
+  [true, 'Forgot 1 item. Agents can save it again.'],
+  [false, 'Forgot 0 items. Agents can save it again.'],
+] as const)(
+  'reports whether a discarded entry was actually forgotten (%s)',
+  async (forgotten, message) => {
+    const success = vi.spyOn(toast, 'success')
+    vi.mocked(forgetDiscarded).mockResolvedValueOnce(forgotten)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Forget A post' }))
+    await waitFor(() => expect(success).toHaveBeenCalledWith(message))
+  },
+)
 
 it('reports a failed forget', async () => {
   vi.mocked(forgetDiscarded).mockRejectedValueOnce(new Error('offline'))
