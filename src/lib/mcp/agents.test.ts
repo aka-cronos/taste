@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ownerFromSession } from '@/lib/auth/owner'
+import { serveMedia } from '@/lib/items/media'
 import {
   anotherAgent,
   approve,
@@ -7,8 +9,10 @@ import {
   exchangeCode,
   listTools,
   ORIGIN,
+  OWNER,
   onlyAgent,
   refresh,
+  rpc,
   setup,
   tokenFor,
 } from '@/test/mcp'
@@ -70,6 +74,76 @@ describe('connected agents', () => {
     expect((await onlyAgent(state)).name).toBe('Other agent')
     expect((await listTools(state, otherTokens.access_token)).status).toBe(200)
     expect((await refresh(other, otherTokens.refresh_token)).status).toBe(200)
+  })
+
+  it('refuses a disconnected agent on the memories tools, media saves and private files', async () => {
+    const state = await setup(ORIGIN, 'direct', true)
+    const { access_token } = await tokenFor(state)
+    const calls: [string, object][] = [
+      ['get_taste_profile', {}],
+      ['save_memory', { text: 'Quiet layouts with one accent.' }],
+      [
+        'save_item',
+        {
+          description: 'A tiny GIF.',
+          media: [
+            {
+              base64:
+                'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+              contentType: 'image/gif',
+            },
+          ],
+          type: 'image',
+        },
+      ],
+    ]
+    const statuses = () =>
+      Promise.all(
+        calls.map(async ([name, args]) => {
+          const response = await state.handle(
+            rpc(access_token, 'tools/call', { arguments: args, name }),
+          )
+          expect(await response.text(), name).not.toContain('"isError":true')
+          return response.status
+        }),
+      )
+    const stored = () => ({
+      files: state.bucket.put.mock.calls.length,
+      items: state.sqlite.prepare('SELECT id FROM items').all(),
+      memories: state.sqlite.prepare('SELECT id FROM memories').all(),
+    })
+    // The agent's token is no session, so it never opens a private file.
+    const privateFile = async () => {
+      const [[key]] = state.bucket.put.mock.calls as [[string]]
+      const headers = { authorization: `Bearer ${access_token}` }
+      const { status } = await serveMedia({
+        bucket: state.bucket as unknown as R2Bucket,
+        db: state.db,
+        isOwner: async () =>
+          ownerFromSession(
+            await state.auth.api.getSession({ headers: new Headers(headers) }),
+            OWNER,
+          ) !== null,
+        key,
+        request: new Request(`${ORIGIN}/media/${key}`, { headers }),
+      })
+      return status
+    }
+
+    expect(await statuses()).toEqual([200, 200, 200])
+    const before = stored()
+    expect(before.items).toHaveLength(1)
+    expect(before.memories).toHaveLength(1)
+    expect(await privateFile()).toBe(404)
+
+    await state.agents.disconnect((await onlyAgent(state)).id)
+    expect(await statuses()).toEqual([401, 401, 401])
+    expect(stored()).toEqual(before)
+    expect(await privateFile()).toBe(404)
+    expect(state.bucket.get).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlyIf: expect.anything() }),
+    )
   })
 
   it('reconnects as pending, without reviving old tokens approved in the same second', async () => {

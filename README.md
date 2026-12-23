@@ -142,7 +142,7 @@ anything, or edit a memory. Read-only tokens cannot discover or call write tools
 Memories are short insights about your taste, such as “Light, almost monochrome
 dashboards with a single accent.” Agents propose them as they curate; the ones
 you approve form your taste profile, which `get_taste_profile` returns to any
-token, along with up to 20 insights you discarded lately. It lists evidence as
+connected agent, along with up to 20 insights you discarded lately. It lists evidence as
 item ids only, so agents call `get_item` when they need an example. Visitors
 never see memories. The website has no screen to review them yet.
 
