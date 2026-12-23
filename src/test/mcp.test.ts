@@ -7,7 +7,7 @@ const schema = z.object({ ok: z.boolean() })
 const JSON_BODY = '{"id":1,"jsonrpc":"2.0","result":{"ok":true}}'
 const STREAM_BODY = `event: message\ndata: ${JSON_BODY}\n\n`
 const NOTIFICATION = '{"jsonrpc":"2.0","method":"notifications/message"}'
-const NO_DATA_LINE = 'Expected a line starting with "data: "'
+const NOT_ONE_MESSAGE = 'Expected an event stream with exactly one message'
 
 const respond = (body: string, contentType: string) =>
   new Response(body, { headers: { 'content-type': contentType } })
@@ -36,7 +36,7 @@ describe('the MCP response decoders', () => {
     ).rejects.toThrow(SyntaxError)
     await expect(
       mcpResultByContentType(respond(JSON_BODY, 'text/event-stream'), schema),
-    ).rejects.toThrow(NO_DATA_LINE)
+    ).rejects.toThrow(NOT_ONE_MESSAGE)
   })
 
   it('finds the message only at the start of a line', async () => {
@@ -48,7 +48,7 @@ describe('the MCP response decoders', () => {
     ).toEqual({ text: 'data: {}' })
     await expect(
       mcpResultByContentType(respond(body, 'text/event-stream'), text),
-    ).rejects.toThrow(NO_DATA_LINE)
+    ).rejects.toThrow(NOT_ONE_MESSAGE)
   })
 
   it.each([
@@ -61,6 +61,42 @@ describe('the MCP response decoders', () => {
         respond(STREAM_BODY + extra, 'text/event-stream'),
         schema,
       ),
-    ).rejects.toThrow(SyntaxError)
+    ).rejects.toThrow(NOT_ONE_MESSAGE)
+  })
+
+  it.each([
+    ['the response', `event: message\ndata:${JSON_BODY}\n\n${STREAM_BODY}`],
+    [
+      'a notification',
+      `event: message\ndata:${NOTIFICATION}\ndata: ${JSON_BODY}\n\n`,
+    ],
+  ])(
+    'reject an event stream with %s on a "data:" line without the space before the response',
+    async (_, body) => {
+      await expect(
+        mcpResultByContentType(respond(body, 'text/event-stream'), schema),
+      ).rejects.toThrow(NOT_ONE_MESSAGE)
+    },
+  )
+
+  it.each([
+    ['after its first line', JSON.stringify(JSON.parse(JSON_BODY), null, 2)],
+    ['after an empty "data: " line', `\n${JSON_BODY}`],
+  ])('reject JSON that continues without the prefix %s', async (_, message) => {
+    await expect(
+      mcpResultByContentType(
+        respond(`event: message\ndata: ${message}\n\n`, 'text/event-stream'),
+        schema,
+      ),
+    ).rejects.toThrow(NOT_ONE_MESSAGE)
+  })
+
+  it('reject a blank line before a JSON body of the previous protocol', async () => {
+    await expect(
+      mcpResultByContentType(
+        respond(`\n${JSON_BODY}`, 'application/json'),
+        schema,
+      ),
+    ).rejects.toThrow('Expected the JSON body to start with an object')
   })
 })
