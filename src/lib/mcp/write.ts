@@ -7,6 +7,9 @@ import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { GENERIC_SAVE_ERROR, IMAGE_TYPES } from '@/lib/items/intake-schema'
 import { ITEM_TYPES } from '@/lib/items/model'
 import type { DiscardEntry, OwnerItems } from '@/lib/items/store'
+import type { MemoryDraft } from '@/lib/memories/model'
+import { memoryDraftSchema } from '@/lib/memories/model'
+import { MemoryError, ownerMemories } from '@/lib/memories/store'
 
 export const saveItemSchema = z.strictObject({
   creditAuthor: z
@@ -58,6 +61,16 @@ export const updateItemSchema = editItemSchema
   .partial()
   .required({ id: true })
   .strict()
+
+const { evidence, text } = memoryDraftSchema.shape
+export const saveMemorySchema = memoryDraftSchema.extend({
+  evidence: evidence.describe(
+    'Ids of the saved items that show the pattern, at most 5.',
+  ),
+  text: text.describe(
+    'One short insight about the owner’s taste, e.g. "Light, almost monochrome dashboards with a single accent."',
+  ),
+})
 
 function mcpImage(input: SaveItemInput) {
   if (
@@ -132,4 +145,17 @@ export async function updateMcpItem(
     throw new Error('Item not found.')
   }
   return item
+}
+
+export async function saveMcpMemory(db: D1Database, draft: MemoryDraft) {
+  try {
+    return await ownerMemories(db).save(draft, 'agent')
+  } catch (error) {
+    if (error instanceof MemoryError) {
+      throw error
+    }
+    console.error('MCP save_memory failed:', error)
+    // biome-ignore lint/style/useErrorCause: intentionally hide internal error details from agents
+    throw new Error('Could not save the memory. Try again.')
+  }
 }

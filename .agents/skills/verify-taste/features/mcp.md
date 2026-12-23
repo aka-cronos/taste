@@ -1,13 +1,13 @@
 # MCP server & OAuth
 
-Taste exposes a private stateless MCP server at `/mcp` protected by OAuth 2.1 with PKCE and dynamic client registration. Authorized clients can search references, inspect items, list tags, save new references to the inbox, and enrich metadata.
+Taste exposes a private stateless MCP server at `/mcp` protected by OAuth 2.1 with PKCE and dynamic client registration. Authorized clients can search references, inspect items, list tags, read the taste profile, save new references to the inbox, enrich metadata, and propose taste memories.
 
 ## Sub-features
 
 - OAuth 2.1 metadata discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`).
 - Consent page (`/mcp/authorize`) showing requested client and read/write permissions.
-- Read tools (`mcp:read`): `search_items`, `get_item`, `list_tags`.
-- Write tools (`mcp:write`): `save_item` (always saves to `inbox`), `update_item` (edits metadata only; cannot publish or delete).
+- Read tools (`mcp:read`): `search_items`, `get_item`, `list_tags`, `get_taste_profile` (published memories with evidence ids, plus the 20 latest discarded texts).
+- Write tools (`mcp:write`): `save_item` (always saves to `inbox`), `update_item` (edits metadata only; cannot publish or delete), `save_memory` (always saves to `inbox`; rejects a saved or discarded text).
 
 ## How to get to it (user POV)
 
@@ -25,4 +25,5 @@ An MCP client connects to `<origin>/mcp`, discovers OAuth endpoints, registers d
 
 - The consent button stays disabled until the page hydrates; a click before that would drop the authorization request.
 - Each `save_item` run adds a row to the local inbox; `pnpm db:seed` leaves non-seed rows in place.
+- Memories have no screen until #79: check a `save_memory` result in the local `memories` table, and publish one there with SQL to see it in `get_taste_profile`.
 - `/mcp` calls `ensureAuthSchema()` on first request; the auth tables are created automatically in local D1 without a separate migration.

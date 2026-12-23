@@ -108,20 +108,15 @@ export async function mcpAccessToken(
   return accessToken
 }
 
-/** Calls one MCP tool over the stateless HTTP transport. */
-export async function callTool(
+/** Sends one MCP request over the stateless HTTP transport. */
+export async function callMcp(
   app: WebApp,
   accessToken: string,
-  name: string,
-  args: Record<string, unknown> = {},
-) {
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<{ body: unknown; status: number }> {
   const response = await fetch(`${app.baseUrl}/mcp`, {
-    body: JSON.stringify({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'tools/call',
-      params: { arguments: args, name },
-    }),
+    body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
     headers: {
       accept: 'application/json, text/event-stream',
       authorization: `Bearer ${accessToken}`,
@@ -138,10 +133,24 @@ export async function callTool(
         .map(line => line.slice('data:'.length))
         .join('')
     : text
+  return { body: JSON.parse(json), status: response.status }
+}
+
+/** Calls one MCP tool. */
+export async function callTool(
+  app: WebApp,
+  accessToken: string,
+  name: string,
+  args: Record<string, unknown> = {},
+) {
+  const { body, status } = await callMcp(app, accessToken, 'tools/call', {
+    arguments: args,
+    name,
+  })
   return {
-    body: JSON.parse(json) as {
+    body: body as {
       result?: { content: { text: string }[]; isError?: boolean }
     },
-    status: response.status,
+    status,
   }
 }

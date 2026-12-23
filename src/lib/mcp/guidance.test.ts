@@ -1,13 +1,17 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeImages } from '@/test/items'
 
 const ORIGIN = 'https://taste.example.com'
+const SKILL_DIR = join(import.meta.dirname, '../../../skills/taste')
 const PROTOCOL = '2026-07-28'
 const MULTI_IMAGE_RULE =
   'extra images from that post omit it and set creditUrl to the post'
+const MEMORY_RULE = 'at least 2 saved items'
 const SAVE_URL_TEXT = /https:\/\/x\.com\/a\/1[\s\S]*Grid study/u
 
 function rpc(method: string, params: object = {}) {
@@ -49,6 +53,17 @@ async function call<T>(writes: boolean, method: string, params?: object) {
   return ((await response.json()) as { result: T }).result
 }
 
+describe('the taste skill', () => {
+  it.each(['SKILL.md', 'references/likes.md', 'references/save-url.md'])(
+    'says in %s when to use the memory tools',
+    file => {
+      const text = readFileSync(join(SKILL_DIR, file), 'utf8')
+      expect(text).toContain('get_taste_profile')
+      expect(text).toContain('save_memory')
+    },
+  )
+})
+
 describe('MCP agent guidance', () => {
   it('teaches curation in the server instructions', async () => {
     const { db } = createTestD1()
@@ -85,7 +100,13 @@ describe('MCP agent guidance', () => {
     const { instructions } = (
       JSON.parse(data ?? '') as { result: { instructions: string } }
     ).result
-    for (const rule of ['list_tags first', 'palette', 'creditAuthor']) {
+    for (const rule of [
+      'list_tags first',
+      'palette',
+      'creditAuthor',
+      'get_taste_profile before curating',
+      MEMORY_RULE,
+    ]) {
       expect(instructions).toContain(rule)
     }
   })
@@ -126,9 +147,15 @@ describe('MCP agent guidance', () => {
     ).toMatch(SAVE_URL_TEXT)
     for (const name of ['curate_likes', 'save_url']) {
       // biome-ignore lint/performance/noAwaitInLoops: check each prompt separately
-      expect(await text(name, { url: 'https://x.com/a/1' })).toContain(
+      const prompt = await text(name, { url: 'https://x.com/a/1' })
+      for (const rule of [
         MULTI_IMAGE_RULE,
-      )
+        'get_taste_profile',
+        'save_memory',
+        MEMORY_RULE,
+      ]) {
+        expect(prompt).toContain(rule)
+      }
     }
     const { tools } = await call<{
       tools: { name: string; description: string }[]
@@ -136,6 +163,9 @@ describe('MCP agent guidance', () => {
     expect(
       tools.find(tool => tool.name === 'save_item')?.description,
     ).toContain('extra images from that post omit it')
+    expect(
+      tools.find(tool => tool.name === 'save_memory')?.description,
+    ).toContain(MEMORY_RULE)
     expect(await text('find_references', { query: 'warm posters' })).toContain(
       'warm posters',
     )
