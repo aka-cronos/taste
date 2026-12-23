@@ -281,7 +281,14 @@ export const toolListSchema = z.object({
   tools: z.array(z.object({ name: z.string() })),
 })
 
-function resultIn<T extends z.ZodType>(body: unknown, schema: T): z.output<T> {
+/**
+ * The result in a parsed MCP message, checked against `schema`. Throws the
+ * message of a protocol error.
+ */
+export function resultIn<T extends z.ZodType>(
+  body: unknown,
+  schema: T,
+): z.output<T> {
   const { error, result } = z
     .object({
       error: z.object({ message: z.string() }).optional(),
@@ -296,41 +303,11 @@ function resultIn<T extends z.ZodType>(body: unknown, schema: T): z.output<T> {
 
 /**
  * The result in an MCP response with a JSON body, checked against `schema`.
- * Throws the message of a protocol error. An event stream fails: read the
- * previous protocol with `mcpResultByContentType`.
+ * Throws the message of a protocol error.
  */
 export async function mcpResult<T extends z.ZodType>(
   response: Response,
   schema: T,
 ): Promise<z.output<T>> {
   return resultIn(await response.json(), schema)
-}
-
-/** The frame in which the MCP SDK writes an event stream's only message. */
-const ONE_MESSAGE = /^event: message\ndata: (?<message>[^\n]+)\n\n$/u
-
-/**
- * Like `mcpResult`, for the previous protocol, which may answer with a
- * one-message event stream. The body must be in the format that the
- * response's `Content-Type` declares, exactly as the server writes it: a
- * stream is one `ONE_MESSAGE` frame and JSON starts with its object. Anything
- * before, inside or after the message that is not part of it fails.
- */
-export async function mcpResultByContentType<T extends z.ZodType>(
-  response: Response,
-  schema: T,
-): Promise<z.output<T>> {
-  const body = await response.text()
-  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-    const message: unknown = JSON.parse(body)
-    if (!body.startsWith('{')) {
-      throw new Error('Expected the JSON body to start with an object')
-    }
-    return resultIn(message, schema)
-  }
-  const message = ONE_MESSAGE.exec(body)?.groups?.message
-  if (!message) {
-    throw new Error('Expected an event stream with exactly one message')
-  }
-  return resultIn(JSON.parse(message), schema)
 }

@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeImages } from '@/test/items'
-import { mcpResult, mcpResultByContentType } from '@/test/mcp'
+import { mcpResult, resultIn } from '@/test/mcp'
 
 const ORIGIN = 'https://taste.example.com'
 const SKILL_DIR = join(import.meta.dirname, '../../../skills/taste')
@@ -119,8 +119,15 @@ describe('MCP agent guidance', () => {
         method: 'POST',
       }),
     )
-    const { instructions } = await mcpResultByContentType(
-      response,
+    const text = await response.text()
+    const data = text.startsWith('{')
+      ? text
+      : text
+          .split('\n')
+          .find(line => line.startsWith('data: '))
+          ?.slice(6)
+    const { instructions } = resultIn(
+      JSON.parse(data ?? ''),
       z.object({ instructions: z.string() }),
     )
     for (const rule of [

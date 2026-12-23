@@ -15,7 +15,7 @@ import {
   pngImage,
   shrinkingImages,
 } from '@/test/items'
-import { mcpResultByContentType, toolResultSchema } from '@/test/mcp'
+import { resultIn, toolResultSchema } from '@/test/mcp'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -107,7 +107,12 @@ async function tool(
   options: CallOptions = {},
 ): Promise<unknown> {
   const response = await callTool(name, args, options)
-  const result = await mcpResultByContentType(response, toolResultSchema)
+  const body = await response.text()
+  // The previous protocol answers with a one-message event stream.
+  const result = resultIn(
+    JSON.parse(body.slice(body.indexOf('{'))),
+    toolResultSchema,
+  )
   const text = result.content[0]?.text ?? ''
   if (result.isError) {
     throw new Error(text)

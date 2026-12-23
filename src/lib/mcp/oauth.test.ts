@@ -8,9 +8,9 @@ import { handleMcp } from '@/lib/mcp/handler'
 import { addItem } from '@/test/items'
 import {
   mcpResult,
-  mcpResultByContentType,
   ORIGIN,
   OWNER,
+  resultIn,
   rpc,
   setup,
   tokenFor,
@@ -200,7 +200,16 @@ describe('private MCP OAuth', () => {
     ) => {
       expect(response.status).toBe(200)
       expect(response.headers.has('mcp-session-id')).toBe(false)
-      return await mcpResultByContentType(response, schema)
+      const text = await response.text()
+      const data = response.headers
+        .get('content-type')
+        ?.includes('text/event-stream')
+        ? text
+            .split('\n')
+            .find(line => line.startsWith('data: '))
+            ?.slice(6)
+        : text
+      return resultIn(JSON.parse(data ?? ''), schema)
     }
     const initialization = await readResult(
       await state.handle(
