@@ -49,6 +49,18 @@ describe('SiteHeader', () => {
     expect(inbox.textContent).toBe('Inbox3')
   })
 
+  it('counts a single inbox item in the singular', async () => {
+    await renderWithRouter(
+      <SiteHeader
+        inboxCount={1}
+        onSignIn={noop}
+        onSignOut={noop}
+        owner={owner}
+      />,
+    )
+    expect(screen.getByRole('link', { name: 'Inbox, 1 item' })).toBeTruthy()
+  })
+
   it('links only the owner to the collections', async () => {
     const { unmount } = await renderWithRouter(
       <SiteHeader onSignIn={noop} onSignOut={noop} owner={null} />,

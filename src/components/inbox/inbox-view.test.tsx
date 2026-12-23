@@ -288,3 +288,16 @@ it('shows the preview of an image, or the original without one', async () => {
     [...document.querySelectorAll('img')].map(img => img.getAttribute('src')),
   ).toEqual(['/media/k/small', '/media/k/full'])
 })
+
+it.each([
+  [0, 'Nothing to review.'],
+  [1, '1 item waiting. Only you can see them.'],
+  [2, '2 items waiting. Only you can see them.'],
+  [250, '250 items waiting. Only you can see them.'],
+])(
+  'counts every waiting item, not only the listed ones (%i)',
+  async (count, status) => {
+    await open({ count })
+    expect(screen.getByText(status)).toBeTruthy()
+  },
+)

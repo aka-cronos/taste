@@ -5,6 +5,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { Owner } from '@/lib/auth/owner'
+import { itemCountLabel } from '@/lib/items/model'
 
 interface SiteHeaderProps {
   /** Message from a rejected sign-in, shown under the header. */
@@ -48,7 +49,7 @@ export function SiteHeader({
         {owner ? (
           <>
             <Link
-              aria-label={`Inbox, ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'}`}
+              aria-label={`Inbox, ${itemCountLabel(inboxCount)}`}
               className={buttonVariants({ variant: 'ghost' })}
               to='/inbox'
             >

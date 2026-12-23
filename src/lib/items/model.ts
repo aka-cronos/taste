@@ -117,6 +117,11 @@ export function itemLabel(item: GalleryItem) {
   )
 }
 
+/** How many items, as the interface says it: "1 item", "2 items". */
+export function itemCountLabel(count: number) {
+  return count === 1 ? '1 item' : `${count} items`
+}
+
 /**
  * The credit to show for an item: the author when known, linked to the
  * credit URL or else the source. Null only when there is neither an author

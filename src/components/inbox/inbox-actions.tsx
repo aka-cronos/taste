@@ -15,6 +15,7 @@ import {
   discardInbox,
   publishInbox,
 } from '@/lib/items/inbox-server'
+import { itemCountLabel } from '@/lib/items/model'
 
 export type InboxRemoval = 'discard' | 'delete'
 export type InboxAction = 'publish' | InboxRemoval
@@ -35,10 +36,6 @@ const FAILED: Record<InboxAction, string> = {
   delete: 'Could not delete. Please try again.',
   discard: 'Could not discard. Please try again.',
   publish: 'Could not publish. Please try again.',
-}
-
-export function plural(count: number) {
-  return count === 1 ? '1 item' : `${count} items`
 }
 
 /**
@@ -64,7 +61,7 @@ export function useInboxAction({
       ids: string[]
     }) => {
       const changedCount = await handlers[action]({ data: { ids } })
-      toast.success(DONE[action](plural(changedCount)))
+      toast.success(DONE[action](itemCountLabel(changedCount)))
       await onDone(action, ids)
     },
   })
@@ -92,7 +89,7 @@ function removalCopy(action: InboxRemoval, count: number) {
           ? "Deletes the item and its image. Taste remembers the source so agents won't save it again."
           : "Deletes the items and their images. Taste remembers their sources so agents won't save them again."
       } You can undo that in Discarded.`,
-      title: `Discard ${plural(count)}?`,
+      title: `Discard ${itemCountLabel(count)}?`,
     }
   }
   return {
@@ -103,7 +100,7 @@ function removalCopy(action: InboxRemoval, count: number) {
         ? 'Permanently deletes the item and its image.'
         : 'Permanently deletes the items and their images.'
     } Taste does not remember ${one ? 'it' : 'them'}, so agents may save ${one ? 'it' : 'them'} again.`,
-    title: `Delete ${plural(count)}?`,
+    title: `Delete ${itemCountLabel(count)}?`,
   }
 }
 

@@ -2,7 +2,6 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { LibraryIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { CollectionForm } from '@/components/collections/collection-form'
-import { plural } from '@/components/inbox/inbox-actions'
 import {
   Empty,
   EmptyDescription,
@@ -11,6 +10,7 @@ import {
 } from '@/components/ui/empty'
 import type { CollectionSummary } from '@/lib/collections/model'
 import { createCollection } from '@/lib/collections/server'
+import { itemCountLabel } from '@/lib/items/model'
 
 function CollectionCard({
   collection: { count, cover, description, id, name },
@@ -44,7 +44,9 @@ function CollectionCard({
         )}
         <div className='flex flex-col gap-1 p-3'>
           <h2 className='leading-snug font-medium wrap-anywhere'>{name}</h2>
-          <p className='text-muted-foreground text-xs'>{plural(count)}</p>
+          <p className='text-muted-foreground text-xs'>
+            {itemCountLabel(count)}
+          </p>
           {description ? (
             <p className='text-muted-foreground line-clamp-2 text-sm wrap-anywhere'>
               {description}

@@ -4,7 +4,6 @@ import { ArrowLeftIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { CollectionForm } from '@/components/collections/collection-form'
-import { plural } from '@/components/inbox/inbox-actions'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button'
 import type { CollectionSummary } from '@/lib/collections/model'
 import { deleteCollection, updateCollection } from '@/lib/collections/server'
+import { itemCountLabel } from '@/lib/items/model'
 
 function DeleteCollection({ id }: { id: string }) {
   const [open, setOpen] = useState(false)
@@ -93,7 +93,7 @@ export function CollectionHeader({
             {name}
           </h1>
           <p className='text-muted-foreground text-sm'>
-            {plural(count)} · Private, only you can see this
+            {itemCountLabel(count)} · Private, only you can see this
           </p>
           {description ? (
             <p className='max-w-prose wrap-anywhere whitespace-pre-line'>
