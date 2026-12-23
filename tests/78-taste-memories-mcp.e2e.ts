@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect } from 'e2e'
 import { z } from 'zod'
-import { callMcp, callTool, mcpAccessToken } from './support/mcp'
+import { callMcp, callTool, mcpAccessToken, toolData } from './support/mcp'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
@@ -27,14 +27,6 @@ const profile = z.strictObject({
   memories: z.array(profileMemory),
   notMyTaste: z.array(z.string()).max(20),
 })
-
-function toolData(reply: Awaited<ReturnType<typeof callTool>>): unknown {
-  expect(reply.status).toBe(200)
-  expect(reply.body.result?.isError).not.toBe(true)
-  return JSON.parse(
-    expect(reply.body.result?.content[0]?.text).toMatchSchema(z.string()),
-  )
-}
 
 const test = ownedTest.extend<{
   memories: {

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
-import { callTool, mcpAccessToken } from './support/mcp'
+import { callMcp, callTool, mcpAccessToken, toolData } from './support/mcp'
 import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 
 const IMAGE_LIMIT = /Media 2:.*10 MB/u
@@ -92,12 +92,6 @@ const itemSchema = z.object({
 const savedSchema = z.object({ duplicate: z.boolean(), item: itemSchema })
 type ToolResponse = Awaited<ReturnType<typeof callTool>>
 
-function toolValue(response: ToolResponse): unknown {
-  expect(response.status).toBe(200)
-  expect(response.body.result?.isError).toBeFalsy()
-  return JSON.parse(response.body.result?.content[0]?.text ?? 'null')
-}
-
 interface Client {
   call: (name: string, args?: Record<string, unknown>) => Promise<ToolResponse>
   save: (
@@ -125,7 +119,7 @@ const test = ownedInboxWriterTest.extend<{ client: Client }>({
       token,
       save: async (media, fields) => {
         const saved = expect(
-          toolValue(
+          toolData(
             await call('save_item', {
               description: title,
               media,
@@ -169,7 +163,7 @@ describe('Multi-media items', { session: 'owner' }, () => {
     ]
     const { item, duplicate } = await client.save(files, { sourceUrl })
     const read = expect(
-      toolValue(await client.call('get_item', { id: item.id })),
+      toolData(await client.call('get_item', { id: item.id })),
     ).toMatchSchema(itemSchema)
     const cookies = (await browser.cookies())
       .map(({ name, value }) => `${name}=${value}`)
@@ -232,7 +226,7 @@ describe('Multi-media items', { session: 'owner' }, () => {
       expect(reply.body.result?.content[0]?.text).toMatch(message)
     }
     const search = expect(
-      toolValue(await client.call('search_items', { q: client.title })),
+      toolData(await client.call('search_items', { q: client.title })),
     ).toMatchSchema(z.object({ items: z.array(itemSchema) }))
     expect(search.items).toHaveLength(0)
     expect((await client.save([good])).duplicate).toBe(false)
@@ -388,38 +382,18 @@ describe('Multi-media items', { session: 'owner' }, () => {
     app,
     client,
   }) => {
-    const request = async (method: string, params = {}) => {
-      const response = await fetch(`${app.baseUrl}/mcp`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${client.token}`,
-          'content-type': 'application/json',
-          'mcp-protocol-version': '2025-11-25',
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      })
-      expect(response.status).toBe(200)
-      const raw = await response.text()
-      return JSON.parse(
-        response.headers.get('content-type')?.includes('event-stream')
-          ? (raw
-              .split('\n')
-              .find(line => line.startsWith('data:'))
-              ?.slice(5) ?? '')
-          : raw,
-      )
-    }
-    const initialized = expect(
-      await request('initialize', {
-        protocolVersion: '2025-11-25',
-        capabilities: {},
-        clientInfo: { name: 'Taste e2e', version: '1' },
-      }),
-    ).toMatchSchema(
+    const initialization = await callMcp(app, client.token, 'initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'Taste e2e', version: '1' },
+    })
+    expect(initialization.status).toBe(200)
+    const initialized = expect(initialization.body).toMatchSchema(
       z.object({ result: z.object({ instructions: z.string() }) }),
     )
-    const tools = expect(await request('tools/list')).toMatchSchema(
+    const listing = await callMcp(app, client.token, 'tools/list')
+    expect(listing.status).toBe(200)
+    const tools = expect(listing.body).toMatchSchema(
       z.object({
         result: z.object({
           tools: z.array(

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Browser, WebApp } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { z } from 'zod'
 
 // The slice of `screen` the consent step uses; e2e does not export its type.
 interface Screen {
@@ -153,4 +154,13 @@ export async function callTool(
     },
     status,
   }
+}
+
+/** Checks that a tool call succeeded and returns its parsed JSON text. */
+export function toolData(reply: Awaited<ReturnType<typeof callTool>>): unknown {
+  expect(reply.status).toBe(200)
+  expect(reply.body.result?.isError).toBeFalsy()
+  return JSON.parse(
+    expect(reply.body.result?.content[0]?.text).toMatchSchema(z.string()),
+  )
 }
