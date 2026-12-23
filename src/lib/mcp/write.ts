@@ -2,10 +2,11 @@ import { z } from 'zod'
 import { editItemSchema } from '@/lib/items/edit-input'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
+import type { IntakeStorage } from '@/lib/items/intake'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { GENERIC_SAVE_ERROR, IMAGE_TYPES } from '@/lib/items/intake-schema'
 import { ITEM_TYPES } from '@/lib/items/model'
-import type { DiscardEntry, OwnerItems, OwnerStorage } from '@/lib/items/store'
+import type { DiscardEntry, OwnerItems } from '@/lib/items/store'
 
 export const saveItemSchema = z.strictObject({
   creditAuthor: z
@@ -86,7 +87,7 @@ function formatDiscardedError(message: string, discard: DiscardEntry) {
 }
 
 export async function saveMcpItem(
-  storage: OwnerStorage,
+  storage: IntakeStorage,
   input: SaveItemInput,
   fetchUrl: PublicFetcher = fetchPublicUrl,
 ) {

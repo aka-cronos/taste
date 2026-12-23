@@ -1,89 +1,10 @@
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
-import type { Screen } from 'e2e'
 import { expect } from 'e2e'
+import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
-
-async function publishSyntheticImage(
-  app: { open: (path: string) => Promise<void> },
-  browser: Browser,
-  screen: Screen,
-  ownedPaths: string[],
-  options: { height: number; label: string; width: number },
-) {
-  await app.open('/?add=true')
-  await screen.getByRole('dialog', 'Add item').waitFor()
-  await screen
-    .getByRole('group', 'Item type')
-    .getByRole('button', 'Image')
-    .tap()
-
-  await browser.evaluate(
-    async ({ height, label, width }) => {
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        throw new Error('Could not get 2D canvas context')
-      }
-      ctx.fillStyle = '#c2410c'
-      ctx.fillRect(0, 0, width, height)
-      // Paint a distinct center band and unique label so every run has a distinct image hash.
-      ctx.fillStyle = '#fef3c7'
-      ctx.fillRect(0, Math.floor(height * 0.4), width, Math.floor(height * 0.2))
-      ctx.fillStyle = '#1c1917'
-      ctx.font = 'bold 16px sans-serif'
-      ctx.fillText(label, 8, Math.floor(height * 0.5), width - 16)
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          value =>
-            value ? resolve(value) : reject(new Error('toBlob returned null')),
-          'image/png',
-        )
-      })
-      const file = new File([blob], `${label}.png`, { type: 'image/png' })
-      const dataTransfer = new DataTransfer()
-      dataTransfer.items.add(file)
-      const button = [...document.querySelectorAll('button')].find(
-        b => b.textContent === 'Drop an image here or choose a file',
-      )
-      if (!button) {
-        throw new Error('Image drop zone is missing')
-      }
-      button.dispatchEvent(
-        new DragEvent('dragover', {
-          bubbles: true,
-          cancelable: true,
-          dataTransfer,
-        }),
-      )
-      button.dispatchEvent(
-        new DragEvent('drop', {
-          bubbles: true,
-          cancelable: true,
-          dataTransfer,
-        }),
-      )
-      return true
-    },
-    { height: options.height, label: options.label, width: options.width },
-  )
-
-  await expect(screen.getByRole('img', 'Selected upload preview')).toBeVisible()
-  await screen.getByRole('textbox', 'Description').fill(options.label)
-  await screen.getByRole('button', 'Publish item').tap()
-  await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
-  const link = screen.getByRole('link', options.label)
-  await link.waitFor()
-  const path = await link.getAttribute('href')
-  if (!path) {
-    throw new Error(`Published image "${options.label}" has no detail link`)
-  }
-  ownedPaths.push(path)
-}
+import { publishImage } from './support/publish-image'
 
 async function cardImageMetrics(browser: Browser, label: string) {
   return await browser.evaluate(async itemLabel => {
@@ -116,19 +37,8 @@ async function cardImageMetrics(browser: Browser, label: string) {
 // Update local D1 directly because the upload form cannot set stored
 // image_width/image_height values or arbitrary link cover rows.
 function setImageFixture(label: string, stored: boolean, link = false) {
-  execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'wrangler',
-      'd1',
-      'execute',
-      'DB',
-      '--local',
-      '--command',
-      `UPDATE items SET image_width = ${stored ? 200 : 'NULL'}, image_height = ${stored ? 1200 : 'NULL'}${link ? `, type = 'link', source_url = 'https://example.com/${label}'` : ''} WHERE description = '${label}';`,
-    ],
-    { stdio: 'pipe' },
+  executeLocalSql(
+    `UPDATE items SET image_width = ${stored ? 200 : 'NULL'}, image_height = ${stored ? 1200 : 'NULL'}${link ? `, type = 'link', source_url = 'https://example.com/${label}'` : ''} WHERE description = '${label}';`,
   )
 }
 
@@ -176,11 +86,12 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
     'reproduces the 1:6 book-spine preview without stretching its card',
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Spine-${randomUUID()}`
-      await publishSyntheticImage(app, browser, screen, ownedPaths, {
-        height: 1200,
-        label,
-        width: 200,
-      })
+      ownedPaths.push(
+        await publishImage({ app, browser, screen }, label, {
+          height: 1200,
+          width: 200,
+        }),
+      )
       await app.open(`/?q=${label}`)
       expectCapped(await cardImageMetrics(browser, label))
     },
@@ -199,10 +110,12 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
       ]
       for (const image of cases) {
         // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-        await publishSyntheticImage(app, browser, screen, ownedPaths, {
-          ...image,
-          label: `${prefix}-${image.name}`,
-        })
+        const path = await publishImage(
+          { app, browser, screen },
+          `${prefix}-${image.name}`,
+          image,
+        )
+        ownedPaths.push(path)
       }
       await app.open(`/?q=${prefix}`)
       for (const image of cases) {
@@ -232,11 +145,11 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
       for (const image of cases) {
         const label = `${prefix}-${image.name}`
         // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-        await publishSyntheticImage(app, browser, screen, ownedPaths, {
+        const path = await publishImage({ app, browser, screen }, label, {
           height: 1200,
           width: 200,
-          label,
         })
+        ownedPaths.push(path)
         setImageFixture(label, image.stored, image.link)
       }
       await app.open(`/?q=${prefix}`)
@@ -264,11 +177,12 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
     'The full uncropped image is still visible in the item detail.',
     async ({ app, browser, ownedPaths, screen }) => {
       const label = `Detail-${randomUUID()}`
-      await publishSyntheticImage(app, browser, screen, ownedPaths, {
-        height: 1200,
-        width: 200,
-        label,
-      })
+      ownedPaths.push(
+        await publishImage({ app, browser, screen }, label, {
+          height: 1200,
+          width: 200,
+        }),
+      )
       await screen.getByRole('link', label).tap()
       await screen.getByRole('dialog', label).waitFor()
       await expect(
@@ -298,18 +212,23 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const prefix = `Columns-${randomUUID()}`
       await browser.setViewport({ width: 1440, height: 1000 })
-      await publishSyntheticImage(app, browser, screen, ownedPaths, {
-        height: 1200,
-        width: 200,
-        label: `${prefix}-spine`,
-      })
+      ownedPaths.push(
+        await publishImage({ app, browser, screen }, `${prefix}-spine`, {
+          height: 1200,
+          width: 200,
+        }),
+      )
       for (let i = 0; i < 16; i += 1) {
         // biome-ignore lint/performance/noAwaitInLoops: One browser must complete each UI action in order.
-        await publishSyntheticImage(app, browser, screen, ownedPaths, {
-          height: 400,
-          width: 800,
-          label: `${prefix}-${i}`,
-        })
+        const path = await publishImage(
+          { app, browser, screen },
+          `${prefix}-${i}`,
+          {
+            height: 400,
+            width: 800,
+          },
+        )
+        ownedPaths.push(path)
       }
       await app.open(`/?q=${prefix}`)
       const metrics = await galleryMetrics(browser)

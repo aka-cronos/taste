@@ -38,7 +38,7 @@ function Thumbnail({ item }: { item: OwnerItem }) {
         decoding='async'
         height={80}
         loading='lazy'
-        src={item.image.url}
+        src={item.image.previewUrl ?? item.image.url}
         width={80}
       />
     )

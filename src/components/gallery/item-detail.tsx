@@ -1,13 +1,25 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { ShareButton } from '@/components/gallery/share-button'
+import { Button } from '@/components/ui/button'
 import type { GalleryItem } from '@/lib/items/model'
 import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
 
 const EXTERNAL = { rel: 'noopener noreferrer nofollow', target: '_blank' }
 
+function fileSize(bytes: number) {
+  return bytes < 1_000_000
+    ? `${Math.ceil(bytes / 1000)} KB`
+    : `${(bytes / 1_000_000).toFixed(1)} MB`
+}
+
 function Media({ item }: { item: GalleryItem }) {
+  const [shown, setShown] = useState<'display' | 'loading' | 'original'>(
+    'display',
+  )
   if (item.type === 'note') {
     return (
       <div className='bg-card rounded-xl border p-6 sm:p-10'>
@@ -20,29 +32,64 @@ function Media({ item }: { item: GalleryItem }) {
   if (!item.image) {
     return null
   }
+  const { displayUrl, originalBytes, url } = item.image
+  const loading = shown === 'loading'
   const image = (
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: load and error come from the browser, not from a user
     <img
       alt={item.type === 'image' ? itemLabel(item) : ''}
       className='bg-muted mx-auto block h-auto max-h-[80svh] w-auto max-w-full rounded-xl object-contain'
       height={item.image.height ?? undefined}
-      src={item.image.url}
+      onError={() => {
+        if (loading) {
+          setShown('display')
+          toast.error('Could not load the original.')
+        }
+      }}
+      onLoad={() => {
+        if (loading) {
+          setShown('original')
+        }
+      }}
+      src={shown === 'display' ? (displayUrl ?? url) : url}
       width={item.image.width ?? undefined}
     />
   )
   // A link's cover opens the link, like the "Open link" button does. The
   // link hugs the image: as a grid item it would otherwise stretch to the
   // row's height and width, so a click beside a tall editor opened the link.
-  return item.type === 'link' && item.sourceUrl ? (
-    <a
-      className='mx-auto block w-fit max-w-full self-start'
-      href={item.sourceUrl}
-      tabIndex={-1}
-      {...EXTERNAL}
-    >
-      {image}
-    </a>
-  ) : (
-    image
+  const media =
+    item.type === 'link' && item.sourceUrl ? (
+      <a
+        className='mx-auto block w-fit max-w-full self-start'
+        href={item.sourceUrl}
+        tabIndex={-1}
+        {...EXTERNAL}
+      >
+        {image}
+      </a>
+    ) : (
+      image
+    )
+  if (!displayUrl) {
+    return media
+  }
+  return (
+    <div className='flex w-full min-w-0 flex-col items-center gap-3 self-start'>
+      {media}
+      {shown === 'original' ? null : (
+        <Button
+          disabled={loading}
+          focusableWhenDisabled
+          onClick={() => setShown('loading')}
+          variant='secondary'
+        >
+          {loading
+            ? 'Loading original…'
+            : `Load original${originalBytes ? ` (${fileSize(originalBytes)})` : ''}`}
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -119,7 +166,7 @@ export function ItemDetail({
           : 'flex flex-col gap-6'
       }
     >
-      <Media item={item} />
+      <Media item={item} key={item.id} />
       <div className='flex min-w-0 flex-col gap-4'>
         {page && item.title ? (
           <h1 className='font-heading text-2xl font-semibold tracking-tight wrap-anywhere'>

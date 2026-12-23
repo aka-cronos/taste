@@ -210,6 +210,34 @@ it('opens an item in a drawer over the inbox with the item URL in the address ba
   expect(dialog.getByRole('button', { name: 'Delete item' })).toBeTruthy()
 })
 
+it('shows the preview in the list and the display version in the drawer', async () => {
+  stored = [
+    {
+      ...saved('a', 'Alpha'),
+      image: {
+        displayUrl: '/media/k/a/display',
+        height: 1200,
+        originalBytes: 4_200_000,
+        previewUrl: '/media/k/a/preview',
+        url: '/media/k/a',
+        width: 900,
+      },
+      type: 'image',
+    },
+  ]
+  await openInbox()
+  expect(document.querySelector('li img')?.getAttribute('src')).toBe(
+    '/media/k/a/preview',
+  )
+  const dialog = await openItem('Alpha')
+  const image = dialog.getByRole('img', { name: 'Alpha' })
+  expect(image.getAttribute('src')).toBe('/media/k/a/display')
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'Load original (4.2 MB)' }),
+  )
+  expect(image.getAttribute('src')).toBe('/media/k/a')
+})
+
 it('opens the drawer from a click before hydration, then masks the link', async () => {
   let servedHref = ''
   const { container, errors } = await hydrateRouter(createInboxRouter, html => {

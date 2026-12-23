@@ -8,8 +8,13 @@ import type {
 } from '@/lib/collections/model'
 import { DEFAULT_COLLECTION_SORT } from '@/lib/collections/model'
 import type { OwnerItem } from '@/lib/items/model'
-import type { ItemListInput, ItemOrder, ItemRow, Page } from '@/lib/items/read'
-import { listItems, toGalleryImage, toOwnerItem } from '@/lib/items/read'
+import type { ImageRow, ItemListInput, ItemOrder, Page } from '@/lib/items/read'
+import {
+  imageColumns,
+  listItems,
+  toGalleryImage,
+  toOwnerItem,
+} from '@/lib/items/read'
 
 /**
  * The Collection store: every read and write of collections and their
@@ -70,12 +75,11 @@ const ORDERS: Record<CollectionSort, ItemOrder> = {
 
 const BY_NAME = `ORDER BY ${folded('c.name')}, c.id`
 
-type SummaryRow = Omit<CollectionSummary, 'cover'> &
-  Pick<ItemRow, 'image_height' | 'image_key' | 'image_width'>
+type SummaryRow = Omit<CollectionSummary, 'cover'> & ImageRow
 
 const SELECT_SUMMARY = `SELECT c.id, c.name, c.description,
   (SELECT count(*) FROM collection_items WHERE collection_id = c.id) AS count,
-  cover.image_key, cover.image_width, cover.image_height
+  ${imageColumns('cover')}
   FROM collections c LEFT JOIN items cover ON cover.id = (
     SELECT i.id FROM items i ${MEMBERS}
     WHERE ci.collection_id = c.id AND i.image_key IS NOT NULL

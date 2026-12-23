@@ -74,6 +74,17 @@ export interface NewItemImage {
   width?: number | null
 }
 
+/** What was made of a stored image; a missing version was not worth storing. */
+export interface ImageVariants {
+  /** WebP for the item's detail. */
+  display?: Uint8Array
+  height?: number
+  originalBytes: number
+  /** WebP for lists. */
+  preview?: Uint8Array
+  width?: number
+}
+
 /** An item to save. Validating it and computing its source is the caller's. */
 export interface NewItem extends ItemSource {
   creditAuthor: string | null
@@ -151,6 +162,16 @@ const DELETE_ORPHAN_TAGS = `DELETE FROM tags WHERE NOT EXISTS (
   SELECT 1 FROM item_tags WHERE item_tags.tag_id = tags.id
 )`
 
+/**
+ * New keys for an item's image versions; originals are `items/<id>`. Every
+ * attempt to store them gets its own, so cleaning up after one never touches
+ * the files of another.
+ */
+function newVariantKeys(id: string) {
+  const folder = `items/${id}/${crypto.randomUUID()}`
+  return { display: `${folder}/display`, preview: `${folder}/preview` }
+}
+
 /** A tag is its normalized name. */
 function normalizeTags(tags: readonly string[]) {
   return [...new Set(tags.map(normalizeTagName).filter(Boolean))]
@@ -195,7 +216,8 @@ export function publicItems(db: D1Database) {
       key: string,
     ): Promise<'public' | 'private' | 'missing'> {
       const status = await db
-        .prepare('SELECT status FROM items WHERE image_key = ?')
+        .prepare(`SELECT status FROM items
+          WHERE image_key = ?1 OR preview_key = ?1 OR display_key = ?1`)
         .bind(key)
         .first<ItemStatus>('status')
       if (!status) {
@@ -205,6 +227,13 @@ export function publicItems(db: D1Database) {
     },
   }
 }
+
+/** Columns with the keys of an item's stored files. */
+const FILE_KEYS = 'image_key, preview_key, display_key'
+type FileKeysRow = Record<
+  'display_key' | 'image_key' | 'preview_key',
+  string | null
+>
 
 export interface OwnerStorage {
   bucket: Pick<R2Bucket, 'delete' | 'put'>
@@ -245,14 +274,15 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
    * Deletes stored files after their rows are gone, and only the files of
    * rows a batch did delete, so a failed batch or an item published in the
    * meantime keeps its file. A failure in R2 leaves orphaned files, never a
-   * row without its file.
+   * row without its file. Variants stored but not yet recorded are deleted by
+   * the `addVariants` call that stored them.
    */
-  async function deleteObjects(keys: (string | null)[]) {
-    const present = [
-      ...new Set(keys.filter((key): key is string => key !== null)),
-    ]
-    if (present.length > 0) {
-      await bucket.delete(present)
+  async function deleteFiles(rows: FileKeysRow[]) {
+    const keys = rows
+      .flatMap(row => [row.image_key, row.preview_key, row.display_key])
+      .filter(key => key !== null)
+    if (keys.length > 0) {
+      await bucket.delete(keys)
     }
   }
 
@@ -274,9 +304,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       .prepare(`INSERT INTO items (id, type, title, description, note,
         source_url, origin, status, content_hash, image_key, image_width,
         image_height, created_at, updated_at, published_at, credit_author,
-        credit_url)
+        credit_url, original_bytes)
       SELECT ?1, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?3, ?10, ?11, ?12, ?13, ?13,
-        ?14, ?15, ?16
+        ?14, ?15, ?16, ?17
       WHERE NOT EXISTS (
         SELECT 1 FROM items WHERE ${bySource(2, 3)}
       )${discardGuard}`)
@@ -295,20 +325,28 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         input.status === 'published' ? now : null,
         input.creditAuthor || null,
         input.creditUrl || null,
+        input.image?.bytes.byteLength ?? null,
       )
   }
 
   /**
-   * Deletes a new item's stored file when no item uses it: the save was a
-   * duplicate or failed. A failure that committed after all keeps it.
+   * Deletes the files a failed or superseded write stored for an item, except
+   * those its row points at: a write that committed after all keeps them.
+   * Never throws, so the write's own error is the one that surfaces.
    */
-  async function deleteUnusedObject(key: string) {
-    const owned = await db
-      .prepare('SELECT 1 FROM items WHERE image_key = ?')
-      .bind(key)
-      .first()
-    if (!owned) {
-      await bucket.delete(key)
+  async function deleteUnusedFiles(id: string, keys: string[]) {
+    try {
+      const row = await db
+        .prepare(`SELECT ${FILE_KEYS} FROM items WHERE id = ?`)
+        .bind(id)
+        .first<FileKeysRow>()
+      const used = Object.values(row ?? {})
+      const unused = keys.filter(key => !used.includes(key))
+      if (unused.length > 0) {
+        await bucket.delete(unused)
+      }
+    } catch (error) {
+      console.error('Failed to clean up unused image files:', keys, error)
     }
   }
 
@@ -382,11 +420,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
     } finally {
       if (key && saved?.id !== id) {
-        try {
-          await deleteUnusedObject(key)
-        } catch (error) {
-          console.error('Failed to clean up unused image object:', key, error)
-        }
+        await deleteUnusedFiles(id, [key])
       }
     }
   }
@@ -439,6 +473,78 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     },
 
     save,
+
+    /** Images whose variants are not settled, by item id after `after`. */
+    async withoutVariants(
+      after: string,
+      limit: number,
+    ): Promise<{ id: string; key: string }[]> {
+      const { results } = await db
+        .prepare(`SELECT id, image_key AS key FROM items
+          WHERE image_key IS NOT NULL AND variants_at IS NULL AND id > ?
+          ORDER BY id LIMIT ?`)
+        .bind(after, limit)
+        .all<{ id: string; key: string }>()
+      return results
+    },
+
+    /**
+     * Stores the variants of an item's image and settles them, so the
+     * backfill skips the item from then on. When another call settled them
+     * first, its variants stay. Returns the item, or null when it was deleted
+     * in the meantime. Files that end up unrecorded, because of either or a
+     * failure in R2 or D1, are deleted again.
+     */
+    async addVariants(
+      id: string,
+      { display, height, originalBytes, preview, width }: ImageVariants,
+    ): Promise<OwnerItem | null> {
+      const keys = newVariantKeys(id)
+      const files = [
+        { bytes: preview, key: keys.preview },
+        { bytes: display, key: keys.display },
+      ].flatMap(({ bytes, key }) => (bytes ? [{ bytes, key }] : []))
+      let recorded = false
+      try {
+        // Every put settles before the cleanup, so none lands after it.
+        const puts = await Promise.allSettled(
+          files.map(({ bytes, key }) =>
+            bucket.put(key, bytes, {
+              httpMetadata: { contentType: 'image/webp' },
+            }),
+          ),
+        )
+        const failed = puts.find(put => put.status === 'rejected')
+        if (failed) {
+          throw failed.reason
+        }
+        const { results } = await db
+          .prepare(`UPDATE items SET preview_key = ?2, display_key = ?3,
+            original_bytes = ?4, image_width = coalesce(?5, image_width),
+            image_height = coalesce(?6, image_height), variants_at = ?7
+            WHERE id = ?1 AND variants_at IS NULL RETURNING id`)
+          .bind(
+            id,
+            preview ? keys.preview : null,
+            display ? keys.display : null,
+            originalBytes,
+            width ?? null,
+            height ?? null,
+            Date.now(),
+          )
+          .all()
+        recorded = results.length > 0
+      } finally {
+        if (!recorded) {
+          // A rejected put may still have stored its file, so all keys go.
+          await deleteUnusedFiles(
+            id,
+            files.map(({ key }) => key),
+          )
+        }
+      }
+      return get(id)
+    },
 
     /**
      * Changes the given fields of an item. Empty optional text is stored as
@@ -512,16 +618,16 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       if (ids.length === 0) {
         return 0
       }
-      const [deleted] = await db.batch<{ image_key: string | null }>([
+      const [deleted] = await db.batch<FileKeysRow>([
         db
           .prepare(
-            `DELETE FROM items WHERE id ${IN_JSON} RETURNING id, image_key`,
+            `DELETE FROM items WHERE id ${IN_JSON} RETURNING ${FILE_KEYS}`,
           )
           .bind(JSON.stringify(ids)),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
       const rows = deleted?.results ?? []
-      await deleteObjects(rows.map(row => row.image_key))
+      await deleteFiles(rows)
       return rows.length
     },
 
@@ -560,7 +666,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       const selected = `SELECT json_extract(value, '$.id') FROM json_each(?1)`
       // Rows are read again inside the batch, so an item published in the
       // meantime is neither recorded nor deleted, and keeps its file.
-      const [, deleted] = await db.batch<{ image_key: string | null }>([
+      const [, deleted] = await db.batch<FileKeysRow>([
         db
           .prepare(`INSERT INTO discards (source_url, content_hash, title,
             source_host, discarded_at)
@@ -572,12 +678,12 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .bind(labels, Date.now()),
         db
           .prepare(`DELETE FROM items WHERE status = 'inbox'
-            AND id IN (${selected}) RETURNING id, image_key`)
+            AND id IN (${selected}) RETURNING ${FILE_KEYS}`)
           .bind(labels),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
       const rows = deleted?.results ?? []
-      await deleteObjects(rows.map(row => row.image_key))
+      await deleteFiles(rows)
       return rows.length
     },
 

@@ -15,7 +15,7 @@ function CardImage({ alt, image }: { alt: string; image: GalleryImage }) {
         decoding='async'
         height={image.height ?? undefined}
         loading='lazy'
-        src={image.url}
+        src={image.previewUrl ?? image.url}
         width={image.width ?? undefined}
       />
     </div>

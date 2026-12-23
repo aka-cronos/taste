@@ -46,7 +46,7 @@ export const addManualItem = createServerFn({ method: 'POST' })
         return await intakeItem(
           {
             fetchUrl: fetchPublicUrl,
-            storage: { bucket: env.BUCKET, db: env.DB },
+            storage: { bucket: env.BUCKET, db: env.DB, images: env.IMAGES },
           },
           await formToRequest(data),
         )

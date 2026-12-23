@@ -7,6 +7,7 @@ import {
 } from 'better-auth/oauth2'
 import { isOwnerEmail } from '@/lib/auth/owner'
 import type { getAuth } from '@/lib/auth/server'
+import type { Images } from '@/lib/items/image-variants'
 import { createTools } from '@/lib/mcp/tools'
 
 type McpAuth = {
@@ -19,6 +20,7 @@ export function protectedMcp(
   ownerEmail: string,
   baseURL: string,
   bucket: Pick<R2Bucket, 'put' | 'delete'>,
+  images: Images,
 ) {
   const resource = new URL('/mcp', baseURL).href
   const challenge = `Bearer resource_metadata="${new URL('/.well-known/oauth-protected-resource/mcp', baseURL).href}", scope="mcp:read mcp:write"`
@@ -88,7 +90,7 @@ export function protectedMcp(
     if (request.method !== 'POST') {
       return new Response(null, { headers: { Allow: 'POST' }, status: 405 })
     }
-    return createTools({ bucket, db }, baseURL, {
+    return createTools({ bucket, db, images }, baseURL, {
       writes: scopes.has('mcp:write'),
     }).fetch(request)
   }

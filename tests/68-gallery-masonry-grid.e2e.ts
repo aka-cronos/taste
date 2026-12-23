@@ -1,16 +1,8 @@
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { Browser } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
-
-function executeLocalSql(sql: string) {
-  execFileSync(
-    'pnpm',
-    ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--command', sql],
-    { stdio: 'pipe' },
-  )
-}
+import { executeLocalSql } from './support/local-sql'
 
 const galleryTest = test.extend<{
   gallery: (count: number, mixed?: boolean) => string

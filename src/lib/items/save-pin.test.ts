@@ -8,7 +8,7 @@ import { addManualItem } from '@/lib/items/add'
 import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 
 vi.mock('cloudflare:workers', async () =>
@@ -66,7 +66,7 @@ const pngFile = (seed = 1) =>
 
 async function mcpRpc<T>(method: string, params: object = {}): Promise<T> {
   const response = await createTools(
-    { bucket: storage.bucket, db: storage.db },
+    { bucket: storage.bucket, db: storage.db, images: fakeImages() },
     ORIGIN,
     { writes: true },
   ).fetch(

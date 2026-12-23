@@ -47,6 +47,29 @@ Set them up once:
 
 The workflows do not apply D1 migrations. Run `pnpm db:migrate:remote` before a deploy whose commits add files under `migrations/`; the run summary warns when they do.
 
+## Image versions of existing items
+
+New images get their lighter versions when they are saved. Images saved before that feature, or while the Images binding failed or was over its free allowance, show their original until you run the backfill. It is safe to run again: it skips images already settled, GIFs included, and retries those that failed.
+
+1. Apply the migrations and deploy the version that has the `IMAGES` binding.
+2. Open the site you want to backfill (production, or a Preview for the shared Preview data) and sign in as the owner.
+3. Run this in the browser's developer console on that site:
+
+   ```js
+   let after = ''
+   do {
+     const response = await fetch(`/api/image-variants?after=${encodeURIComponent(after)}`, { method: 'POST' })
+     if (!response.ok) throw new Error(`HTTP ${response.status}`)
+     const { failed, next, processed } = await response.json()
+     console.log({ failed, processed })
+     after = next
+   } while (after)
+   ```
+
+The endpoint answers 403 unless the `Origin` header is the site's own origin. The browser sends it for you; from `curl`, add it next to the owner's session cookie: `-H "Origin: https://<site>"`.
+
+Each request handles up to 10 images and reports how many it processed and the ids of those that failed; the reason is in Workers Logs. Every PNG, JPEG or WebP image uses two transformations. With more than 2,500 images on the free plan, the rest fail until the next month: run it again then.
+
 ## Shared Preview resources
 
 All PR Previews share the `taste-preview` D1 database and the

@@ -1,6 +1,6 @@
 # Environments
 
-The app is one Cloudflare Worker (`taste`) with a D1 database (`DB`) and an R2 bucket (`BUCKET`). Setup of the Git connection, Previews and the ruleset is in [docs/deployment.md](../deployment.md).
+The app is one Cloudflare Worker (`taste`) with a D1 database (`DB`), an R2 bucket (`BUCKET`) and the Cloudflare Images binding (`IMAGES`). Setup of the Git connection, Previews and the ruleset is in [docs/deployment.md](../deployment.md).
 
 | Environment | URL                             | Data                                                                         | Deploys                                                         |
 | ----------- | ------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |

@@ -257,3 +257,16 @@ it('disables inbox actions and prevents a second publish while a request is pend
   finish(1)
   await waitFor(() => expect(publish.hasAttribute('disabled')).toBe(false))
 })
+
+it('shows the preview of an image, or the original without one', async () => {
+  const image = { height: null, url: '/media/k/full', width: null }
+  await open({
+    items: [
+      item({ id: 'a', image: { ...image, previewUrl: '/media/k/small' } }),
+      item({ id: 'b', image }),
+    ],
+  })
+  expect(
+    [...document.querySelectorAll('img')].map(img => img.getAttribute('src')),
+  ).toEqual(['/media/k/small', '/media/k/full'])
+})

@@ -5,7 +5,7 @@ import { toIssuerDiscovery } from '@/lib/auth/discovery'
 import { ownerItems } from '@/lib/items/store'
 import { protectedMcp } from '@/lib/mcp/handler'
 import { cookieHeader, createTestAuth } from '@/test/auth'
-import { addItem } from '@/test/items'
+import { addItem, fakeImages } from '@/test/items'
 
 const ORIGIN = 'https://taste.example.com'
 const OWNER = 'owner@example.com'
@@ -57,7 +57,7 @@ async function setup(origin = ORIGIN, mode: Mode = 'direct', write = false) {
   )
   expect(registration.status, await registration.clone().text()).toBe(201)
   const client = (await registration.json()) as { client_id: string }
-  const handle = protectedMcp(auth, db, OWNER, origin, bucket)
+  const handle = protectedMcp(auth, db, OWNER, origin, bucket, fakeImages())
   return { auth, bucket, client, db, handle, headers, origin, scope, sqlite }
 }
 
@@ -522,6 +522,7 @@ describe('private MCP OAuth', () => {
             OWNER,
             'https://foreign-taste.example.workers.dev',
             state.bucket,
+            fakeImages(),
           )(rpc(tokens.access_token, 'tools/list', {}, origin))
         ).status,
       ).toBe(401)

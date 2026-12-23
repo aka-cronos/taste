@@ -4,6 +4,8 @@ import {
   publicUrl,
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
+import type { Images } from '@/lib/items/image-variants'
+import { createImageVariants } from '@/lib/items/image-variants'
 import type {
   IntakeField,
   IntakeImageSource,
@@ -72,9 +74,12 @@ export class IntakeError extends Error {
   }
 }
 
+/** Where the intake saves items, and what makes their image variants. */
+export type IntakeStorage = OwnerStorage & { images: Images }
+
 export interface IntakeDeps {
   fetchUrl?: PublicFetcher
-  storage: OwnerStorage
+  storage: IntakeStorage
 }
 
 interface AcquiredImage {
@@ -290,9 +295,29 @@ async function enrichLink(
 }
 
 /**
+ * Gives a new item its image variants. They are optional: when they fail, the
+ * item keeps showing the original and the backfill tries again.
+ */
+async function withVariants(
+  images: Images,
+  items: ReturnType<typeof ownerItems>,
+  item: SavedItem['item'],
+  image: AcquiredImage,
+) {
+  try {
+    const variants = await createImageVariants(images, image)
+    return (await items.addVariants(item.id, variants)) ?? item
+  } catch (error) {
+    console.error('Image variants failed:', item.id, error)
+    return item
+  }
+}
+
+/**
  * Single Item intake for both the web add form and MCP `save_item`.
  * Owns validation, image acquisition, link metadata, source identity,
- * actor-to-status mapping, discard policy and saving through the Item store.
+ * actor-to-status mapping, discard policy, saving through the Item store and
+ * the lighter variants of a new item's image.
  */
 export async function intakeItem(
   deps: IntakeDeps,
@@ -353,6 +378,14 @@ export async function intakeItem(
   )
   if ('discarded' in saved) {
     throw discardedError(saved.discarded)
+  }
+  // Only once the item is new for sure: transformations are metered.
+  if (image && !saved.duplicate) {
+    const { images } = deps.storage
+    return {
+      ...saved,
+      item: await withVariants(images, items, saved.item, image),
+    }
   }
   return saved
 }

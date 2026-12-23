@@ -15,6 +15,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as TestLoginRouteImport } from './routes/test-login'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiImageVariantsRouteImport } from './routes/api/image-variants'
 import { Route as CollectionsIndexRouteImport } from './routes/collections/index'
 import { Route as CollectionsIdRouteImport } from './routes/collections/$id'
 import { Route as InboxDiscardedRouteImport } from './routes/inbox_.discarded'
@@ -51,6 +52,11 @@ const DotwellKnownSplatRoute = DotwellKnownSplatRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiImageVariantsRoute = ApiImageVariantsRouteImport.update({
+  id: '/api/image-variants',
+  path: '/api/image-variants',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CollectionsIndexRoute = CollectionsIndexRouteImport.update({
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
@@ -111,6 +118,7 @@ export interface FileRoutesByTo {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
@@ -127,6 +135,7 @@ export interface FileRoutesById {
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox_/discarded': typeof InboxDiscardedRoute
   '/items/$id': typeof ItemsIdRoute
@@ -144,6 +153,7 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/api/image-variants'
     | '/collections/$id'
     | '/inbox/discarded'
     | '/items/$id'
@@ -159,6 +169,7 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/api/image-variants'
     | '/collections/$id'
     | '/inbox/discarded'
     | '/items/$id'
@@ -174,6 +185,7 @@ export interface FileRouteTypes {
     | '/test-login'
     | '/.well-known/$'
     | '/api/health'
+    | '/api/image-variants'
     | '/collections/$id'
     | '/inbox_/discarded'
     | '/items/$id'
@@ -190,6 +202,7 @@ export interface RootRouteChildren {
   TestLoginRoute: typeof TestLoginRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiImageVariantsRoute: typeof ApiImageVariantsRoute
   CollectionsIdRoute: typeof CollectionsIdRoute
   InboxDiscardedRoute: typeof InboxDiscardedRoute
   ItemsIdRoute: typeof ItemsIdRoute
@@ -241,6 +254,13 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/image-variants': {
+      id: '/api/image-variants'
+      path: '/api/image-variants'
+      fullPath: '/api/image-variants'
+      preLoaderRoute: typeof ApiImageVariantsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/collections/': {
@@ -302,6 +322,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestLoginRoute: TestLoginRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiImageVariantsRoute: ApiImageVariantsRoute,
   CollectionsIdRoute: CollectionsIdRoute,
   InboxDiscardedRoute: InboxDiscardedRoute,
   ItemsIdRoute: ItemsIdRoute,
