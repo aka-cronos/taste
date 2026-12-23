@@ -56,16 +56,21 @@ export interface ItemRow {
   type: ItemType
 }
 
+const mediaRowSchema = z.object({
+  content_type: z.string().nullable(),
+  display_key: z.string().nullable(),
+  file_key: z.string(),
+  height: z.number().nullable(),
+  original_bytes: z.number().nullable(),
+  preview_key: z.string().nullable(),
+  width: z.number().nullable(),
+})
+
 /** What reads need of a stored file, from `item_media`. */
-export interface MediaRow {
-  content_type: string | null
-  display_key: string | null
-  file_key: string
-  height: number | null
-  original_bytes: number | null
-  preview_key: string | null
-  width: number | null
-}
+export type MediaRow = z.infer<typeof mediaRowSchema>
+
+/** The `media` column of an `ItemRow`. */
+const itemMediaSchema = z.array(mediaRowSchema.extend({ position: z.number() }))
 
 const MEDIA_COLUMNS = [
   'content_type',
@@ -142,9 +147,9 @@ function toGalleryMedia(row: MediaRow): GalleryMedia {
 }
 
 export function toGalleryItem(row: ItemRow): GalleryItem {
-  const files = (
-    JSON.parse(row.media) as (MediaRow & { position: number })[]
-  ).sort((a, b) => a.position - b.position)
+  const files = itemMediaSchema
+    .parse(JSON.parse(row.media))
+    .sort((a, b) => a.position - b.position)
   const image = files.find(file => mediaKind(file.content_type) === 'image')
   return {
     credit: creditFor({

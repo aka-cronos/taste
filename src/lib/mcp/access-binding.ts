@@ -1,11 +1,14 @@
 import type { OAuthClaimExtensionInput } from '@better-auth/oauth-provider'
 import type { AuthContext } from 'better-auth'
 import { APIError } from 'better-auth/api'
+import { z } from 'zod'
 import type { Agent } from '@/lib/mcp/access-withdrawals'
 import { agentWithdrawals } from '@/lib/mcp/access-withdrawals'
 
 /** The access token claim with the id of the OAuth consent it came from. */
 export const CONSENT_CLAIM = 'taste_consent'
+
+const consentSchema = z.object({ id: z.string() })
 
 type Adapter = Pick<AuthContext['adapter'], 'findOne'>
 
@@ -44,21 +47,22 @@ export function bindCodeToConsent({
   ) => {
     const row = await adapter.findOne<T>(query)
     if (query.model === 'oauthConsent') {
-      consentId = (row as { id: string } | null)?.id
+      consentId = consentSchema.safeParse(row).data?.id
     }
     return row
   }
-  const createVerificationValue = (async data => {
-    // Without a consent there is nothing to bind to, so no code is issued.
-    if (!consentId) {
-      return null
+  const createVerificationValue: typeof internalAdapter.createVerificationValue =
+    async data => {
+      // Without a consent there is nothing to bind to, so no code is issued.
+      if (!consentId) {
+        return null
+      }
+      const code = { ...JSON.parse(data.value), referenceId: consentId }
+      return await internalAdapter.createVerificationValue({
+        ...data,
+        value: JSON.stringify(code),
+      })
     }
-    const code = { ...JSON.parse(data.value), referenceId: consentId }
-    return await internalAdapter.createVerificationValue({
-      ...data,
-      value: JSON.stringify(code),
-    })
-  }) as typeof internalAdapter.createVerificationValue
   return {
     adapter: { ...adapter, findOne },
     internalAdapter: { ...internalAdapter, createVerificationValue },

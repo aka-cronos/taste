@@ -13,6 +13,7 @@ import { ownerMemories } from '@/lib/memories/store'
 import { createTestD1 } from '@/test/d1'
 import { addItem, fakeBucket } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
+import { callUnchecked } from '@/test/server-functions'
 
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
@@ -44,7 +45,7 @@ describe('without an owner session', () => {
   ])('rejects %s before touching storage', async (_, call) => {
     ownerFromHeaders.mockResolvedValue(null)
     const prepare = vi.spyOn(storage.db, 'prepare')
-    await expect(call({ data: { id: 'x' } } as never)).rejects.toMatchObject({
+    await expect(callUnchecked(call, { id: 'x' })).rejects.toMatchObject({
       status: 401,
     })
     expect(prepare).not.toHaveBeenCalled()

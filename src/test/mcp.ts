@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 import { z } from 'zod'
 import { createMcpAccess } from '@/lib/mcp/access'
 import { connectedAgents } from '@/lib/mcp/agents'
 import { handleMcp } from '@/lib/mcp/handler'
 import { cookieHeader, createTestAuth } from '@/test/auth'
-import { fakeImages } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
 import { clientSchema, redirectSchema, tokensSchema } from '@/test/oauth'
 
 export const ORIGIN = 'https://taste.example.com'
@@ -37,11 +37,7 @@ export async function setup(
   const scope = write
     ? 'mcp:read mcp:write offline_access'
     : 'mcp:read offline_access'
-  const bucket = {
-    delete: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn().mockResolvedValue(null),
-    put: vi.fn().mockResolvedValue({}),
-  }
+  const bucket = fakeBucket()
   const { auth, db, signInWithGoogle, sqlite } = await createTestAuth({
     checkOrigin: true,
     env: {

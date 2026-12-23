@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { ItemOrigin, ItemStatus } from '@/lib/items/model'
 import { normalizeText } from '@/lib/items/model'
 import type {
@@ -24,6 +25,9 @@ export class MemoryError extends Error {
   override name = 'MemoryError'
 }
 
+/** A JSON array of item ids, as SQLite builds it. */
+const itemIdsSchema = z.array(z.string())
+
 type MemoryRow = Omit<Memory, 'evidence'> & { evidence: string }
 
 const SELECT = `SELECT m.id, m.text, m.origin, m.status,
@@ -38,7 +42,7 @@ const BY_STATUS = `${SELECT} WHERE m.status = ?
   ORDER BY coalesce(m.published_at, m.created_at) DESC, m.id DESC`
 
 function toMemory(row: MemoryRow): Memory {
-  return { ...row, evidence: JSON.parse(row.evidence) as string[] }
+  return { ...row, evidence: itemIdsSchema.parse(JSON.parse(row.evidence)) }
 }
 
 function toProfileMemory({
@@ -87,7 +91,7 @@ function errorFor({ discarded, duplicate, missing }: Blockers) {
         : 'This memory is already in the taste profile.',
     )
   }
-  const ids = JSON.parse(missing) as string[]
+  const ids = itemIdsSchema.parse(JSON.parse(missing))
   return ids.length > 0
     ? new MemoryError(`These evidence items do not exist: ${ids.join(', ')}.`)
     : null
@@ -118,7 +122,7 @@ export function ownerMemories(db: D1Database) {
     ]
     const allowed = (sql: string) =>
       db.prepare(`${sql} AND ${ALLOWED}`).bind(...params)
-    const results = await db.batch<unknown>([
+    const results = await db.batch<Blockers | MemoryRow>([
       db.prepare(BLOCKERS).bind(...params),
       db
         .prepare(`${row.sql} AND ${ALLOWED}`)
@@ -132,7 +136,10 @@ export function ownerMemories(db: D1Database) {
         SELECT ?1, value, key FROM json_each(?3) WHERE ${EXISTING}`),
       db.prepare(`${SELECT} WHERE m.id = ?`).bind(id),
     ])
-    const blockers = results[0]?.results[0] as Blockers
+    const blockers = results[0]?.results[0]
+    if (!(blockers && 'missing' in blockers)) {
+      throw new Error('The memory could not be checked.')
+    }
     if (!(isNew || blockers.existing)) {
       throw new MemoryError('This memory no longer exists.')
     }
@@ -140,7 +147,11 @@ export function ownerMemories(db: D1Database) {
     if (error) {
       throw error
     }
-    return toMemory(results.at(-1)?.results[0] as MemoryRow)
+    const saved = results.at(-1)?.results[0]
+    if (!(saved && 'evidence' in saved)) {
+      throw new Error('The memory could not be saved.')
+    }
+    return toMemory(saved)
   }
 
   return {
@@ -155,7 +166,9 @@ export function ownerMemories(db: D1Database) {
 
     /** What agents read before curating: published memories and discards. */
     async profile(): Promise<TasteProfile> {
-      const [published, discards] = await db.batch<unknown>([
+      const [published, discards] = await db.batch<
+        MemoryRow | { text: string }
+      >([
         db.prepare(BY_STATUS).bind('published'),
         db
           .prepare(`SELECT text FROM memory_discards
@@ -163,12 +176,11 @@ export function ownerMemories(db: D1Database) {
           .bind(NOT_MY_TASTE_MAX),
       ])
       return {
-        memories: ((published?.results ?? []) as MemoryRow[])
+        memories: (published?.results ?? [])
+          .filter(row => 'evidence' in row)
           .map(toMemory)
           .map(toProfileMemory),
-        notMyTaste: ((discards?.results ?? []) as { text: string }[]).map(
-          ({ text }) => text,
-        ),
+        notMyTaste: (discards?.results ?? []).map(({ text }) => text),
       }
     },
 
