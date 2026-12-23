@@ -1,35 +1,76 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser } from '@e2e-dev/web'
+import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
 
+/** Publishes one note per text, as `<prefix>-01`, `<prefix>-02` and so on. */
+const publishNotes = (app: WebApp, prefix: string, notes: string[]) => {
+  const values = notes.map((note, index) => {
+    const position = index + 1
+    const id = `${prefix}-${String(position).padStart(2, '0')}`
+    return `('${id}', 'note', '${id}', '${note}', 'manual', 'published', ${position}, ${position}, ${position})`
+  })
+  return executeLocalSql(
+    app,
+    `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at) VALUES ${values.join(', ')};`,
+  )
+}
+
+/** Tags the first note `publishNotes` made for `prefix`, with that prefix. */
+const tagFirstNote = (app: WebApp, prefix: string) =>
+  executeLocalSql(
+    app,
+    `INSERT INTO tags (name, normalized_name) VALUES ('${prefix}', '${prefix}');
+    INSERT INTO item_tags (item_id, tag_id) SELECT '${prefix}-01', id FROM tags WHERE normalized_name = '${prefix}';`,
+  )
+
+const removeNotes = (app: WebApp, prefix: string) =>
+  executeLocalSql(
+    app,
+    `DELETE FROM items WHERE id GLOB '${prefix}-*';
+    DELETE FROM tags WHERE normalized_name = '${prefix}';`,
+  )
+
 const galleryTest = test.extend<{
   gallery: (count: number, mixed?: boolean) => Promise<string>
+  /** A tagged item outside the test's gallery, as another flow publishes. */
+  unrelatedItem: { publish: () => Promise<void>; remove: () => Promise<void> }
 }>({
   gallery: async ({ app }, use) => {
     const prefix = `masonry${randomUUID().replaceAll('-', '')}`
     try {
       await use(async (count, mixed = false) => {
-        const values = Array.from({ length: count }, (_, index) => {
-          const position = index + 1
-          const id = `${prefix}-${String(position).padStart(2, '0')}`
-          const note = mixed
-            ? 'A note about a design reference. '.repeat(position)
-            : 'A short design reference.'
-          return `('${id}', 'note', '${id}', '${note}', 'manual', 'published', ${position}, ${position}, ${position})`
-        })
-        await executeLocalSql(
-          app,
-          `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at) VALUES ${values.join(', ')};`,
+        const notes = Array.from({ length: count }, (_, index) =>
+          mixed
+            ? 'A note about a design reference. '.repeat(index + 1)
+            : 'A short design reference.',
         )
+        await publishNotes(app, prefix, notes)
+        // The gallery hides its tags filter when no published item has a tag.
+        // One of ours keeps it there, whatever other flows publish or remove.
+        await tagFirstNote(app, prefix)
         return prefix
       })
     } finally {
-      await executeLocalSql(
-        app,
-        `DELETE FROM items WHERE id GLOB '${prefix}-*';`,
-      )
+      await removeNotes(app, prefix)
+    }
+  },
+  unrelatedItem: async ({ app }, use) => {
+    const prefix = `unrelated${randomUUID().replaceAll('-', '')}`
+    const remove = async () => {
+      await removeNotes(app, prefix)
+    }
+    try {
+      await use({
+        publish: async () => {
+          await publishNotes(app, prefix, ['Another flow published this.'])
+          await tagFirstNote(app, prefix)
+        },
+        remove,
+      })
+    } finally {
+      await remove()
     }
   },
 })
@@ -187,18 +228,25 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
 
   galleryTest(
     'No layout jump between server render and hydration.',
-    async ({ app, browser, gallery }) => {
+    async ({ app, browser, gallery, unrelatedItem }) => {
       const prefix = await gallery(9, true)
 
-      for (const { width: viewportWidth } of viewports) {
+      // Another flow's tagged item comes or goes between the two renders.
+      const cases = viewports.flatMap(({ width }) => [
+        { change: unrelatedItem.publish, viewportWidth: width },
+        { change: unrelatedItem.remove, viewportWidth: width },
+      ])
+      for (const { change, viewportWidth } of cases) {
         // biome-ignore lint/performance/noAwaitInLoops: Compare SSR and hydration at each width before resizing.
         await browser.setViewport({ width: viewportWidth, height: 1000 })
         await app.open(`/?q=${prefix}`)
+        // The server renders all four layouts, 36 cards; hydration leaves one.
         await expect
           .poll(() =>
             browser.evaluate(() => document.querySelectorAll('article').length),
           )
           .toBe(9)
+        await change()
 
         const comparison = await browser.evaluate(async () => {
           const frame = document.createElement('iframe')
