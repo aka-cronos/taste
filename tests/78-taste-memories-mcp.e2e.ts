@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { callMcp, callTool, mcpAccessToken, toolData } from './support/mcp'
-import { ownedTest, waitForItemInteractivity } from './support/owned'
+import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 type OwnerFunctions = typeof import('../src/lib/memories/server')
@@ -28,7 +28,8 @@ const profile = z.strictObject({
   notMyTaste: z.array(z.string()).max(20),
 })
 
-const test = ownedTest.extend<{
+// Uses MCP clients, so it holds the shared lock.
+const test = ownedInboxWriterTest.extend<{
   memories: {
     create: (text: string) => Promise<z.infer<typeof memory>>
     createEvidence: () => Promise<string>
@@ -160,26 +161,10 @@ const test = ownedTest.extend<{
   },
 })
 
-// Each run issues one real token per scope for this file. The registration
-// endpoint limits clients per minute, and every criterion needs its own data.
-// A failed authorization is not kept, so the next test or retry starts a new one.
+// Some tests use both scopes at once, so each has its own client.
 type OAuthUi = Parameters<typeof mcpAccessToken>[0]
-let writeToken: Promise<string> | undefined
-let readToken: Promise<string> | undefined
-const writeAccess = (ui: OAuthUi) => {
-  writeToken ??= mcpAccessToken(ui).catch((error: unknown) => {
-    writeToken = undefined
-    throw error
-  })
-  return writeToken
-}
-const readAccess = (ui: OAuthUi) => {
-  readToken ??= mcpAccessToken(ui, 'mcp:read').catch((error: unknown) => {
-    readToken = undefined
-    throw error
-  })
-  return readToken
-}
+const writeAccess = (ui: OAuthUi) => mcpAccessToken(ui)
+const readAccess = (ui: OAuthUi) => mcpAccessToken(ui, 'mcp:read', 'second')
 
 const newInsight = () => `Layered paper and bold shapes ${randomUUID()}`
 

@@ -28,7 +28,7 @@ const agentTest = mcpClientTest.extend<{
   otherAgent: McpClient
 }>({
   firstAgent: async ({ app, browser }, use) => {
-    await useDisconnected({ app, browser }, 'settings', use)
+    await useDisconnected({ app, browser }, 'second', use)
   },
   otherAgent: async ({ app, browser }, use) => {
     await useDisconnected({ app, browser }, 'shared', use)

@@ -20,10 +20,10 @@ export interface McpClient {
 }
 
 // Auth limits registrations and token requests per minute, and local requests
-// all count as one caller. So each worker keeps its clients and its last access
-// token here, for all its test files.
+// all count as one caller. So each worker keeps its clients and the last access
+// token of each here, for all its test files.
 const clients = new Map<string, McpClient>()
-let lastAccess: { origin: string; scope: string; token: string } | undefined
+const lastAccess = new Map<string, { scope: string; token: string }>()
 
 /**
  * The worker's MCP client for `role`, registered on first use. It may ask for
@@ -73,7 +73,7 @@ export async function startAuthorization(
   const redirectUri = `${origin}${CALLBACK_PATH}`
   const { clientId } = client ?? (await mcpClient(app))
   // A new approval can change what the client's earlier tokens may do.
-  lastAccess = undefined
+  lastAccess.delete(clientId)
 
   const verifier = randomBytes(32).toString('base64url')
   const state = randomBytes(16).toString('base64url')
@@ -160,24 +160,27 @@ export async function connectMcpClient(
 }
 
 /**
- * An access token for the worker's shared MCP client. Reuses the last one
+ * An access token for the worker's MCP client for `role`. Reuses the last one
  * while it has the same scope and `/mcp` still accepts it; otherwise the
- * client goes through approval again.
+ * client goes through approval again, which replaces what its earlier tokens
+ * may do. A test that needs two scopes at once uses a client for each.
  */
 export async function mcpAccessToken(
   ui: { app: WebApp; browser: Browser; screen: Screen },
   scope = 'mcp:read mcp:write',
+  role?: string,
 ) {
-  const origin = ui.app.baseUrl
-  if (lastAccess?.origin === origin && lastAccess.scope === scope) {
-    const { token } = lastAccess
+  const client = await mcpClient(ui.app, role)
+  const last = lastAccess.get(client.clientId)
+  if (last?.scope === scope) {
+    const { token } = last
     const { status } = await callTool(ui.app, token, 'list_tags')
     if (status === 200) {
       return token
     }
   }
-  const { accessToken } = await connectMcpClient(ui, scope)
-  lastAccess = { origin, scope, token: accessToken }
+  const { accessToken } = await connectMcpClient(ui, scope, client)
+  lastAccess.set(client.clientId, { scope, token: accessToken })
   return accessToken
 }
 

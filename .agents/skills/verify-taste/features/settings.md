@@ -21,7 +21,7 @@ Sign in as the owner and click the gear (`Settings`) in the header.
 
 ## Gotchas
 
-- `mcpClient` registers one client per worker and role, named `e2e MCP client <role> <random>`: find its row by `client.name`. Reuse the default role; each registration counts against a limit of 5 a minute.
-- Approved agents are global to the database. A test that approves one builds on `mcpClientTest`, and a test that needs none on `noAgentsTest`.
+- `mcpClient` registers one client per worker and role, named `e2e MCP client <role> <random>`: find its row by `client.name`. Reuse the default role, and `second` when a flow needs two clients or two scopes at once; each registration counts against a limit of 5 a minute.
+- Approved agents are global to the database. A test that approves one builds on `mcpClientTest`, and a test that needs none on `noAgentsTest`, which disconnects them all. Ask `mcpAccessToken` for the token in each test: it approves again when the last one was cut.
 - Tokens belong to the approval they came from: after `Disconnect`, approving the same client again leaves its old tokens rejected.
 - The last use is stored at most once a minute.
