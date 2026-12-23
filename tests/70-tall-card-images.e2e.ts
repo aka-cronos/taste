@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser } from '@e2e-dev/web'
+import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
@@ -36,8 +36,14 @@ async function cardImageMetrics(browser: Browser, label: string) {
 
 // Update local D1 directly because the upload form cannot set stored
 // image_width/image_height values or arbitrary link cover rows.
-function setImageFixture(label: string, stored: boolean, link = false) {
-  executeLocalSql(
+async function setImageFixture(
+  app: WebApp,
+  label: string,
+  stored: boolean,
+  link = false,
+) {
+  await executeLocalSql(
+    app,
     `UPDATE items SET image_width = ${stored ? 200 : 'NULL'}, image_height = ${stored ? 1200 : 'NULL'}${link ? `, type = 'link', source_url = 'https://example.com/${label}'` : ''} WHERE description = '${label}';`,
   )
 }
@@ -150,7 +156,7 @@ describe('tall card preview images (#70)', { session: 'owner' }, () => {
           width: 200,
         })
         ownedPaths.push(path)
-        setImageFixture(label, image.stored, image.link)
+        await setImageFixture(app, label, image.stored, image.link)
       }
       await app.open(`/?q=${prefix}`)
       const metrics: Awaited<ReturnType<typeof cardImageMetrics>>[] = []

@@ -5,13 +5,12 @@ import { expect } from 'e2e'
 import { executeLocalSql } from './support/local-sql'
 
 const galleryTest = test.extend<{
-  gallery: (count: number, mixed?: boolean) => string
+  gallery: (count: number, mixed?: boolean) => Promise<string>
 }>({
-  // biome-ignore lint/correctness/noEmptyPattern: e2e discovers fixture dependencies from a destructured parameter.
-  gallery: async ({}, use) => {
+  gallery: async ({ app }, use) => {
     const prefix = `masonry${randomUUID().replaceAll('-', '')}`
     try {
-      await use((count, mixed = false) => {
+      await use(async (count, mixed = false) => {
         const values = Array.from({ length: count }, (_, index) => {
           const position = index + 1
           const id = `${prefix}-${String(position).padStart(2, '0')}`
@@ -20,13 +19,17 @@ const galleryTest = test.extend<{
             : 'A short design reference.'
           return `('${id}', 'note', '${id}', '${note}', 'manual', 'published', ${position}, ${position}, ${position})`
         })
-        executeLocalSql(
+        await executeLocalSql(
+          app,
           `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at) VALUES ${values.join(', ')};`,
         )
         return prefix
       })
     } finally {
-      executeLocalSql(`DELETE FROM items WHERE id GLOB '${prefix}-*';`)
+      await executeLocalSql(
+        app,
+        `DELETE FROM items WHERE id GLOB '${prefix}-*';`,
+      )
     }
   },
 })
@@ -60,7 +63,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'fills the desktop gallery with six similar-height cards',
     async ({ app, browser, gallery }) => {
-      const prefix = gallery(6)
+      const prefix = await gallery(6)
       await browser.setViewport({ width: 1400, height: 1000 })
       await app.open(`/?q=${prefix}`)
 
@@ -73,7 +76,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'With at least as many items as columns, every column has items at every breakpoint (no empty columns on the right).',
     async ({ app, browser, gallery }) => {
-      const prefix = gallery(9)
+      const prefix = await gallery(9)
       await app.open(`/?q=${prefix}`)
 
       for (const { width, columns } of viewports) {
@@ -97,7 +100,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'With fewer items than columns, items fill columns from the left at the same column width (no stretched cards), as #37 intended.',
     async ({ app, browser, gallery }) => {
-      const prefix = gallery(3)
+      const prefix = await gallery(3)
       await browser.setViewport({ width: 1400, height: 1000 })
       await app.open(`/?q=${prefix}`)
 
@@ -129,7 +132,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'Mixed-height cards keep the masonry look; #31 / #37 do not come back as a single stacked column.',
     async ({ app, browser, gallery }) => {
-      const prefix = gallery(10, true)
+      const prefix = await gallery(10, true)
       await browser.setViewport({ width: 1400, height: 1000 })
       await app.open(`/?q=${prefix}`)
 
@@ -153,7 +156,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'Loading more items keeps existing cards in place.',
     async ({ app, browser, gallery, screen }) => {
-      const prefix = gallery(51)
+      const prefix = await gallery(51)
       await browser.setViewport({ width: 1400, height: 1000 })
       await app.open(`/?q=${prefix}`)
       await expect
@@ -185,7 +188,7 @@ describe('gallery masonry (#68)', { session: 'owner' }, () => {
   galleryTest(
     'No layout jump between server render and hydration.',
     async ({ app, browser, gallery }) => {
-      const prefix = gallery(9, true)
+      const prefix = await gallery(9, true)
 
       for (const { width: viewportWidth } of viewports) {
         // biome-ignore lint/performance/noAwaitInLoops: Compare SSR and hydration at each width before resizing.

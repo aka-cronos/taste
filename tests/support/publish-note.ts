@@ -4,6 +4,8 @@ import type { TestFixtures } from 'e2e'
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'screen'>
 
 interface NoteOptions {
+  /** Runs with the form filled, right before `Publish item` is pressed. */
+  beforePublish?: () => void
   /** The note text; defaults to the label. */
   note?: string
   /** Opens a path; defaults to `app.open`. */
@@ -21,7 +23,12 @@ interface NoteOptions {
 export const publishNote = async (
   { app, screen }: Ui,
   label: string,
-  { note = label, tags = [], open = path => app.open(path) }: NoteOptions = {},
+  {
+    beforePublish,
+    note = label,
+    tags = [],
+    open = path => app.open(path),
+  }: NoteOptions = {},
 ) => {
   await open('/?add=true')
   const dialog = screen.getByRole('dialog', 'Add item')
@@ -34,6 +41,7 @@ export const publishNote = async (
     await dialog.getByRole('combobox', 'Tags').fill(tag)
     await dialog.getByRole('combobox', 'Tags').press('Enter')
   }, Promise.resolve())
+  beforePublish?.()
   await dialog.getByRole('button', 'Publish item').tap()
   await dialog.waitFor({ state: 'hidden' })
   const path = await screen.getByRole('link', label).getAttribute('href')
