@@ -306,10 +306,13 @@ export async function mcpResult<T extends z.ZodType>(
   return resultIn(await response.json(), schema)
 }
 
+const DATA_PREFIX = /(?:^|\n)data: /u
+
 /**
  * Like `mcpResult`, for the previous protocol, which may answer with a
  * one-message event stream. The body must be in the format that the
- * response's `Content-Type` declares.
+ * response's `Content-Type` declares. Anything after the stream's first
+ * message, such as a second one or stray text, fails.
  */
 export async function mcpResultByContentType<T extends z.ZodType>(
   response: Response,
@@ -318,9 +321,13 @@ export async function mcpResultByContentType<T extends z.ZodType>(
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
     return mcpResult(response, schema)
   }
-  const data = (await response.text())
-    .split('\n')
-    .find(line => line.startsWith('data: '))
-    ?.slice('data: '.length)
-  return resultIn(JSON.parse(data ?? ''), schema)
+  const body = await response.text()
+  const prefix = DATA_PREFIX.exec(body)
+  if (!prefix) {
+    throw new Error(
+      'Expected a line starting with "data: " in the event stream',
+    )
+  }
+  const message = body.slice(prefix.index + prefix[0].length)
+  return resultIn(JSON.parse(message), schema)
 }
