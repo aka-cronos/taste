@@ -15,7 +15,7 @@ import {
   pngImage,
   shrinkingImages,
 } from '@/test/items'
-import { mcpResult, toolResultSchema } from '@/test/mcp'
+import { mcpResultByContentType, toolResultSchema } from '@/test/mcp'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -107,7 +107,7 @@ async function tool(
   options: CallOptions = {},
 ): Promise<unknown> {
   const response = await callTool(name, args, options)
-  const result = await mcpResult(response, toolResultSchema)
+  const result = await mcpResultByContentType(response, toolResultSchema)
   const text = result.content[0]?.text ?? ''
   if (result.isError) {
     throw new Error(text)

@@ -8,6 +8,7 @@ import { handleMcp } from '@/lib/mcp/handler'
 import { addItem } from '@/test/items'
 import {
   mcpResult,
+  mcpResultByContentType,
   ORIGIN,
   OWNER,
   rpc,
@@ -199,7 +200,7 @@ describe('private MCP OAuth', () => {
     ) => {
       expect(response.status).toBe(200)
       expect(response.headers.has('mcp-session-id')).toBe(false)
-      return await mcpResult(response, schema)
+      return await mcpResultByContentType(response, schema)
     }
     const initialization = await readResult(
       await state.handle(

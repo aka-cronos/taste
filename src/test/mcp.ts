@@ -281,30 +281,46 @@ export const toolListSchema = z.object({
   tools: z.array(z.object({ name: z.string() })),
 })
 
-/**
- * The result in an MCP response, checked against `schema`. The transport
- * answers with JSON or a one-message event stream. Throws the message of a
- * protocol error.
- */
-export async function mcpResult<T extends z.ZodType>(
-  response: Response,
-  schema: T,
-): Promise<z.output<T>> {
-  const text = await response.text()
-  const json = text.startsWith('{')
-    ? text
-    : text
-        .split('\n')
-        .find(line => line.startsWith('data: '))
-        ?.slice('data: '.length)
+function resultIn<T extends z.ZodType>(body: unknown, schema: T): z.output<T> {
   const { error, result } = z
     .object({
       error: z.object({ message: z.string() }).optional(),
       result: z.unknown().optional(),
     })
-    .parse(JSON.parse(json ?? ''))
+    .parse(body)
   if (error) {
     throw new Error(error.message)
   }
   return schema.parse(result)
+}
+
+/**
+ * The result in an MCP response with a JSON body, checked against `schema`.
+ * Throws the message of a protocol error. An event stream fails: read the
+ * previous protocol with `mcpResultByContentType`.
+ */
+export async function mcpResult<T extends z.ZodType>(
+  response: Response,
+  schema: T,
+): Promise<z.output<T>> {
+  return resultIn(await response.json(), schema)
+}
+
+/**
+ * Like `mcpResult`, for the previous protocol, which may answer with a
+ * one-message event stream. The body must be in the format that the
+ * response's `Content-Type` declares.
+ */
+export async function mcpResultByContentType<T extends z.ZodType>(
+  response: Response,
+  schema: T,
+): Promise<z.output<T>> {
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+    return mcpResult(response, schema)
+  }
+  const data = (await response.text())
+    .split('\n')
+    .find(line => line.startsWith('data: '))
+    ?.slice('data: '.length)
+  return resultIn(JSON.parse(data ?? ''), schema)
 }
