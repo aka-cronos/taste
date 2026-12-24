@@ -3,6 +3,7 @@ import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { callTool, mcpAccessToken, toolData } from './support/mcp'
+import { file } from './support/media-file'
 import {
   ownedInboxWriterTest,
   ownedTest,
@@ -74,23 +75,9 @@ describe('Social media links', { session: 'owner' }, () => {
       ownedPaths.push(path)
 
       await app.open(path)
-      const base64 = await browser.evaluate(() => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 40
-        canvas.height = 40
-        const context = canvas.getContext('2d')
-        if (!context) {
-          throw new Error('Could not draw the post image.')
-        }
-        context.fillStyle = '#0f766e'
-        context.fillRect(0, 0, 40, 40)
-        context.fillStyle = '#ffffff'
-        context.fillText(crypto.randomUUID(), 1, 20)
-        return canvas.toDataURL().slice('data:image/png;base64,'.length)
-      })
       const agentPost = {
         description: 'Synthetic complete post from an agent',
-        media: [{ base64, contentType: 'image/png' }],
+        media: [file('image/png')],
         sourceUrl,
         tags: ['with-media'],
         title: 'Complete post',
