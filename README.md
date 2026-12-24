@@ -97,6 +97,12 @@ Set `CONTACT_URL` in `wrangler.jsonc` (`vars`) to an `https://` contact page or 
 `mailto:` address to show a “Request removal” link in the site footer. Leave it
 empty to omit the link. Locally, it can be overridden in `.dev.vars`.
 
+## Links to X posts
+
+A link you paste from X is saved, but X may not give Taste the post's title, text or cover, so the item can end up with little more than its link. To get the full post, save it through a connected agent that can read X, such as Grok: ask it to send the post as `sourceUrl`, a `title`, a `description` and the post's files in `media`, which takes MP4 clips up to 15 MB (see [MCP writes](#mcp-writes)). A post with files is saved as `type: "image"`; one with only text, as `type: "link"`. Do this instead of pasting the link: once a link is saved, saving it again only merges tags, so delete the first item if you want the agent's version.
+
+Without an agent, open the saved item to edit its title and description by hand, or add the post's image as a separate image item.
+
 ## MCP writes
 
 Connect an MCP client to `/mcp` and complete owner OAuth consent. The initial
@@ -117,8 +123,8 @@ configure it to request `mcp:read mcp:write` explicitly.
   request gets a `413` before any file is checked. `imageUrl`, or `imageBase64` plus
   `imageContentType`, is shorthand for one image on `image` items and cannot be combined
   with `media`. One invalid file rejects the whole save. A link without `media` gets the
-  page's own cover. For a video over 15 MB, use `type: "link"` without `media`. For a
-  note, pass `note`; cite sources with `creditUrl`. Notes reject `sourceUrl` so they
+  page's own cover, if the page offers one. For a video over 15 MB, use `type: "link"`
+  without `media`. For a note, pass `note`; cite sources with `creditUrl`. Notes reject `sourceUrl` so they
   cannot collide with saved links or images.
 - Optional metadata: `title`, `tags`, `creditAuthor`, `creditUrl`, and `note`.
   New items always enter the inbox with agent origin. Duplicates return
