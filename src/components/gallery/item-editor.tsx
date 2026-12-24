@@ -190,14 +190,17 @@ export function ItemEditor({
   const base = useRef(initial)
   // The item can be refetched while the form is open. A field that still holds
   // the value it started from has no edit to keep, so it takes the item's
-  // latest value: saving must not restore old ones.
+  // latest value: saving must not restore old ones. An edit stays an edit when
+  // the refetched item happens to match it.
   const followItem = useCallback(() => {
+    // Until the first change or blur, the form took the new defaults by itself.
+    if (!form.state.isTouched) {
+      base.current = initial
+      return
+    }
     const follow = (name: (typeof fieldNames)[number]) => {
       const value = form.getFieldValue(name)
-      if (
-        isSameValue(value, base.current[name]) ||
-        isSameValue(value, initial[name])
-      ) {
+      if (isSameValue(value, base.current[name])) {
         form.setFieldValue(name, initial[name], {
           dontUpdateMeta: true,
           dontValidate: true,
