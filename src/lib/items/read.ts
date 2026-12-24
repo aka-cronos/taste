@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type {
   GalleryImage,
   GalleryItem,
@@ -17,6 +18,8 @@ import { sha256Hex } from '@/lib/sha256'
  * pages. The Item store and the Collection store build their lists on it;
  * each decides which items its caller may reach.
  */
+
+const tagNamesSchema = z.array(z.string())
 
 const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
@@ -53,16 +56,21 @@ export interface ItemRow {
   type: ItemType
 }
 
+const mediaRowSchema = z.object({
+  content_type: z.string().nullable(),
+  display_key: z.string().nullable(),
+  file_key: z.string(),
+  height: z.number().nullable(),
+  original_bytes: z.number().nullable(),
+  preview_key: z.string().nullable(),
+  width: z.number().nullable(),
+})
+
 /** What reads need of a stored file, from `item_media`. */
-export interface MediaRow {
-  content_type: string | null
-  display_key: string | null
-  file_key: string
-  height: number | null
-  original_bytes: number | null
-  preview_key: string | null
-  width: number | null
-}
+export type MediaRow = z.infer<typeof mediaRowSchema>
+
+/** The `media` column of an `ItemRow`. */
+const itemMediaSchema = z.array(mediaRowSchema.extend({ position: z.number() }))
 
 const MEDIA_COLUMNS = [
   'content_type',
@@ -139,9 +147,9 @@ function toGalleryMedia(row: MediaRow): GalleryMedia {
 }
 
 export function toGalleryItem(row: ItemRow): GalleryItem {
-  const files = (
-    JSON.parse(row.media) as (MediaRow & { position: number })[]
-  ).sort((a, b) => a.position - b.position)
+  const files = itemMediaSchema
+    .parse(JSON.parse(row.media))
+    .sort((a, b) => a.position - b.position)
   const image = files.find(file => mediaKind(file.content_type) === 'image')
   return {
     credit: creditFor({
@@ -156,7 +164,9 @@ export function toGalleryItem(row: ItemRow): GalleryItem {
     note: row.note,
     publishedAt: row.published_at,
     sourceUrl: safeHttpUrl(row.source_url),
-    tags: (JSON.parse(row.tags) as string[]).sort((a, b) => a.localeCompare(b)),
+    tags: tagNamesSchema
+      .parse(JSON.parse(row.tags))
+      .sort((a, b) => a.localeCompare(b)),
     title: row.title,
     type: row.type,
   }

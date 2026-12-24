@@ -255,6 +255,8 @@ type FileKeysRow = Record<
   'display_key' | 'file_key' | 'preview_key',
   string | null
 >
+/** What the batches that delete items return: their files, then their ids. */
+type DeletedRow = FileKeysRow | { id: string }
 
 /** Matches the media `m` whose original or lighter version has a key. */
 function pointsAt(key: string) {
@@ -509,19 +511,18 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     let saved: ItemRow | undefined
     try {
       const media = await storeMedia(id, input.media ?? [], written)
-      const results = await db.batch<unknown>(
+      const results = await db.batch<DiscardEntry | ItemRow>(
         saveStatements(input, id, media, reject),
       )
-      const discarded = reject
-        ? (results[0]?.results[0] as DiscardEntry | undefined)
-        : undefined
-      if (discarded) {
+      const discarded = reject ? results[0]?.results[0] : undefined
+      if (discarded && 'discardedAt' in discarded) {
         return { discarded }
       }
-      saved = results.at(-1)?.results[0] as ItemRow | undefined
-      if (!saved) {
+      const row = results.at(-1)?.results[0]
+      if (!(row && 'sort_key' in row)) {
         throw new Error('The item could not be saved.')
       }
+      saved = row
       return { duplicate: saved.id !== id, item: toOwnerItem(saved) }
     } finally {
       if (saved?.id !== id) {
@@ -728,7 +729,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         return 0
       }
       const selected = JSON.stringify(ids)
-      const [files, deleted] = await db.batch<unknown>([
+      const [files, deleted] = await db.batch<DeletedRow>([
         db
           .prepare(`DELETE FROM item_media WHERE item_id ${IN_JSON}
             RETURNING ${FILE_KEYS}`)
@@ -738,7 +739,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .bind(selected),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      await deleteFiles((files?.results ?? []) as FileKeysRow[])
+      await deleteFiles((files?.results ?? []).filter(row => 'file_key' in row))
       return deleted?.results.length ?? 0
     },
 
@@ -778,7 +779,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       // meantime is neither recorded nor deleted, and keeps its files.
       const selected = `SELECT id FROM items WHERE status = 'inbox'
         AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?1))`
-      const [, , files, deleted] = await db.batch<unknown>([
+      const [, , files, deleted] = await db.batch<DeletedRow>([
         db
           .prepare(`INSERT INTO discards (source_url, content_hash, title,
             source_host, discarded_at)
@@ -806,7 +807,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .bind(labels),
         db.prepare(DELETE_ORPHAN_TAGS),
       ])
-      await deleteFiles((files?.results ?? []) as FileKeysRow[])
+      await deleteFiles((files?.results ?? []).filter(row => 'file_key' in row))
       return deleted?.results.length ?? 0
     },
 
@@ -825,17 +826,20 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     async discards(
       limit = DISCARDS_PAGE_SIZE,
     ): Promise<{ count: number; entries: DiscardEntry[] }> {
-      const [entries, count] = await db.batch<unknown>([
-        db
-          .prepare(
-            `${DISCARD_SELECT} ORDER BY discarded_at DESC, id DESC LIMIT ?`,
-          )
-          .bind(limit),
-        db.prepare('SELECT count(*) AS count FROM discards'),
-      ])
+      const [entries, count] = await db.batch<DiscardEntry | { count: number }>(
+        [
+          db
+            .prepare(
+              `${DISCARD_SELECT} ORDER BY discarded_at DESC, id DESC LIMIT ?`,
+            )
+            .bind(limit),
+          db.prepare('SELECT count(*) AS count FROM discards'),
+        ],
+      )
+      const total = count?.results[0]
       return {
-        count: (count?.results[0] as { count: number } | undefined)?.count ?? 0,
-        entries: (entries?.results ?? []) as DiscardEntry[],
+        count: total && 'count' in total ? total.count : 0,
+        entries: (entries?.results ?? []).filter(row => 'discardedAt' in row),
       }
     },
 

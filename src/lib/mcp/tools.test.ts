@@ -2,6 +2,7 @@
 // Pins what MCP clients get from the item tools, through the MCP handler and
 // a real (in-memory) D1 database.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import { createTools } from '@/lib/mcp/tools'
 import { ownerMemories } from '@/lib/memories/store'
@@ -14,6 +15,7 @@ import {
   pngImage,
   shrinkingImages,
 } from '@/test/items'
+import { resultIn, toolResultSchema } from '@/test/mcp'
 
 const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
   bytes: new TextEncoder().encode(
@@ -89,38 +91,50 @@ function callTool(
   )
 }
 
-async function tool<T>(
+/** What a tool answers with, checked against `schema`. */
+async function toolAs<T extends z.ZodType>(
+  schema: T,
+  name: string,
+  args?: object,
+  options?: CallOptions,
+) {
+  return schema.parse(await tool(name, args, options))
+}
+
+async function tool(
   name: string,
   args: object = {},
   options: CallOptions = {},
-): Promise<T> {
+): Promise<unknown> {
   const response = await callTool(name, args, options)
   const body = await response.text()
   // The previous protocol answers with a one-message event stream.
-  const { error, result } = JSON.parse(body.slice(body.indexOf('{'))) as {
-    error?: { message: string }
-    result: { content: { text: string }[]; isError?: boolean }
-  }
-  if (error) {
-    throw new Error(error.message)
-  }
+  const result = resultIn(
+    JSON.parse(body.slice(body.indexOf('{'))),
+    toolResultSchema,
+  )
   const text = result.content[0]?.text ?? ''
   if (result.isError) {
     throw new Error(text)
   }
-  return JSON.parse(text) as T
+  return JSON.parse(text)
 }
 
-interface Saved {
-  duplicate: boolean
-  item: { id: string; tags: string[] } & Record<string, unknown>
-}
+const pageSchema = z.object({
+  items: z.array(z.looseObject({ id: z.string() })),
+  nextCursor: z.string().nullable(),
+})
+const savedSchema = z.object({
+  duplicate: z.boolean(),
+  item: z.looseObject({ id: z.string(), tags: z.array(z.string()) }),
+})
+const memorySchema = z.looseObject({ id: z.string() })
 
 const PNG_BASE64 = btoa(String.fromCharCode(137, 80, 78, 71, 13, 10, 26, 10, 1))
 
 describe('MCP item tools', () => {
   it('save_item saves to the inbox and returns the item with absolute image URLs', async () => {
-    const saved = await tool<Saved>('save_item', {
+    const saved = await toolAs(savedSchema, 'save_item', {
       creditAuthor: 'Artist',
       description: 'Warm poster',
       imageBase64: PNG_BASE64,
@@ -143,7 +157,7 @@ describe('MCP item tools', () => {
       },
     })
     expect([...bucket.objects.keys()]).toEqual([`items/${saved.item.id}`])
-    const again = await tool<Saved>('save_item', {
+    const again = await toolAs(savedSchema, 'save_item', {
       description: 'Same post',
       imageBase64: PNG_BASE64,
       imageContentType: 'image/png',
@@ -159,7 +173,7 @@ describe('MCP item tools', () => {
   })
 
   it('get_item returns inbox items with status and origin, or null', async () => {
-    const { item } = await tool<Saved>('save_item', {
+    const { item } = await toolAs(savedSchema, 'save_item', {
       description: 'A post',
       sourceUrl: 'https://example.com/a',
       type: 'link',
@@ -184,7 +198,7 @@ describe('MCP item tools', () => {
     ].entries()) {
       now.mockReturnValue(1000 + i)
       // biome-ignore lint/performance/noAwaitInLoops: items need distinct times
-      const { item } = await tool<Saved>('save_item', {
+      const { item } = await toolAs(savedSchema, 'save_item', {
         description: `Brutalist ${i}`,
         note: `Note ${i}`,
         tags,
@@ -193,19 +207,16 @@ describe('MCP item tools', () => {
       saved.push(item.id)
     }
     now.mockRestore()
-    const first = await tool<{
-      items: { id: string; status: string }[]
-      nextCursor: string | null
-    }>('search_items', { limit: 2 })
+    const first = await toolAs(pageSchema, 'search_items', { limit: 2 })
     expect(first.items.map(item => item.id)).toEqual([saved[2], saved[1]])
     expect(first.items.map(item => item.status)).toEqual(['inbox', 'inbox'])
-    const second = await tool<typeof first>('search_items', {
+    const second = await toolAs(pageSchema, 'search_items', {
       cursor: first.nextCursor,
       limit: 2,
     })
     expect(second.items.map(item => item.id)).toEqual([saved[0]])
     expect(second.nextCursor).toBeNull()
-    const filtered = await tool<typeof first>('search_items', {
+    const filtered = await toolAs(pageSchema, 'search_items', {
       q: 'brutalist',
       status: 'inbox',
       tags: ['WARM', 'poster'],
@@ -213,19 +224,19 @@ describe('MCP item tools', () => {
     })
     expect(filtered.items.map(item => item.id)).toEqual([saved[1]])
     expect(
-      (await tool<typeof first>('search_items', { status: 'published' })).items,
+      (await toolAs(pageSchema, 'search_items', { status: 'published' })).items,
     ).toEqual([])
   })
 
   it('list_tags counts every tag in use, and update_item edits only supplied fields', async () => {
-    const { item } = await tool<Saved>('save_item', {
+    const { item } = await toolAs(savedSchema, 'save_item', {
       creditAuthor: 'Studio',
       description: 'Original',
       note: 'A note',
       tags: ['old', 'shared'],
       type: 'note',
     })
-    await tool<Saved>('save_item', {
+    await toolAs(savedSchema, 'save_item', {
       description: 'Other',
       note: 'Another note',
       tags: ['shared'],
@@ -260,15 +271,12 @@ describe('MCP item tools', () => {
   it('returns absolute URLs for the lighter versions of an image', async () => {
     images = shrinkingImages()
     const { bytes, contentType } = imageOf('image/png')
-    const { item } = await tool<{ item: { id: string; image: object } }>(
-      'save_item',
-      {
-        description: 'Poster',
-        imageBase64: Buffer.from(bytes).toString('base64'),
-        imageContentType: contentType,
-        type: 'image',
-      },
-    )
+    const { item } = await toolAs(savedSchema, 'save_item', {
+      description: 'Poster',
+      imageBase64: Buffer.from(bytes).toString('base64'),
+      imageContentType: contentType,
+      type: 'image',
+    })
     expect(item.image).toMatchObject({
       displayUrl: expect.stringMatching(
         new RegExp(`^${ORIGIN}/media/items/${item.id}/[\\w-]+/display$`, 'u'),
@@ -285,7 +293,7 @@ describe('MCP item tools', () => {
     vi.mocked(fetchUrl).mockImplementation(url =>
       Promise.resolve(url.endsWith('.mp4') ? gif : photo),
     )
-    const { item } = await tool<Saved>('save_item', {
+    const { item } = await toolAs(savedSchema, 'save_item', {
       description: 'A post with a photo, a GIF and a scan',
       media: [
         { url: 'https://cdn.example.com/1.png' },
@@ -353,7 +361,9 @@ describe('MCP item tools', () => {
       ['the largest image', imageOf('image/png', 10 * MB)],
       ['the largest clip', mp4Clip({ size: 15 * MB })],
     ])('save_item stores %s', async (_, file) => {
-      const { item } = await tool<Saved>('save_item', post(file), { legacy })
+      const { item } = await toolAs(savedSchema, 'save_item', post(file), {
+        legacy,
+      })
       expect(item.media).toHaveLength(1)
       const [stored] = bucket.objects.values()
       expect(stored?.byteLength).toBe(file.bytes.byteLength)
@@ -371,7 +381,8 @@ describe('MCP item tools', () => {
 
     it('save_item takes base64 files of up to 17 MB together, and no request over 24 MB', async () => {
       const clip = mp4Clip({ size: 15 * MB })
-      const { item } = await tool<Saved>(
+      const { item } = await toolAs(
+        savedSchema,
         'save_item',
         post(clip, imageOf('image/png', 2 * MB)),
         { legacy },
@@ -392,12 +403,17 @@ describe('MCP item tools', () => {
 
 describe('MCP memory tools', () => {
   const saveNote = async (note: string) =>
-    (await tool<Saved>('save_item', { description: note, note, type: 'note' }))
-      .item.id
+    (
+      await toolAs(savedSchema, 'save_item', {
+        description: note,
+        note,
+        type: 'note',
+      })
+    ).item.id
 
   it('save_memory proposes a memory with evidence to the inbox', async () => {
     const evidence = [await saveNote('One'), await saveNote('Two')]
-    const memory = await tool<{ id: string }>('save_memory', {
+    const memory = await toolAs(memorySchema, 'save_memory', {
       evidence,
       text: ' Warm palettes ',
     })
@@ -428,7 +444,7 @@ describe('MCP memory tools', () => {
   })
 
   it('save_memory says why it rejects a memory', async () => {
-    const { id } = await tool<{ id: string }>('save_memory', { text: 'Neon' })
+    const { id } = await toolAs(memorySchema, 'save_memory', { text: 'Neon' })
     await expect(tool('save_memory', { text: 'NEON' })).rejects.toThrow(
       'This memory is already waiting in the inbox.',
     )

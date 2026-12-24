@@ -16,6 +16,7 @@ import {
   setup,
   tokenFor,
 } from '@/test/mcp'
+import { tokensSchema } from '@/test/oauth'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -78,6 +79,7 @@ describe('connected agents', () => {
 
   it('refuses a disconnected agent on the memories tools, media saves and private files', async () => {
     const state = await setup(ORIGIN, 'direct', true)
+    const get = vi.spyOn(state.bucket, 'get')
     const { access_token } = await tokenFor(state)
     const calls: [string, object][] = [
       ['get_taste_profile', {}],
@@ -114,10 +116,13 @@ describe('connected agents', () => {
     })
     // The agent's token is no session, so it never opens a private file.
     const privateFile = async () => {
-      const [[key]] = state.bucket.put.mock.calls as [[string]]
+      const key = state.bucket.put.mock.calls[0]?.[0]
+      if (!key) {
+        throw new Error('Expected a stored file.')
+      }
       const headers = { authorization: `Bearer ${access_token}` }
       const { status } = await serveMedia({
-        bucket: state.bucket as unknown as R2Bucket,
+        bucket: state.bucket,
         db: state.db,
         isOwner: async () =>
           ownerFromSession(
@@ -140,7 +145,7 @@ describe('connected agents', () => {
     expect(await statuses()).toEqual([401, 401, 401])
     expect(stored()).toEqual(before)
     expect(await privateFile()).toBe(404)
-    expect(state.bucket.get).not.toHaveBeenCalledWith(
+    expect(get).not.toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ onlyIf: expect.anything() }),
     )
@@ -169,20 +174,25 @@ describe('connected agents', () => {
       const old = await tokenFor(state)
       const { id } = await onlyAgent(state)
       const { adapter } = await state.auth.$context
-      const original = adapter[step].bind(adapter) as unknown as (
-        query: never,
-      ) => Promise<never>
+      const original = { ...adapter }
       const model = step === 'create' ? 'oauthRefreshToken' : 'oauthConsent'
       let overlapped = false
-      const spy = vi.spyOn(adapter, step).mockImplementation((async (query: {
-        model: string
-      }) => {
+      const overlap = async (query: { model: string }) => {
         if (query.model === model && !overlapped) {
           overlapped = true
           await state.agents.disconnect(id)
         }
-        return original(query as never)
-      }) as never)
+      }
+      const spy =
+        step === 'create'
+          ? vi.spyOn(adapter, step).mockImplementation(async query => {
+              await overlap(query)
+              return original.create(query)
+            })
+          : vi.spyOn(adapter, step).mockImplementation(async query => {
+              await overlap(query)
+              return original.findOne(query)
+            })
       const refreshed = await refresh(state, old.refresh_token)
       spy.mockRestore()
       expect(overlapped).toBe(true)
@@ -194,7 +204,7 @@ describe('connected agents', () => {
       } else {
         // The provider had passed its last check, so it still answers.
         expect(refreshed.status).toBe(200)
-        const late = (await refreshed.json()) as typeof old
+        const late = tokensSchema.parse(await refreshed.json())
         expect((await listTools(state, late.access_token)).status).toBe(401)
         const again = await refresh(state, late.refresh_token)
         expect(again.status).toBe(400)
@@ -254,9 +264,7 @@ describe('connected agents', () => {
     await tokenFor(state)
     const exchanged = await exchangeCode(state, await authorize(state))
     expect(exchanged.status).toBe(200)
-    const { access_token } = (await exchanged.json()) as {
-      access_token: string
-    }
+    const { access_token } = tokensSchema.parse(await exchanged.json())
     expect((await listTools(state, access_token)).status).toBe(200)
   })
 
@@ -268,10 +276,7 @@ describe('connected agents', () => {
       const exchange = await approve(state, { resource })
       const exchanged = await exchange({ resource })
       expect(exchanged.status).toBe(200)
-      const tokens = (await exchanged.json()) as {
-        access_token: string
-        refresh_token: string
-      }
+      const tokens = tokensSchema.parse(await exchanged.json())
       expect((await listTools(state, tokens.access_token)).status).toBe(200)
       await state.agents.disconnect((await onlyAgent(state)).id)
       expect((await listTools(state, tokens.access_token)).status).toBe(401)
@@ -321,10 +326,7 @@ describe('connected agents', () => {
             resource: undefined,
           })
           expect(refreshed.status).toBe(200)
-          const tokens = (await refreshed.json()) as {
-            access_token: string
-            refresh_token: string
-          }
+          const tokens = tokensSchema.parse(await refreshed.json())
           expect((await listTools(state, tokens.access_token)).status).toBe(200)
           ;({ refresh_token } = tokens)
         }
@@ -339,7 +341,7 @@ describe('connected agents', () => {
       const stored = state.sqlite.prepare('SELECT * FROM oauthRefreshToken')
       const row = stored.get() ?? {}
       const refreshed = await refresh(state, old.refresh_token)
-      const { access_token } = (await refreshed.json()) as typeof old
+      const { access_token } = tokensSchema.parse(await refreshed.json())
       await state.agents.disconnect((await onlyAgent(state)).id)
       const fresh = await tokenFor(state)
       expect((await listTools(state, access_token)).status).toBe(401)
@@ -361,17 +363,17 @@ describe('connected agents', () => {
       const old = await tokenFor(state)
       forgetApproval(state)
       const { adapter } = await state.auth.$context
-      const create = adapter.create.bind(adapter)
-      const spy = vi.spyOn(adapter, 'create').mockImplementationOnce((async (
-        query: Parameters<typeof create>[0],
-      ) => {
-        expect(query.model).toBe('oauthRefreshToken')
-        await state.agents.disconnect((await onlyAgent(state)).id)
-        return create(query)
-      }) as never)
+      const original = { ...adapter }
+      const spy = vi
+        .spyOn(adapter, 'create')
+        .mockImplementationOnce(async query => {
+          expect(query.model).toBe('oauthRefreshToken')
+          await state.agents.disconnect((await onlyAgent(state)).id)
+          return original.create(query)
+        })
       const refreshed = await refresh(state, old.refresh_token)
       spy.mockRestore()
-      const late = (await refreshed.json()) as typeof old
+      const late = tokensSchema.parse(await refreshed.json())
       const fresh = await tokenFor(state)
       expect((await listTools(state, late.access_token)).status).toBe(401)
       expect((await refresh(state, late.refresh_token)).status).toBe(400)

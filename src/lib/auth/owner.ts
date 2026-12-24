@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 // Error code Better Auth puts in the `error` query parameter when a Google
 // account other than the owner tries to sign in.
 export const NOT_AUTHORIZED = 'NOT_AUTHORIZED'
@@ -6,11 +8,13 @@ export const NOT_AUTHORIZED_MESSAGE =
   'This Google account is not authorized to sign in. Only the owner of this site can.'
 
 /** The signed-in owner, as the UI sees it. */
-export interface Owner {
-  email: string
-  image: string | null
-  name: string
-}
+export const ownerSchema = z.object({
+  email: z.string().min(1),
+  image: z.string().nullable(),
+  name: z.string(),
+})
+
+export type Owner = z.infer<typeof ownerSchema>
 
 interface SessionUser {
   email: string

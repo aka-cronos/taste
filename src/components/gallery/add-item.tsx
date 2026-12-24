@@ -233,9 +233,7 @@ export function AddItem({
                     <field.OptionGroupField
                       disabled={busy}
                       label='Item type'
-                      onValueChange={value =>
-                        changeType(value as ItemFormValues['type'])
-                      }
+                      onValueChange={changeType}
                       options={[
                         { label: 'Link', value: 'link' },
                         { label: 'Image', value: 'image' },

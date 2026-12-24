@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OwnerItem } from '@/lib/items/model'
 import type { NewItem, OwnerItems } from '@/lib/items/store'
 import { publicItems } from '@/lib/items/store'
+import { countRows } from '@/test/d1'
 import type { ItemFixture } from '@/test/items'
-import { addItem, createTestStore, pngImage } from '@/test/items'
+import { addItem, createTestStore, duringNextPut, pngImage } from '@/test/items'
 
 let test: ReturnType<typeof createTestStore>
 let store: OwnerItems
@@ -16,12 +17,7 @@ beforeEach(() => {
 
 const add = (fixture: ItemFixture = {}) => addItem(store, fixture)
 const ids = (items: { id: string }[]) => items.map(item => item.id)
-const count = (table: string) =>
-  (
-    test.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-      n: number
-    }
-  ).n
+const count = (table: string) => countRows(test.sqlite, table)
 const keyOf = (item: OwnerItem) =>
   decodeURIComponent(item.image?.url.replace('/media/', '') ?? '')
 
@@ -264,13 +260,9 @@ describe('ownerItems.save', () => {
       status: 'inbox',
       type: 'image',
     })
-    const originalPut = test.bucket.put.getMockImplementation()
     // Simulate the owner discarding the item while a concurrent agent save
     // is uploading its image to R2 before running its D1 batch.
-    test.bucket.put.mockImplementationOnce(async (key, bytes) => {
-      await store.discard([existing.id])
-      return originalPut ? originalPut(key, bytes) : ({} as R2Object)
-    })
+    duringNextPut(test.bucket, () => store.discard([existing.id]))
 
     const result = await store.save(
       newItem({
@@ -328,11 +320,7 @@ describe('ownerItems.save', () => {
       status: 'inbox',
       type: 'image',
     })
-    const originalPut = test.bucket.put.getMockImplementation()
-    test.bucket.put.mockImplementationOnce(async (key, bytes) => {
-      await store.discard([existing.id])
-      return originalPut ? originalPut(key, bytes) : ({} as R2Object)
-    })
+    duringNextPut(test.bucket, () => store.discard([existing.id]))
 
     const result = await store.save(
       newItem({

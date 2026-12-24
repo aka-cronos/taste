@@ -5,11 +5,24 @@ import {
   QueryClient,
 } from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
+import { z } from 'zod'
 import type { Owner } from '@/lib/auth/owner'
+import { ownerSchema } from '@/lib/auth/owner'
 
 export const navigationStaleTime = 30_000
 export const bootstrapKey = ['bootstrap'] as const
 export const signOutMutationKey = ['auth', 'sign-out'] as const
+
+const signedInSchema = z.object({ owner: ownerSchema })
+
+/**
+ * The owner that bootstrap data names. Anything without a valid owner, such as
+ * a proxy's page, means signed out.
+ */
+function ownerFromBootstrap(data: unknown): Owner | null {
+  const result = signedInSchema.safeParse(data)
+  return result.success ? result.data.owner : null
+}
 
 type SessionRouter = Pick<AnyRouter, 'clearCache' | 'invalidate'>
 
@@ -85,8 +98,7 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
     ) {
       return
     }
-    const currentOwner = (event.query.state.data as { owner: Owner | null })
-      .owner
+    const currentOwner = ownerFromBootstrap(event.query.state.data)
     const owner = currentOwner?.email ?? null
     const changed = previousOwner !== undefined && previousOwner !== owner
     previousOwner = owner

@@ -1,4 +1,4 @@
-import type { AnyRouter } from '@tanstack/react-router'
+import type { AnyRouter, RouteComponent } from '@tanstack/react-router'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -11,6 +11,8 @@ import { act, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { prerender } from 'react-dom/static'
+import { vi } from 'vitest'
+import { getBootstrap } from '@/lib/bootstrap'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 
 // jsdom has no scrolling; the router scrolls to the top on every load.
@@ -49,9 +51,36 @@ function createTestRouter(ui: ReactNode) {
  * those links point at.
  */
 export async function renderWithRouter(ui: ReactNode) {
-  const router = createTestRouter(ui)
+  return await renderRouter(createTestRouter(ui))
+}
+
+/** Loads a router and renders its page. */
+export async function renderRouter(router: AnyRouter) {
   await act(() => router.load())
-  return render(<RouterProvider router={router as never} />)
+  return render(<RouterProvider router={router} />)
+}
+
+type Bootstrap = Awaited<ReturnType<typeof getBootstrap>>
+
+/** Sets what the root route loads: who is signed in, and the inbox count. */
+export function stubBootstrap(data: Partial<Bootstrap>) {
+  vi.mocked(getBootstrap).mockResolvedValue({
+    contactUrl: null,
+    inboxCount: 0,
+    owner: null,
+    ...data,
+  })
+}
+
+/** The component a route renders; throws when it has none. */
+export function componentOf(route: {
+  options: { component?: RouteComponent }
+}) {
+  const { component } = route.options
+  if (!component) {
+    throw new Error('The route has no component.')
+  }
+  return component
 }
 
 /** Hydrates `ui` inside the minimal router; see `hydrateRouter`. */

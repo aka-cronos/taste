@@ -4,8 +4,8 @@ import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
 import { cookieHeader, createTestAuth } from '@/test/auth'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 
-const session = vi.hoisted(() => ({
-  auth: undefined as unknown,
+const session = vi.hoisted((): { auth: unknown; headers: Headers } => ({
+  auth: undefined,
   headers: new Headers(),
 }))
 
@@ -34,9 +34,7 @@ beforeEach(async () => {
     cookie: cookieHeader(await signInWithGoogle()),
   })
   storage.db = db
-  const { id: userId } = sqlite.prepare('SELECT id FROM user').get() as {
-    id: string
-  }
+  const user = sqlite.prepare('SELECT id FROM user').get()
   const { adapter } = await auth.$context
   await adapter.create({
     data: {
@@ -52,7 +50,7 @@ beforeEach(async () => {
       createdAt: new Date(),
       scopes: ['mcp:read'],
       updatedAt: new Date(),
-      userId,
+      userId: String(user?.id),
     },
     model: 'oauthConsent',
   })

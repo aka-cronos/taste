@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { createTools } from '@/lib/mcp/tools'
 import { createTestD1 } from '@/test/d1'
 import { fakeImages } from '@/test/items'
+import { mcpResult, resultIn } from '@/test/mcp'
 
 const ORIGIN = 'https://taste.example.com'
 const SKILL_DIR = join(import.meta.dirname, '../../../skills/taste')
@@ -21,6 +23,16 @@ const MEDIA_RULES = [
 ]
 const MEMORY_RULE = 'at least 2 saved items'
 const SAVE_URL_TEXT = /https:\/\/x\.com\/a\/1[\s\S]*Grid study/u
+
+const promptsSchema = z.object({
+  prompts: z.array(z.object({ name: z.string() })),
+})
+const messagesSchema = z.object({
+  messages: z.array(z.object({ content: z.object({ text: z.string() }) })),
+})
+const toolsSchema = z.object({
+  tools: z.array(z.object({ description: z.string(), name: z.string() })),
+})
 
 function rpc(method: string, params: object = {}) {
   return new Request(`${ORIGIN}/mcp`, {
@@ -47,7 +59,12 @@ function rpc(method: string, params: object = {}) {
   })
 }
 
-async function call<T>(writes: boolean, method: string, params?: object) {
+async function call<T extends z.ZodType>(
+  schema: T,
+  writes: boolean,
+  method: string,
+  params?: object,
+) {
   const { db } = createTestD1()
   const bucket = { delete: vi.fn(), get: vi.fn(), put: vi.fn() }
   const response = await createTools(
@@ -58,7 +75,7 @@ async function call<T>(writes: boolean, method: string, params?: object) {
     },
   ).fetch(rpc(method, params))
   expect(response.status, await response.clone().text()).toBe(200)
-  return ((await response.json()) as { result: T }).result
+  return await mcpResult(response, schema)
 }
 
 describe('the taste skill', () => {
@@ -109,9 +126,10 @@ describe('MCP agent guidance', () => {
           .split('\n')
           .find(line => line.startsWith('data: '))
           ?.slice(6)
-    const { instructions } = (
-      JSON.parse(data ?? '') as { result: { instructions: string } }
-    ).result
+    const { instructions } = resultIn(
+      JSON.parse(data ?? ''),
+      z.object({ instructions: z.string() }),
+    )
     for (const rule of [
       'list_tags first',
       'palette',
@@ -125,20 +143,14 @@ describe('MCP agent guidance', () => {
   })
 
   it('offers only the read prompt without write access', async () => {
-    const listed = await call<{ prompts: { name: string }[] }>(
-      false,
-      'prompts/list',
-    )
+    const listed = await call(promptsSchema, false, 'prompts/list')
     expect(listed.prompts.map(prompt => prompt.name)).toEqual([
       'find_references',
     ])
   })
 
   it('offers curation prompts with write access and fills in their arguments', async () => {
-    const listed = await call<{ prompts: { name: string }[] }>(
-      true,
-      'prompts/list',
-    )
+    const listed = await call(promptsSchema, true, 'prompts/list')
     expect(listed.prompts.map(prompt => prompt.name).sort()).toEqual([
       'curate_likes',
       'find_references',
@@ -146,11 +158,10 @@ describe('MCP agent guidance', () => {
     ])
     const text = async (name: string, args: Record<string, string>) =>
       (
-        await call<{ messages: { content: { text: string } }[] }>(
-          true,
-          'prompts/get',
-          { arguments: args, name },
-        )
+        await call(messagesSchema, true, 'prompts/get', {
+          arguments: args,
+          name,
+        })
       ).messages[0]?.content.text
     expect(await text('curate_likes', {})).toContain(
       '50 most recent likes from X',
@@ -170,9 +181,7 @@ describe('MCP agent guidance', () => {
         expect(prompt).toContain(rule)
       }
     }
-    const { tools } = await call<{
-      tools: { name: string; description: string }[]
-    }>(true, 'tools/list')
+    const { tools } = await call(toolsSchema, true, 'tools/list')
     const description = tools.find(
       tool => tool.name === 'save_item',
     )?.description

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ItemOrigin, ItemStatus, ItemType } from '@/lib/items/model'
+import type { ItemOrigin } from '@/lib/items/model'
 import { normalizeTagName } from '@/lib/items/model'
 import { createTestD1 } from '@/test/d1'
 
@@ -25,10 +25,12 @@ interface RowFixture {
   origin?: ItemOrigin
   publishedAt?: number | null
   sourceUrl?: string | null
-  status?: ItemStatus
+  /** Any text, to check that the schema rejects unknown ones. */
+  status?: string
   tags?: string[]
   title?: string | null
-  type?: ItemType
+  /** Any text, like the status. */
+  type?: string
 }
 
 /**
@@ -166,12 +168,12 @@ describe('items schema', () => {
   })
 
   it('rejects unknown types and statuses, and published items without a date', () => {
-    expect(() =>
-      insertItem(sqlite, { id: 'a', type: 'video' as never }),
-    ).toThrow(CHECK_FAILED)
-    expect(() =>
-      insertItem(sqlite, { id: 'b', status: 'draft' as never }),
-    ).toThrow(CHECK_FAILED)
+    expect(() => insertItem(sqlite, { id: 'a', type: 'video' })).toThrow(
+      CHECK_FAILED,
+    )
+    expect(() => insertItem(sqlite, { id: 'b', status: 'draft' })).toThrow(
+      CHECK_FAILED,
+    )
     expect(() => insertItem(sqlite, { id: 'c', publishedAt: null })).toThrow(
       CHECK_FAILED,
     )

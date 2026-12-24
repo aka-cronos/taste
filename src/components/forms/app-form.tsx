@@ -170,15 +170,15 @@ function SelectField({
     </Frame>
   )
 }
-function OptionGroupField({
+function OptionGroupField<T extends string>({
   label,
   options,
   onValueChange,
   disabled = false,
 }: {
   label: string
-  options: { value: string; label: string }[]
-  onValueChange: (value: string) => void
+  options: { value: T; label: string }[]
+  onValueChange: (value: T) => void
   disabled?: boolean
 }) {
   const control = useFieldControl<string>()
@@ -190,10 +190,10 @@ function OptionGroupField({
         disabled={disabled}
         onBlur={control.field.handleBlur}
         onValueChange={values => {
-          const [value] = values
-          if (value) {
-            control.change(value)
-            onValueChange(value)
+          const selected = options.find(({ value }) => value === values[0])
+          if (selected) {
+            control.change(selected.value)
+            onValueChange(selected.value)
           }
         }}
         value={[control.field.state.value]}

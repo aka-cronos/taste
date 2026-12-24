@@ -3,6 +3,7 @@
 // deletion, over a real (in-memory) D1 database and a fake R2 bucket.
 import { readdirSync, readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { FetchedResource, PublicFetcher } from '@/lib/items/fetch-url'
 import { TooLargeError, UnsafeUrlError } from '@/lib/items/fetch-url'
 import { intakeItem } from '@/lib/items/intake'
@@ -15,6 +16,7 @@ import { ownerItems, publicItems } from '@/lib/items/store'
 import {
   addItem,
   createTestStore,
+  duringNextPut,
   fakeImages,
   imageOf,
   mp4Clip,
@@ -321,11 +323,7 @@ describe('duplicates and discards', () => {
 
   it('rejects atomically a post discarded while its files upload', async () => {
     const { item } = await intake({ media: ALL.slice(1), sourceUrl: POST })
-    const put = test.bucket.put.getMockImplementation()
-    test.bucket.put.mockImplementationOnce(async (...args) => {
-      await test.store.discard([item.id])
-      return put ? put(...args) : ({} as R2Object)
-    })
+    duringNextPut(test.bucket, () => test.store.discard([item.id]))
     // Only its last file was in the discarded post.
     await expect(
       ownerItems({ bucket: test.bucket, db: test.db }).save(
@@ -447,11 +445,13 @@ describe('the migration and the previous version', () => {
 
   it('makes the image of an existing item its only media', async () => {
     test.sqlite.exec('PRAGMA foreign_keys = OFF')
-    for (const { name, type } of test.sqlite
+    const objects = test.sqlite
       .prepare(
         "SELECT name, type FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'items_fts_%' AND name NOT LIKE 'sqlite_%'",
       )
-      .all() as { name: string; type: string }[]) {
+      .all()
+    const schema = z.array(z.object({ name: z.string(), type: z.string() }))
+    for (const { name, type } of schema.parse(objects)) {
       test.sqlite.exec(`DROP ${type} "${name}"`)
     }
     test.sqlite.exec('PRAGMA foreign_keys = ON')

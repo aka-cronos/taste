@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'
-import { createTestD1 } from '@/test/d1'
+import { countRows, createTestD1 } from '@/test/d1'
 
 export const TEST_OWNER = 'owner@example.com'
 
@@ -76,12 +76,7 @@ export async function createTestAuth({
         provider: 'google',
       },
     })
-  const count = (table: string) =>
-    (
-      sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-        n: number
-      }
-    ).n
+  const count = (table: string) => countRows(sqlite, table)
 
   return {
     auth,

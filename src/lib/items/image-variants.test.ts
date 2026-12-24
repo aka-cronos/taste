@@ -3,6 +3,7 @@
 // the backfill, over a real (in-memory) D1 database, a fake R2 bucket and a
 // fake Images binding.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { Images } from '@/lib/items/image-variants'
 import { handleVariantBackfill } from '@/lib/items/image-variants-backfill'
 import { intakeItem } from '@/lib/items/intake'
@@ -11,11 +12,18 @@ import { publicItems } from '@/lib/items/store'
 import {
   addItem,
   createTestStore,
+  duringNextPut,
   fakeImages,
   imageOf,
   pngImage,
   shrinkingImages,
 } from '@/test/items'
+
+const backfillSchema = z.object({
+  failed: z.array(z.string()),
+  next: z.string().nullable(),
+  processed: z.number(),
+})
 
 let test: ReturnType<typeof createTestStore>
 let images: ReturnType<typeof fakeImages>
@@ -236,14 +244,7 @@ describe('saving an image', () => {
 describe('variant files', () => {
   const serve = (key: string, owner: boolean) =>
     serveMedia({
-      bucket: {
-        get: () =>
-          Promise.resolve({
-            body: 'bytes',
-            httpEtag: '"e"',
-            writeHttpMetadata: () => undefined,
-          }),
-      } as unknown as R2Bucket,
+      bucket: test.bucket,
       db: test.db,
       isOwner: () => Promise.resolve(owner),
       key,
@@ -316,18 +317,18 @@ describe('the backfill', () => {
       ),
     })
   const pass = async (binding: Images = images) => {
-    const total = { failed: [] as string[], processed: 0 }
+    const failed: string[] = []
+    let processed = 0
     let after: string | null | undefined
     do {
       // biome-ignore lint/performance/noAwaitInLoops: each batch starts where the last one ended
-      const result = (await (
-        await run(after ?? undefined, true, binding)
-      ).json()) as { failed: string[]; next: string | null; processed: number }
-      total.failed.push(...result.failed)
-      total.processed += result.processed
+      const response = await run(after ?? undefined, true, binding)
+      const result = backfillSchema.parse(await response.json())
+      failed.push(...result.failed)
+      processed += result.processed
       after = result.next
     } while (after)
-    return total
+    return { failed, processed }
   }
 
   it('is for the owner only', async () => {
@@ -494,9 +495,9 @@ describe('the backfill', () => {
       failDisplayPut()
       // The other attempt records its files after the cleanup read the row.
       test.bucket.delete.mockImplementationOnce(async unused => {
-        test.bucket.put.mockImplementation(
-          put ?? (() => Promise.resolve({} as R2Object)),
-        )
+        if (put) {
+          test.bucket.put.mockImplementation(put)
+        }
         await test.store.addVariants(`items/${id}`, variants())
         await remove?.(unused)
       })
@@ -525,11 +526,7 @@ describe('the backfill', () => {
       image: imageOf('image/png'),
       type: 'image',
     })
-    const put = test.bucket.put.getMockImplementation()
-    test.bucket.put.mockImplementationOnce(async (key, ...rest) => {
-      await test.store.remove([id])
-      return put ? put(key, ...rest) : ({} as R2Object)
-    })
+    duringNextPut(test.bucket, () => test.store.remove([id]))
     await pass()
     expect(keys()).toEqual([])
   })

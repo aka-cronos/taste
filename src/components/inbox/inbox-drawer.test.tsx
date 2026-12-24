@@ -5,14 +5,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -20,6 +18,7 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
+import { inboxSelectionSchema, itemIdSchema } from '@/lib/items/edit-input'
 import {
   deleteInbox,
   discardInbox,
@@ -28,12 +27,12 @@ import {
 } from '@/lib/items/inbox-server'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import type { OwnerItem } from '@/lib/items/model'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
-import type { Route as RootRoute } from '@/routes/__root'
+import { createQueryClient } from '@/lib/query-client'
+import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { ownerItemFor } from '@/test/owner-item'
-import { hydrateRouter } from '@/test/router'
+import { hydrateRouter, renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/collections/server', async () =>
@@ -85,7 +84,7 @@ function saved(id: string, title: string) {
 }
 
 function idOf(options: { data?: unknown } | undefined) {
-  return (options as { data: { id: string } }).data.id
+  return itemIdSchema.parse(options?.data).id
 }
 
 beforeEach(() => {
@@ -100,19 +99,19 @@ beforeEach(() => {
     Promise.resolve(stored.find(item => item.id === idOf(options)) ?? null),
   )
   vi.mocked(publishInbox).mockImplementation(options => {
-    const { ids } = (options as { data: { ids: string[] } }).data
+    const { ids } = inboxSelectionSchema.parse(options?.data)
     stored = stored.map(item =>
       ids.includes(item.id) ? { ...item, status: 'published' } : item,
     )
     return Promise.resolve(ids.length)
   })
   vi.mocked(discardInbox).mockImplementation(options => {
-    const { ids } = (options as { data: { ids: string[] } }).data
+    const { ids } = inboxSelectionSchema.parse(options?.data)
     stored = stored.filter(item => !ids.includes(item.id))
     return Promise.resolve(ids.length)
   })
   vi.mocked(deleteInbox).mockImplementation(options => {
-    const { ids } = (options as { data: { ids: string[] } }).data
+    const { ids } = inboxSelectionSchema.parse(options?.data)
     stored = stored.filter(item => !ids.includes(item.id))
     return Promise.resolve(ids.length)
   })
@@ -125,17 +124,10 @@ interface InboxLocation {
 }
 
 function createInboxRouter({ history, url = '/inbox' }: InboxLocation = {}) {
+  stubBootstrap({ inboxCount: 3, owner })
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: (async () => {
-      const data = await Promise.resolve({
-        contactUrl: null,
-        inboxCount: 3,
-        owner,
-      })
-      queryClient.setQueryData(bootstrapKey, data)
-      return data
-    }) as typeof RootRoute.options.beforeLoad,
+    beforeLoad: RootRoute.options.beforeLoad,
   })
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: '/' }),
@@ -162,8 +154,7 @@ function createInboxRouter({ history, url = '/inbox' }: InboxLocation = {}) {
 
 async function openInbox(location?: InboxLocation) {
   const router = createInboxRouter(location)
-  await act(() => router.load())
-  const view = render(<RouterProvider router={router as never} />)
+  const view = await renderRouter(router)
   return { router, view }
 }
 

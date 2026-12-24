@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
+import { elementOf } from '@/test/dom'
 import { renderWithRouter } from '@/test/router'
 import { DiscardedView } from './discarded-view'
 
@@ -53,7 +54,7 @@ it('lists each discarded entry with its source and date', async () => {
   ).getAllByRole('listitem')
   expect(post?.textContent).toContain('A post')
   expect(
-    within(post as HTMLElement)
+    within(elementOf(HTMLElement, post))
       .getByRole('link', { name: 'example.com' })
       .getAttribute('href'),
   ).toBe('https://www.example.com/post')

@@ -68,7 +68,9 @@ function RootLayout() {
   } = useSuspenseQuery(bootstrapQuery())
   const authError = useLocation({
     select: location =>
-      authErrorMessage((location.search as { error?: unknown }).error),
+      authErrorMessage(
+        'error' in location.search ? location.search.error : undefined,
+      ),
   })
 
   return (

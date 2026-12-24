@@ -9,10 +9,97 @@ import type { NewItemMedia, OwnerItems } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 
-/** Just enough of R2 to store, list and delete objects. */
+/** The ETag of every object in a `fakeBucket`. */
+export const FAKE_ETAG = 'fake-etag'
+
+function fakeObject(
+  key: string,
+  bytes: Uint8Array | ArrayBuffer,
+  contentType: string | undefined,
+): R2Object {
+  return {
+    checksums: { toJSON: () => ({}) },
+    etag: FAKE_ETAG,
+    httpEtag: `"${FAKE_ETAG}"`,
+    httpMetadata: { contentType },
+    key,
+    size: bytes.byteLength,
+    storageClass: 'Standard',
+    uploaded: new Date(0),
+    version: '1',
+    writeHttpMetadata: headers => {
+      if (contentType) {
+        headers.set('content-type', contentType)
+      }
+    },
+  }
+}
+
+function fakeObjectBody(
+  object: R2Object,
+  bytes: Uint8Array | ArrayBuffer,
+): R2ObjectBody {
+  const content = new Response(new Uint8Array(bytes))
+  return {
+    ...object,
+    arrayBuffer: () => content.arrayBuffer(),
+    blob: () => content.blob(),
+    get body() {
+      return content.body ?? new ReadableStream()
+    },
+    get bodyUsed() {
+      return content.bodyUsed
+    },
+    bytes: async () => new Uint8Array(await content.arrayBuffer()),
+    json: () => content.json(),
+    text: () => content.text(),
+    writeHttpMetadata: headers => object.writeHttpMetadata(headers),
+  }
+}
+
+function partOf(bytes: Uint8Array | ArrayBuffer, range: R2GetOptions['range']) {
+  if (!range) {
+    return bytes
+  }
+  if (range instanceof Headers || 'suffix' in range) {
+    throw new Error('The fake bucket reads ranges by offset and length only.')
+  }
+  const { length = bytes.byteLength, offset = 0 } = range
+  return bytes.slice(offset, offset + length)
+}
+
+/**
+ * Just enough of R2 to store, read and delete objects. Like R2, `get` leaves
+ * the body out when the `If-None-Match` in `onlyIf` has the object's ETag, and
+ * reads only the `range` asked for, given as an offset and a length.
+ */
 export function fakeBucket() {
   const objects = new Map<string, Uint8Array | ArrayBuffer>()
   const types = new Map<string, string | undefined>()
+  function get(
+    key: string,
+    options: R2GetOptions & { onlyIf: Headers | R2Conditional },
+  ): Promise<R2Object | R2ObjectBody | null>
+  function get(
+    key: string,
+    options?: R2GetOptions,
+  ): Promise<R2ObjectBody | null>
+  function get(
+    key: string,
+    { onlyIf, range }: R2GetOptions = {},
+  ): Promise<R2ObjectBody | null> | Promise<R2Object | null> {
+    const bytes = objects.get(key)
+    if (!bytes) {
+      return Promise.resolve(null)
+    }
+    const object = fakeObject(key, bytes, types.get(key))
+    const unchanged =
+      onlyIf instanceof Headers &&
+      onlyIf.get('if-none-match') === object.httpEtag
+    return Promise.resolve(
+      unchanged ? object : fakeObjectBody(object, partOf(bytes, range)),
+    )
+  }
   return {
     delete: vi.fn((keys: string | string[]) => {
       for (const key of [keys].flat()) {
@@ -20,18 +107,13 @@ export function fakeBucket() {
       }
       return Promise.resolve()
     }),
-    get: vi.fn((key: string) => {
+    get,
+    head: (key: string) => {
       const bytes = objects.get(key)
       return Promise.resolve(
-        bytes
-          ? ({
-              arrayBuffer: () =>
-                new Response(new Uint8Array(bytes)).arrayBuffer(),
-              httpMetadata: { contentType: types.get(key) },
-            } as R2ObjectBody)
-          : null,
+        bytes ? fakeObject(key, bytes, types.get(key)) : null,
       )
-    }),
+    },
     objects,
     put: vi.fn(
       (
@@ -45,11 +127,26 @@ export function fakeBucket() {
           key,
           metadata instanceof Headers ? undefined : metadata?.contentType,
         )
-        return Promise.resolve({} as R2Object)
+        return Promise.resolve(fakeObject(key, bytes, types.get(key)))
       },
     ),
     types,
   }
+}
+
+/** Runs `action` while the bucket's next `put` is under way, before it stores. */
+export function duringNextPut(
+  bucket: ReturnType<typeof fakeBucket>,
+  action: () => Promise<unknown>,
+) {
+  const put = bucket.put.getMockImplementation()
+  if (!put) {
+    throw new Error('The bucket has no put to run.')
+  }
+  bucket.put.mockImplementationOnce(async (...args) => {
+    await action()
+    return put(...args)
+  })
 }
 
 const FAKE_WEBP = /^webp (?<width>\d+)x(?<height>\d+) (?<size>\d+)$/u
@@ -104,20 +201,27 @@ export function fakeImages({
       )
     },
   )
-  const input = vi.fn((stream: ReadableStream<Uint8Array>) => ({
-    transform: (box: ImageTransform) => ({
-      output: async (options: ImageOutputOptions) => {
-        await new Response(stream).arrayBuffer()
-        const bytes = await transform(box, options)
-        return { response: () => new Response(new Uint8Array(bytes)) }
-      },
-    }),
-  }))
-  return {
-    info,
-    input: input as unknown as ImagesBinding['input'],
-    transform,
-  }
+  /** The binding's handle on an image, with the last box it was given. */
+  const handle = (
+    stream: ReadableStream<Uint8Array>,
+    box: ImageTransform = {},
+  ): ImageTransformer => ({
+    draw: () => {
+      throw new Error('The fake Images binding does not draw.')
+    },
+    output: async options => {
+      await new Response(stream).arrayBuffer()
+      const bytes = new Uint8Array(await transform(box, options))
+      return {
+        contentType: () => options.format,
+        image: () => new Blob([bytes]).stream(),
+        response: () => new Response(bytes),
+      }
+    },
+    transform: next => handle(stream, next),
+  })
+  const input = vi.fn((stream: ReadableStream<Uint8Array>) => handle(stream))
+  return { info, input, transform }
 }
 
 /** The binding for a 4000×3000 image whose variants are far smaller. */

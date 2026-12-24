@@ -13,7 +13,7 @@ function setup() {
   client.setQueryData(bootstrapKey, {
     contactUrl: 'https://example.com',
     inboxCount: 2,
-    owner: { email: 'owner@example.com' },
+    owner: { email: 'owner@example.com', image: null, name: 'Owner' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'inbox'], 'private')
   client.setQueryData(['public', 'gallery'], 'public')
@@ -112,6 +112,45 @@ it('preserves the new owners authoritative bootstrap when replacing an owner', a
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
     0,
   )
+  expect(router.clearCache).toHaveBeenCalledOnce()
+  expect(router.invalidate).toHaveBeenCalledOnce()
+  client.clear()
+})
+
+it.each([
+  {
+    data: new Response('<p>Proxy page</p>'),
+    name: 'a response that is not JSON',
+  },
+  { data: { owner: {} }, name: 'an owner without an email' },
+  {
+    data: { owner: { email: '', image: null, name: 'Owner' } },
+    name: 'an owner with an empty email',
+  },
+  {
+    data: { owner: { email: 42, image: null, name: 'Owner' } },
+    name: 'an owner whose email is not a string',
+  },
+  {
+    data: { owner: { email: 'owner@example.com', image: null } },
+    name: 'an owner without a name',
+  },
+])('ends the session when bootstrap succeeds with $name', async ({ data }) => {
+  const { client, router } = setup()
+  await client.fetchQuery({
+    queryFn: () => Promise.resolve(data),
+    queryKey: bootstrapKey,
+    staleTime: 0,
+  })
+  expect(client.getQueryData(bootstrapKey)).toEqual({
+    contactUrl: null,
+    inboxCount: 0,
+    owner: null,
+  })
+  expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
+    0,
+  )
+  expect(client.getQueryData(['public', 'gallery'])).toBe('public')
   expect(router.clearCache).toHaveBeenCalledOnce()
   expect(router.invalidate).toHaveBeenCalledOnce()
   client.clear()

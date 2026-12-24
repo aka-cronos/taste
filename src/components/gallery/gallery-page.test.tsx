@@ -4,14 +4,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -20,9 +18,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/index'
+import { elementOf } from '@/test/dom'
+import { renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -55,17 +55,10 @@ beforeEach(() => {
 })
 
 async function openGallery(url: string, owner: Owner | null = null) {
+  stubBootstrap({ owner })
   const queryClient = createQueryClient()
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: (async () => {
-      const data = await (async (): Promise<{
-        contactUrl: string | null
-        inboxCount: number
-        owner: Owner | null
-      }> => ({ contactUrl: null, inboxCount: 0, owner }))()
-      queryClient.setQueryData(bootstrapKey, data)
-      return data
-    }) as typeof RootRoute.options.beforeLoad,
+    beforeLoad: RootRoute.options.beforeLoad,
     component: RootRoute.options.component,
   })
   const routeTree = root.addChildren([
@@ -77,8 +70,7 @@ async function openGallery(url: string, owner: Owner | null = null) {
     routeTree,
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  const view = render(<RouterProvider router={router as never} />)
+  const view = await renderRouter(router)
   return { router, view }
 }
 
@@ -107,7 +99,9 @@ function submitSearch() {
 it('restores a shared filtered URL, including after a reload', async () => {
   const url = '/?q=warm&tags=%5B%22poster%22%2C%22warm%22%5D&type=image'
   const { view } = await openGallery(url)
-  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('warm')
+  expect(elementOf(HTMLInputElement, screen.getByRole('searchbox')).value).toBe(
+    'warm',
+  )
   expect(screen.getByDisplayValue('Image')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Remove poster' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Remove warm' })).toBeTruthy()
@@ -346,7 +340,9 @@ it('renders the gallery for malformed search params and omits empty URL filters'
   expect(listGallery).toHaveBeenLastCalledWith(
     expect.objectContaining({ data: {} }),
   )
-  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
+  expect(elementOf(HTMLInputElement, screen.getByRole('searchbox')).value).toBe(
+    '',
+  )
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '   ' } })
   submitSearch()
   await waitFor(() => expect(router.state.location.searchStr).toBe(''))

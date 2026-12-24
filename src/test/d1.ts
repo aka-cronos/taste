@@ -13,7 +13,44 @@ export const D1_MAX_BOUND_PARAMETERS = 100
 
 type Row = Record<string, unknown>
 
-class Statement {
+function isSqlValue(value: unknown): value is SQLInputValue {
+  return (
+    value === null ||
+    ['bigint', 'number', 'string'].includes(typeof value) ||
+    ArrayBuffer.isView(value)
+  )
+}
+
+/**
+ * D1 lets its caller name the type of the rows a statement returns, and
+ * nothing checks it, in production or here.
+ */
+function asRows<T>(rows: unknown[]) {
+  // biome-ignore lint/nursery/noUnsafeTypeAssertion: D1's own API returns rows as whatever type its caller names
+  return rows as T[]
+}
+
+function unsupported(method: string) {
+  return new Error(`The test D1 adapter does not support ${method}.`)
+}
+
+function resultOf<T>(results: T[], changes: number): D1Result<T> {
+  return {
+    meta: {
+      changed_db: changes > 0,
+      changes,
+      duration: 0,
+      last_row_id: 0,
+      rows_read: 0,
+      rows_written: 0,
+      size_after: 0,
+    },
+    results,
+    success: true,
+  }
+}
+
+class Statement implements D1PreparedStatement {
   readonly db: DatabaseSync
   readonly sql: string
   readonly params: SQLInputValue[]
@@ -30,7 +67,11 @@ class Statement {
         `D1_ERROR: too many SQL variables (${params.length} > ${D1_MAX_BOUND_PARAMETERS})`,
       )
     }
-    return new Statement(this.db, this.sql, params as SQLInputValue[])
+    const values = params.filter(isSqlValue)
+    if (values.length < params.length) {
+      throw new Error('D1_TYPE_ERROR: a bound value has an unsupported type')
+    }
+    return new Statement(this.db, this.sql, values)
   }
 
   all<T = Row>() {
@@ -38,30 +79,27 @@ class Statement {
   }
 
   first<T = Row>(column?: string) {
-    const row = this.db.prepare(this.sql).get(...this.params) as Row | undefined
-    if (!row) {
-      return Promise.resolve(null)
-    }
-    return Promise.resolve((column ? row[column] : row) as T)
+    const row = this.db.prepare(this.sql).get(...this.params)
+    const [value] = asRows<T>(row ? [column ? row[column] : row] : [])
+    return Promise.resolve(value ?? null)
   }
 
-  run() {
-    return Promise.resolve(this.execute())
+  run<T = Row>() {
+    return Promise.resolve(this.execute<T>())
+  }
+
+  raw(): Promise<never> {
+    return Promise.reject(unsupported(`raw() (${this.sql})`))
   }
 
   /** Runs the statement, returning its rows (if any) and its changes. */
   execute<T = Row>() {
     const statement = this.db.prepare(this.sql)
     if (statement.columns().length > 0) {
-      const results = statement.all(...this.params) as T[]
-      return { meta: { changes: 0 }, results, success: true }
+      return resultOf(asRows<T>(statement.all(...this.params)), 0)
     }
     const { changes } = statement.run(...this.params)
-    return {
-      meta: { changes: Number(changes) },
-      results: [] as T[],
-      success: true,
-    }
+    return resultOf<T>([], Number(changes))
   }
 }
 
@@ -79,12 +117,17 @@ export function createTestD1() {
       sqlite.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
     }
   }
-  const db = {
-    batch: (statements: Statement[]) => {
+  const db: D1Database = {
+    batch: <T>(statements: D1PreparedStatement[]) => {
       // node:sqlite is synchronous, so no other statement runs in between.
       sqlite.exec('BEGIN')
       try {
-        const results = statements.map(statement => statement.execute())
+        const results = statements.map(statement => {
+          if (!(statement instanceof Statement)) {
+            throw new Error('Prepare the statement with this database.')
+          }
+          return statement.execute<T>()
+        })
         sqlite.exec('COMMIT')
         return Promise.resolve(results)
       } catch (error) {
@@ -92,11 +135,20 @@ export function createTestD1() {
         return Promise.reject(error)
       }
     },
+    dump: () => Promise.reject(unsupported('dump()')),
     exec: (sql: string) => {
       sqlite.exec(sql)
       return Promise.resolve({ count: 0, duration: 0 })
     },
     prepare: (sql: string) => new Statement(sqlite, sql),
+    withSession: () => {
+      throw unsupported('withSession()')
+    },
   }
-  return { db: db as unknown as D1Database, sqlite }
+  return { db, sqlite }
+}
+
+/** How many rows a table has. */
+export function countRows(sqlite: DatabaseSync, table: string) {
+  return Number(sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n)
 }

@@ -5,21 +5,17 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  RouterProvider,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
-  act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getBootstrap } from '@/lib/bootstrap'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
@@ -27,6 +23,7 @@ import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
+import { renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('sonner', () => ({
   Toaster: () => null,
@@ -89,9 +86,7 @@ afterEach(() => {
 })
 
 async function openApp(url = '/', signedIn = true) {
-  vi.mocked(getBootstrap).mockResolvedValue({
-    contactUrl: null,
-    inboxCount: 0,
+  stubBootstrap({
     owner: signedIn
       ? { email: 'owner@example.com', image: null, name: 'Owner' }
       : null,
@@ -112,17 +107,16 @@ async function openApp(url = '/', signedIn = true) {
         ...GalleryRoute.options,
         getParentRoute: () => root,
         path: '/',
-      } as never),
+      }),
       createRoute({
         ...SettingsRoute.options,
         getParentRoute: () => root,
         path: '/settings',
-      } as never),
+      }),
     ]),
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
-  await act(() => router.load())
-  render(<RouterProvider router={router as never} />)
+  await renderRouter(router)
   return router
 }
 

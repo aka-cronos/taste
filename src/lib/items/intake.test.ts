@@ -8,7 +8,7 @@ import { IntakeError, intakeItem } from '@/lib/items/intake'
 import { IMAGE_ERROR } from '@/lib/items/intake-schema'
 import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages } from '@/test/items'
+import { duringNextPut, fakeBucket, fakeImages } from '@/test/items'
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])
 const JPEG = new Uint8Array([255, 216, 255, 224, 0, 16])
@@ -485,11 +485,7 @@ describe('intakeItem', () => {
       sourceUrl: 'https://example.com/race-post',
       type: 'image',
     })
-    const originalPut = bucket.put.getMockImplementation()
-    bucket.put.mockImplementationOnce(async (key, bytes) => {
-      await store().discard([inboxItem.item.id])
-      return originalPut ? originalPut(key, bytes) : ({} as R2Object)
-    })
+    duringNextPut(bucket, () => store().discard([inboxItem.item.id]))
 
     await expect(
       save({

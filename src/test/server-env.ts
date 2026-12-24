@@ -1,16 +1,16 @@
 import { vi } from 'vitest'
-import type { fakeBucket } from '@/test/items'
-import { fakeImages } from '@/test/items'
+import { createTestD1 } from '@/test/d1'
+import { fakeBucket, fakeImages } from '@/test/items'
 
 /**
  * The storage a server function under test sees as `env.DB` and
  * `env.BUCKET`. Set both in `beforeEach`; the `cloudflare:workers` fake reads
  * them on every access, so a test can swap either one midway.
  */
-export const storage = {} as {
+export const storage: {
   bucket: ReturnType<typeof fakeBucket>
   db: D1Database
-}
+} = { bucket: fakeBucket(), db: createTestD1().db }
 
 /** The owner check server functions run; resolve it to an owner or `null`. */
 export const ownerFromHeaders = vi.fn()

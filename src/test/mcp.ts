@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
+import { z } from 'zod'
 import { createMcpAccess } from '@/lib/mcp/access'
 import { connectedAgents } from '@/lib/mcp/agents'
 import { handleMcp } from '@/lib/mcp/handler'
 import { cookieHeader, createTestAuth } from '@/test/auth'
-import { fakeImages } from '@/test/items'
+import { fakeBucket, fakeImages } from '@/test/items'
+import { clientSchema, redirectSchema, tokensSchema } from '@/test/oauth'
 
 export const ORIGIN = 'https://taste.example.com'
 export const OWNER = 'owner@example.com'
@@ -35,11 +37,7 @@ export async function setup(
   const scope = write
     ? 'mcp:read mcp:write offline_access'
     : 'mcp:read offline_access'
-  const bucket = {
-    delete: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn().mockResolvedValue(null),
-    put: vi.fn().mockResolvedValue({}),
-  }
+  const bucket = fakeBucket()
   const { auth, db, signInWithGoogle, sqlite } = await createTestAuth({
     checkOrigin: true,
     env: {
@@ -102,7 +100,7 @@ async function registerClient(
     }),
   )
   expect(registration.status, await registration.clone().text()).toBe(201)
-  return (await registration.json()) as { client_id: string }
+  return clientSchema.parse(await registration.json())
 }
 
 /** Parameters to add to a request, or to leave out when undefined. */
@@ -186,7 +184,7 @@ export async function approve(state: State, extraQuery: Params = {}) {
     }),
   )
   expect(approval.status, await approval.clone().text()).toBe(200)
-  const { url } = (await approval.json()) as { url: string }
+  const { url } = redirectSchema.parse(await approval.json())
   return (extraBody?: Params) => exchangeCode(state, new URL(url), extraBody)
 }
 
@@ -195,10 +193,7 @@ export async function tokenFor(state: State) {
   const exchange = await approve(state)
   const response = await exchange()
   expect(response.status, await response.clone().text()).toBe(200)
-  return (await response.json()) as {
-    access_token: string
-    refresh_token: string
-  }
+  return tokensSchema.parse(await response.json())
 }
 
 /** A JSON-RPC request to `/mcp`. */
@@ -244,8 +239,16 @@ export async function anotherAgent(state: State, client_name?: string) {
 export const listTools = (state: State, token: string) =>
   state.handle(rpc(token, 'tools/list'))
 
-export const refresh = (state: State, token: string, extraBody: Params = {}) =>
-  state.auth.handler(
+/** Refreshes with a token; throws when the client was never given one. */
+export function refresh(
+  state: State,
+  token: string | undefined,
+  extraBody: Params = {},
+) {
+  if (!token) {
+    throw new Error('Expected a refresh token.')
+  }
+  return state.auth.handler(
     new Request(`${ORIGIN}/api/auth/oauth2/token`, {
       body: searchParams({
         client_id: state.client.client_id,
@@ -257,6 +260,7 @@ export const refresh = (state: State, token: string, extraBody: Params = {}) =>
       method: 'POST',
     }),
   )
+}
 
 export async function onlyAgent(state: State) {
   const [agent, ...others] = await state.agents.list()
@@ -265,4 +269,45 @@ export async function onlyAgent(state: State) {
     throw new Error('Expected one agent')
   }
   return agent
+}
+
+/** What a tool call answers with. */
+export const toolResultSchema = z.object({
+  content: z.array(z.object({ text: z.string() })),
+  isError: z.boolean().optional(),
+})
+
+export const toolListSchema = z.object({
+  tools: z.array(z.object({ name: z.string() })),
+})
+
+/**
+ * The result in a parsed MCP message, checked against `schema`. Throws the
+ * message of a protocol error.
+ */
+export function resultIn<T extends z.ZodType>(
+  body: unknown,
+  schema: T,
+): z.output<T> {
+  const { error, result } = z
+    .object({
+      error: z.object({ message: z.string() }).optional(),
+      result: z.unknown().optional(),
+    })
+    .parse(body)
+  if (error) {
+    throw new Error(error.message)
+  }
+  return schema.parse(result)
+}
+
+/**
+ * The result in an MCP response with a JSON body, checked against `schema`.
+ * Throws the message of a protocol error.
+ */
+export async function mcpResult<T extends z.ZodType>(
+  response: Response,
+  schema: T,
+): Promise<z.output<T>> {
+  return resultIn(await response.json(), schema)
 }
