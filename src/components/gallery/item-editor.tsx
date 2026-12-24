@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useAppForm } from '@/components/forms/app-form'
 import {
@@ -39,6 +39,7 @@ const textFields = [
   ['creditAuthor', 'Credit author'],
   ['creditUrl', 'Credit URL'],
 ] as const
+const fieldNames = [...textFields.map(([name]) => name), 'tags'] as const
 
 /** The Discard button of an inbox item and its confirmation. */
 function DiscardItem({
@@ -88,7 +89,9 @@ function DiscardItem({
 
 /**
  * The owner's controls for an item. Navigating away with unsaved edits asks
- * first, and waits for a pending action.
+ * first, and waits for a pending action. Key it by the item's id only: a save
+ * refetches the item before it settles, and a remount then would reopen the
+ * form.
  */
 export function ItemEditor({
   initial,
@@ -174,6 +177,20 @@ export function ItemEditor({
     },
     validators: { onBlur: editItemSchema, onSubmit: editItemSchema },
   })
+  // The item can be refetched while the form is open. The form only adopts new
+  // defaults by itself until its first change or blur, so bring the fields the
+  // owner has not edited up to date here: saving must not restore old values.
+  useEffect(() => {
+    const adopt = (name: (typeof fieldNames)[number]) => {
+      if (!form.getFieldMeta(name)?.isDirty) {
+        form.setFieldValue(name, initial[name], {
+          dontUpdateMeta: true,
+          dontValidate: true,
+        })
+      }
+    }
+    fieldNames.forEach(adopt)
+  }, [form, initial])
   const isBusy = () =>
     queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
   const guard = useDiscardGuard({
