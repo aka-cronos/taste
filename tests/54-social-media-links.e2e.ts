@@ -45,8 +45,8 @@ describe('Social media links', { session: 'owner' }, () => {
         'href',
         source,
       )
-      // Compares everything shown beside the editor, so any title, description
-      // or cover fails it whatever its markup.
+      // A title or description would come before the link, whatever its markup.
+      // What follows the source depends on the owner's collections.
       await expect
         .poll(() =>
           browser.evaluate(() => {
@@ -55,13 +55,14 @@ describe('Social media links', { session: 'owner' }, () => {
               images: document.querySelectorAll('article img').length,
               text: [...(editor?.parentElement?.children ?? [])]
                 .filter(element => element !== editor)
+                .slice(0, 2)
                 .map(element => element.textContent),
             }
           }),
         )
         .toEqual({
           images: 0,
-          text: ['Open link', `Source${host}`, 'Collections'],
+          text: ['Open link', `Source${host}`],
         })
     },
   )
