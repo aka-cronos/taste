@@ -54,14 +54,15 @@ interface OembedMedia {
 }
 
 function youtubeVideoUrl(url: URL) {
-  const host = url.hostname.replace(TRAILING_DOT, '')
   let id: string | null = null
   if (
-    ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(host) &&
+    ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(
+      url.hostname,
+    ) &&
     url.pathname === '/watch'
   ) {
     id = url.searchParams.get('v')
-  } else if (host === 'youtu.be') {
+  } else if (url.hostname === 'youtu.be') {
     id = url.pathname.slice(1)
   }
   return id && YOUTUBE_VIDEO_ID.test(id)
@@ -70,16 +71,16 @@ function youtubeVideoUrl(url: URL) {
 }
 
 function vimeoVideoUrl(url: URL) {
-  const host = url.hostname.replace(TRAILING_DOT, '')
   if (
     !(
-      ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(host) &&
-      VIMEO_VIDEO_PATH.test(url.pathname)
+      ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(
+        url.hostname,
+      ) && VIMEO_VIDEO_PATH.test(url.pathname)
     )
   ) {
     return null
   }
-  const video = new URL(url.pathname, `https://${host}`)
+  const video = new URL(url.pathname, `https://${url.hostname}`)
   // Unlisted videos in the player are only readable with their hash.
   const hash = url.searchParams.get('h')
   if (hash) {
@@ -89,8 +90,7 @@ function vimeoVideoUrl(url: URL) {
 }
 
 function pinterestPinUrl(url: URL) {
-  const host = url.hostname.replace(TRAILING_DOT, '')
-  const id = PINTEREST_HOST.test(host)
+  const id = PINTEREST_HOST.test(url.hostname)
     ? PINTEREST_PIN_PATH.exec(url.pathname)?.groups?.id
     : undefined
   // The endpoint gives nothing for country domains and rejects slugs.
@@ -122,8 +122,10 @@ const OEMBED_PROVIDERS: OembedProvider[] = [
 ]
 
 function oembedMedia(source: URL): OembedMedia | null {
+  const url = new URL(source)
+  url.hostname = url.hostname.replace(TRAILING_DOT, '')
   for (const provider of OEMBED_PROVIDERS) {
-    const mediaUrl = provider.mediaUrl(source)
+    const mediaUrl = provider.mediaUrl(url)
     if (mediaUrl) {
       return { mediaUrl, provider }
     }

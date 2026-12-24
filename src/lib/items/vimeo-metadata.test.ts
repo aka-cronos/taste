@@ -45,6 +45,7 @@ function page(head: string) {
 it.each([
   [videoUrl, videoUrl],
   [`${videoUrl}?share=copy`, videoUrl],
+  ['https://vimeo.com./76979871', videoUrl],
   ['https://www.vimeo.com/76979871/', 'https://www.vimeo.com/76979871/'],
   [`${videoUrl}/ab12cd34ef`, `${videoUrl}/ab12cd34ef`],
   [
