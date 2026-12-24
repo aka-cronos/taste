@@ -111,6 +111,14 @@ afterEach(() => {
   cleanup()
   document.body.replaceChildren()
 })
+/** Stores each save, so the refetched item carries it. */
+function storeSaves() {
+  vi.mocked(saveItemEdits).mockImplementation(options => {
+    editor = { ...editor, ...editItemSchema.parse(options?.data) }
+    item = { ...item, title: editor.title }
+    return Promise.resolve()
+  })
+}
 window.scrollTo = () => undefined
 async function open(signedIn = true, url = '/items/item') {
   stubBootstrap({ owner: signedIn ? owner : null })
@@ -146,11 +154,7 @@ it('shows no edit, visibility or delete controls to visitors', async () => {
   expect(getOwnerItem).not.toHaveBeenCalled()
 })
 it('saves inline edits and refreshes the displayed item', async () => {
-  vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...editItemSchema.parse(options?.data) }
-    item = { ...item, title: editor.title }
-    return Promise.resolve()
-  })
+  storeSaves()
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
   fireEvent.change(screen.getByLabelText('Title'), {
@@ -163,11 +167,7 @@ it('saves inline edits and refreshes the displayed item', async () => {
   })
 })
 it('opens straight into the edit form from ?edit=true and drops it after saving', async () => {
-  vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...editItemSchema.parse(options?.data) }
-    item = { ...item, title: editor.title }
-    return Promise.resolve()
-  })
+  storeSaves()
   const router = await open(true, '/items/item?edit=true')
   expect(screen.getByRole('button', { name: 'Cancel editing' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Title'), {
@@ -557,14 +557,6 @@ it.each(['poster', 'random'])(
   },
 )
 
-/** Stores each save, so the refetched item carries it. */
-function storeSaves() {
-  vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...editItemSchema.parse(options?.data) }
-    item = { ...item, title: editor.title }
-    return Promise.resolve()
-  })
-}
 function press(name: string) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
