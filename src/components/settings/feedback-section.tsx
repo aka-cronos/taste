@@ -1,10 +1,11 @@
+import { cn } from 'cn'
 import { buttonVariants } from '@/components/ui/button'
 import { projectLinks } from '@/lib/project'
 
 function ProjectLink({ children, href }: { children: string; href: string }) {
   return (
     <a
-      className={buttonVariants({ variant: 'outline' })}
+      className={cn(buttonVariants({ variant: 'outline' }))}
       href={href}
       rel='noopener noreferrer'
       target='_blank'
