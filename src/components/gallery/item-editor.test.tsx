@@ -694,3 +694,75 @@ it('cancels to the latest item when it changed elsewhere during the edit', async
   press('Edit item')
   expect(fieldValue('Title')).toBe('From an agent')
 })
+/** Removes a tag and picks it again, which puts it last in the field. */
+async function putBackTag(tag: string) {
+  fireEvent.click(screen.getByLabelText(`Remove ${tag}`))
+  expect(screen.queryByLabelText(`Remove ${tag}`)).toBeNull()
+  const input = screen.getByRole('combobox', { name: 'Tags' })
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: tag } })
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('option', { name: tag }))
+  expect(await screen.findByLabelText(`Remove ${tag}`)).toBeTruthy()
+}
+it('follows the item in a field changed and put back before it changes elsewhere', async () => {
+  storeSaves()
+  editor.tags = ['poster', 'warm']
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  fill('Note', 'Changed')
+  fill('Note', 'A note')
+  await putBackTag('poster')
+  // The second change checks that the first one became the new starting point.
+  await editElsewhere(router, { note: 'First change', tags: ['first'] })
+  expect(fieldValue('Note')).toBe('First change')
+  expect(screen.getByLabelText('Remove first')).toBeTruthy()
+  editor = { ...editor, note: 'Second change', tags: ['second'] }
+  await act(() => queryClientOf(router).invalidateQueries())
+  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
+  expect(fieldValue('Title')).toBe('Unsaved')
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({
+      note: 'Second change',
+      tags: ['second'],
+      title: 'Unsaved',
+    }),
+  })
+})
+it('saves the latest value of a field put back after it changed elsewhere', async () => {
+  storeSaves()
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  fill('Note', 'Changed')
+  await editElsewhere(router, { note: 'From an agent' })
+  expect(fieldValue('Note')).toBe('Changed')
+  fill('Note', 'A note')
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({ note: 'From an agent', title: 'Unsaved' }),
+  })
+})
+it('keeps an edit through two changes elsewhere', async () => {
+  storeSaves()
+  const router = await open()
+  press('Edit item')
+  fill('Note', 'Mine')
+  await editElsewhere(router, { note: 'First change' })
+  editor = { ...editor, note: 'Second change', title: 'Second title' }
+  await act(() => queryClientOf(router).invalidateQueries())
+  await waitFor(() => expect(fieldValue('Title')).toBe('Second title'))
+  expect(fieldValue('Note')).toBe('Mine')
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({ note: 'Mine', title: 'Second title' }),
+  })
+})
