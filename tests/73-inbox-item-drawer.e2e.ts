@@ -3,26 +3,19 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
+import { waitForHydration } from './support/hydration'
 import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type OwnedUi = Ui & { ownedPaths: string[] }
 
-async function open({ app, browser }: Ui, path: string) {
-  await browser.goto(new URL(path, app.baseUrl).href, {
-    waitUntil: 'networkidle',
-  })
-}
-
 async function createNote(ui: OwnedUi, inbox = true) {
   const label = `Drawer 73 ${randomUUID()}`
-  const path = await publishNote(ui, label, {
-    open: target => open(ui, target),
-  })
+  const path = await publishNote(ui, label)
   ui.ownedPaths.push(path)
   if (inbox) {
-    await open(ui, path)
+    await ui.app.open(path)
     await waitForItemInteractivity(ui.browser)
     await ui.screen.getByRole('button', 'Move to inbox').tap()
     await ui.screen.getByText('Inbox · only you can see this').waitFor()
@@ -30,7 +23,12 @@ async function createNote(ui: OwnedUi, inbox = true) {
   return { label, path }
 }
 
-async function openDrawer({ screen }: Ui, label: string) {
+async function openDrawer({ browser, screen }: Ui, label: string) {
+  // A gallery card link carries the label; an inbox row's checkbox does.
+  await waitForHydration(
+    browser,
+    `a[aria-label="${label}"], [aria-label="Select ${label}"]`,
+  )
   await screen.getByRole('link', label).tap()
   const drawer = screen.getByRole('dialog', label)
   await drawer.waitFor()
@@ -72,11 +70,20 @@ async function actAndAdvance(
   await act(drawer)
   if (next === undefined) {
     await expect(ui.browser).toHaveURL('/inbox')
-    await expect(drawer).toBeHidden()
+    await expectNoDrawer(ui)
     return
   }
   await ui.screen.getByRole('dialog', next, { exact: true }).waitFor()
   return next
+}
+
+/**
+ * Waits until no drawer is open. It hides the page behind it from role
+ * locators, so a missing row proves nothing before then. Any name, because the
+ * title can change while the drawer closes.
+ */
+async function expectNoDrawer({ screen }: Ui) {
+  await expect(screen.getByRole('dialog')).toBeHidden()
 }
 
 /** Closes the drawer on `current`, when one is open. */
@@ -89,6 +96,7 @@ async function closeDrawer(ui: Ui, current?: string) {
     .getByRole('button', 'Close', { exact: true })
     .tap()
   await expect(ui.browser).toHaveURL('/inbox')
+  await expectNoDrawer(ui)
 }
 
 /** Shows the drawer for `label`, closing the drawer on `current` first. */
@@ -109,17 +117,17 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
       const { label, path } = await createNote(ui, false)
-      await open(ui, '/')
+      await ui.app.open('/')
       await openDrawer(ui, label)
       await expect(ui.browser).toHaveURL(path)
       await ui.screen.getByRole('button', 'Close', { exact: true }).tap()
       await expect(ui.browser).toHaveURL('/')
 
-      await open(ui, path)
+      await ui.app.open(path)
       await waitForItemInteractivity(ui.browser)
       await ui.screen.getByRole('button', 'Move to inbox').tap()
       await ui.screen.getByText('Inbox · only you can see this').waitFor()
-      await open(ui, '/inbox')
+      await ui.app.open('/inbox')
       const drawer = await openDrawer(ui, label)
 
       await expect(drawer.getByRole('button', 'Edit item')).toBeVisible()
@@ -132,7 +140,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
       const { label, path } = await createNote(ui)
-      await open(ui, path)
+      await ui.app.open(path)
       await waitForItemInteractivity(ui.browser)
       await ui.screen.getByRole('button', 'Edit item').tap()
       await ui.screen.getByRole('textbox', 'Title').fill(`${label} edited`)
@@ -155,7 +163,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
       const { label, path } = await createNote(ui)
-      await open(ui, '/inbox')
+      await ui.app.open('/inbox')
 
       const drawer = await openDrawer(ui, label)
       await drawer.getByRole('button', 'Close', { exact: true }).tap()
@@ -188,7 +196,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         })
       })
       try {
-        await open(ui, inbox)
+        await ui.app.open(inbox)
         await expect(screen.getByRole('link', label)).toHaveAttribute(
           'href',
           drawerPath,
@@ -197,7 +205,9 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         await browser.unroute(inbox)
       }
 
-      const drawer = await openDrawer(ui, label)
+      await screen.getByRole('link', label).tap()
+      const drawer = screen.getByRole('dialog', label)
+      await drawer.waitFor()
 
       await expect(browser).toHaveURL(drawerPath)
       await expect(drawer.getByRole('button', 'Edit item')).toBeVisible()
@@ -212,7 +222,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
       const drawer = ui.screen.getByRole('dialog', label)
       async function verifyReload(width: number) {
         await ui.browser.setViewport({ height: 640, width })
-        await open(ui, '/inbox')
+        await ui.app.open('/inbox')
         await openDrawer(ui, label)
         await expect(ui.browser).toHaveURL(path)
 
@@ -220,7 +230,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         await expect(ui.screen.getByRole('link', 'Gallery')).toBeVisible()
         await expect(drawer).toHaveCount(0)
 
-        await open(ui, `/inbox?item=${path.split('/').at(-1)}`)
+        await ui.app.open(`/inbox?item=${path.split('/').at(-1)}`)
         await ui.browser.reload()
         await expect(drawer).toBeVisible()
       }
@@ -234,10 +244,11 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
       const { label } = await createNote(ui)
-      await open(ui, '/inbox')
+      await ui.app.open('/inbox')
       const row = screen
         .getByRole('listitem')
         .filter({ has: screen.getByRole('link', label) })
+      await waitForHydration(browser, `[aria-label="Select ${label}"]`)
       await row.getByRole('button', 'Discard', { exact: true }).tap()
       const dialog = screen.getByRole('alertdialog', discardDialog)
       const listCopy = await dialog.textContent()
@@ -260,7 +271,7 @@ describe('inbox item drawer', { session: 'owner' }, () => {
       const last = await createNote(ui)
       const middle = await createNote(ui)
       const first = await createNote(ui)
-      await open(ui, '/inbox')
+      await ui.app.open('/inbox')
       await openDrawer(ui, first.label)
 
       const afterFirst = await actAndAdvance(ui, first.label, publishItem)
@@ -270,14 +281,14 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         middle.label,
         async drawer => {
           await drawer.getByRole('button', 'Discard item').tap()
-          await screen
-            .getByRole('alertdialog', discardDialog)
+          const confirmation = screen.getByRole('alertdialog', discardDialog)
+          await confirmation
             .getByRole('button', 'Discard', { exact: true })
             .tap()
           await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
+          await confirmation.waitFor({ state: 'hidden' })
         },
       )
-      ui.ownedPaths.splice(ui.ownedPaths.indexOf(middle.path), 1)
       await showDrawer(ui, last.label, afterMiddle)
       const afterLast = await actAndAdvance(ui, last.label, publishItem)
       await closeDrawer(ui, afterLast)
@@ -292,17 +303,18 @@ describe('inbox item drawer', { session: 'owner' }, () => {
     'Delete closes the drawer and removes the item from the inbox',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, ownedPaths, screen }
-      const { label, path } = await createNote(ui)
-      await open(ui, '/inbox')
+      const { label } = await createNote(ui)
+      await ui.app.open('/inbox')
       const drawer = await openDrawer(ui, label)
 
       await drawer.getByRole('button', 'Delete item').tap()
-      await ui.screen.getByRole('button', 'Delete permanently').tap()
+      const confirmation = ui.screen.getByRole('alertdialog')
+      await confirmation.getByRole('button', 'Delete permanently').tap()
       await ui.screen.getByText('Deleted 1 item.', { exact: true }).waitFor()
-      ui.ownedPaths.splice(ui.ownedPaths.indexOf(path), 1)
+      await confirmation.waitFor({ state: 'hidden' })
 
       await expect(ui.browser).toHaveURL('/inbox')
-      await expect(drawer).toBeHidden()
+      await expectNoDrawer(ui)
       await expect(ui.screen.getByRole('link', label)).toHaveCount(0)
     },
   )
@@ -314,12 +326,13 @@ describe('inbox item drawer', { session: 'owner' }, () => {
       const keep = await createNote(ui)
       const publish = await createNote(ui)
       await browser.setViewport({ height: 500, width: 390 })
-      await open(ui, '/inbox')
+      await ui.app.open('/inbox')
       const keepCheckbox = screen.getByRole('checkbox', `Select ${keep.label}`)
       const publishCheckbox = screen.getByRole(
         'checkbox',
         `Select ${publish.label}`,
       )
+      await waitForHydration(browser, `[aria-label="Select ${publish.label}"]`)
       await publishCheckbox.check()
       await keepCheckbox.check()
       await screen.getByRole('link', keep.label).scrollIntoView()

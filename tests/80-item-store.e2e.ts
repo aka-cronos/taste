@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForEditForm, waitForHydration } from './support/hydration'
 import { inboxWriterTest } from './support/inbox'
 import { callTool, mcpAccessToken } from './support/mcp'
+import { waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
 
 const ownerItem = z.object({
@@ -34,9 +36,7 @@ const itemTest = inboxWriterTest.extend<{ api: Call; ownedIds: Set<string> }>({
         if (!id) {
           return
         }
-        await browser.goto(`${app.baseUrl}/items/${id}`, {
-          waitUntil: 'networkidle',
-        })
+        await app.open(`/items/${id}`)
         const editor = screen.getByRole('region', 'Manage item')
         await expect
           .poll(
@@ -46,13 +46,9 @@ const itemTest = inboxWriterTest.extend<{ api: Call; ownedIds: Set<string> }>({
           )
           .toBe(true)
         if (await editor.isVisible()) {
+          await waitForItemInteractivity(browser)
           const confirmation = screen.getByRole('alertdialog')
-          await expect(async () => {
-            if (!(await confirmation.isVisible())) {
-              await editor.getByRole('button', 'Delete item').tap()
-            }
-            await expect(confirmation).toBeVisible()
-          }).toPass()
+          await editor.getByRole('button', 'Delete item').tap()
           await confirmation.getByRole('button', 'Delete permanently').tap()
           await screen.getByRole('button', 'Add item').waitFor()
         }
@@ -140,19 +136,16 @@ describe('Item store user paths', { session: 'owner' }, () => {
 
   itemTest(
     'the editor and add form suggest the same inbox-only owner tags',
-    async ({ app, api, browser, screen }) => {
+    async ({ app, api, screen }) => {
       const tag = `owner-${randomUUID()}`
       const { item } = expect(
         await api('save_item', note(`Owner tags ${randomUUID()}`, [tag])),
       ).toMatchSchema(z.object({ item: ownerItem }))
-      await browser.goto(`${app.baseUrl}/items/${item.id}?edit=true`, {
-        waitUntil: 'networkidle',
-      })
+      await app.open(`/items/${item.id}?edit=true`)
+      await waitForEditForm(screen)
       await screen.getByRole('combobox', 'Tags').fill(tag)
       await screen.getByRole('option', tag).waitFor()
-      await browser.goto(`${app.baseUrl}/?add=true`, {
-        waitUntil: 'networkidle',
-      })
+      await app.open('/?add=true')
 
       await screen.getByRole('combobox', 'Tags').fill(tag)
       const tags = expect(await api('list_tags')).toMatchSchema(tagList)
@@ -173,14 +166,15 @@ describe('Item store user paths', { session: 'owner' }, () => {
           creditUrl: 'https://example.com/author',
         }),
       ).toMatchSchema(z.object({ item: ownerItem }))
-      await browser.goto(`${app.baseUrl}/items/${item.id}`, {
-        waitUntil: 'networkidle',
-      })
+      await app.open(`/items/${item.id}`)
+      await waitForItemInteractivity(browser)
       await screen.getByRole('button', 'Publish item').tap()
       await screen.getByRole('button', 'Move to inbox').waitFor()
-      await browser.goto(`${app.baseUrl}/`, { waitUntil: 'networkidle' })
+      await app.open('/')
+      const link = screen.getByRole('link', title)
+      await waitForHydration(browser, `a[aria-label="${title}"]`)
 
-      await screen.getByRole('link', title).tap()
+      await link.tap()
       await screen.getByRole('button', 'Edit item').tap()
 
       await expect(screen.getByRole('dialog', title)).toBeVisible()
@@ -226,9 +220,11 @@ describe('Item store user paths', { session: 'owner' }, () => {
         `${app.baseUrl}/?q=${encodeURIComponent(title)}&tags=${encodeURIComponent(JSON.stringify([tag]))}`,
       )
       await browser.clearCookies()
-      await browser.goto(`${app.baseUrl}/`, { waitUntil: 'networkidle' })
+      await app.open('/')
       const visible = await screen.getByRole('link', title).count()
-      await screen.getByRole('combobox', 'Tags (match all selected)').tap()
+      const tags = screen.getByRole('combobox', 'Tags (match all selected)')
+      await waitForHydration(browser, '#gallery-tags')
+      await tags.tap()
       await expect(screen.getByRole('option', publicTag)).toBeVisible()
       const privateTagCount = await screen.getByRole('option', tag).count()
       await app.open(`/items/${item.id}`)
@@ -253,26 +249,30 @@ describe('Item store user paths', { session: 'owner' }, () => {
           `Second ${randomUUID()}`,
         ] as const
         await Promise.all(titles.map(title => api('save_item', note(title))))
-        await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
-        await screen.getByRole('checkbox', `Select ${titles[0]}`).check()
+        await app.open('/inbox')
+        const firstItem = screen.getByRole('checkbox', `Select ${titles[0]}`)
+        await waitForHydration(browser, `[aria-label="Select ${titles[0]}"]`)
+        await firstItem.check()
         await screen.getByRole('checkbox', `Select ${titles[1]}`).check()
         const performAction = async () => {
           await screen.getByRole('button', `${action} selected`).tap()
           if (action !== 'Publish') {
-            await screen
-              .getByRole('alertdialog')
+            const confirmation = screen.getByRole('alertdialog')
+            await confirmation
               .getByRole(
                 'button',
                 action === 'Delete' ? 'Delete permanently' : 'Discard',
               )
               .tap()
+            await confirmation.waitFor({ state: 'hidden' })
           }
         }
         const [first] = await browser.tabs()
         const other = await browser.newTab()
         await other.activate()
-        await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
-        await screen.getByRole('checkbox', `Select ${titles[0]}`).check()
+        await app.open('/inbox')
+        await waitForHydration(browser, `[aria-label="Select ${titles[0]}"]`)
+        await firstItem.check()
         await performAction()
         await screen.getByRole('link', titles[0]).waitFor({ state: 'hidden' })
         await other.close()
@@ -321,21 +321,20 @@ describe('Item store user paths', { session: 'owner' }, () => {
       const merged = expect(await api('get_item', { id })).toMatchSchema(
         ownerItem,
       )
-      await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
-      await screen
+      await app.open('/inbox')
+      const discard = screen
         .getByRole('listitem')
         .filter({ has: screen.getByRole('link', title) })
         .getByRole('button', 'Discard')
-        .tap()
-      await screen.getByRole('alertdialog').getByRole('button', 'Discard').tap()
+      await waitForHydration(browser, `[aria-label="Select ${title}"]`)
+      await discard.tap()
+      const confirmation = screen.getByRole('alertdialog')
+      await confirmation.getByRole('button', 'Discard').tap()
+      await confirmation.waitFor({ state: 'hidden' })
       await screen.getByRole('link', title).waitFor({ state: 'hidden' })
-      await browser.goto(`${app.baseUrl}/inbox/discarded`, {
-        waitUntil: 'networkidle',
-      })
+      await app.open('/inbox/discarded')
       await screen.getByRole('button', `Forget ${title}`).waitFor()
-      await browser.goto(`${app.baseUrl}/?add=true`, {
-        waitUntil: 'networkidle',
-      })
+      await app.open('/?add=true')
       await screen
         .getByRole('group', 'Item type')
         .getByRole('button', 'Image')

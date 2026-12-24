@@ -65,6 +65,8 @@ async function disconnect(
   const confirm = screen.getByRole('alertdialog', `Disconnect ${agent.name}?`)
   await expect(confirm).toBeVisible()
   await confirm.getByRole('button', 'Disconnect').tap()
+  // The open dialog hides the page behind it, so the row looks gone until then.
+  await expect(confirm).toHaveCount(0)
   await expect(agentRow(screen, agent)).toHaveCount(0)
 }
 

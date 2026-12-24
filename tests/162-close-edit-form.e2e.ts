@@ -3,7 +3,11 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
-import { holdResponse, waitForHydration } from './support/hydration'
+import {
+  holdResponse,
+  waitForEditForm,
+  waitForHydration,
+} from './support/hydration'
 import {
   ownedInboxWriterTest,
   ownedTest,
@@ -77,7 +81,7 @@ describe('closing the item edit form after a save', {
       const { label, path } = await createNote(ui)
       const directEdit = `${path}?edit=true`
       await app.open(directEdit)
-      await waitForItemInteractivity(browser)
+      await waitForEditForm(screen)
       // The first load of the collections is over, so only the refetch is held.
       await expect(screen.getByPlaceholder('Loading…')).toHaveCount(0)
       const { collections } = await serverFunctionUrls(ui)
@@ -158,7 +162,7 @@ describe('closing the item edit form after a save', {
       })
       await row.getByRole('link', 'Edit', { exact: true }).tap()
       await expect(browser).toHaveURL(`${path}?edit=true#edit`)
-      await waitForItemInteractivity(browser)
+      await waitForEditForm(screen)
       const inboxEditTitle = `${label} through the inbox Edit link`
       await saveTitle(ui, inboxEditTitle)
       await expectSaved(ui, inboxEditTitle)
@@ -201,7 +205,7 @@ describe('closing the item edit form after a save', {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
       await app.open(`${path}?edit=true`)
-      await waitForItemInteractivity(browser)
+      await waitForEditForm(screen)
       const { save } = await serverFunctionUrls(ui)
       const request = new URL(save, app.baseUrl)
       const routePattern = `**${request.pathname}`

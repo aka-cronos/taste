@@ -8,8 +8,6 @@ interface NoteOptions {
   beforePublish?: () => void
   /** The note text; defaults to the label. */
   note?: string
-  /** Opens a path; defaults to `app.open`. */
-  open?: (path: string) => Promise<unknown>
   /** Tags typed into the Tags field, one Enter each. */
   tags?: readonly string[]
 }
@@ -23,14 +21,9 @@ interface NoteOptions {
 export const publishNote = async (
   { app, screen }: Ui,
   label: string,
-  {
-    beforePublish,
-    note = label,
-    tags = [],
-    open = path => app.open(path),
-  }: NoteOptions = {},
+  { beforePublish, note = label, tags = [] }: NoteOptions = {},
 ) => {
-  await open('/?add=true')
+  await app.open('/?add=true')
   const dialog = screen.getByRole('dialog', 'Add item')
   await dialog.waitFor()
   await dialog.getByRole('group', 'Item type').getByRole('button', 'Note').tap()

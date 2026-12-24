@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { inboxWriterTest, test } from './support/inbox'
-import { ownedTest } from './support/owned'
+import { waitForHydration } from './support/hydration'
+import { test } from './support/inbox'
+import { ownedInboxWriterTest, ownedTest } from './support/owned'
+import { publishImage } from './support/publish-image'
 import { publishNote } from './support/publish-note'
 
 const note = `${'Verification91LongUnbrokenText'.repeat(15)}\n${Array.from({ length: 16 }, (_, index) => `Synthetic note line ${index}`).join('\n')}`
@@ -23,29 +25,25 @@ const referenceTest = ownedTest.extend<{
   },
 })
 
-const withImageFile = (base: typeof test) =>
-  base.extend<{ imageFile: string }>({
-    imageFile: async ({ app }, use) => {
-      await app.open('/?add=true')
-      const directory = await mkdtemp(join(tmpdir(), 'taste-91-'))
-      const path = join(directory, 'verification.png')
-      await writeFile(
-        path,
-        Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
-          'base64',
-        ),
-      )
-      try {
-        await use(path)
-      } finally {
-        await rm(directory, { force: true, recursive: true })
-      }
-    },
-  })
-
-const imageTest = withImageFile(test)
-const inboxWriterImageTest = withImageFile(inboxWriterTest)
+const imageTest = test.extend<{ imageFile: string }>({
+  imageFile: async ({ app }, use) => {
+    await app.open('/?add=true')
+    const directory = await mkdtemp(join(tmpdir(), 'taste-91-'))
+    const path = join(directory, 'verification.png')
+    await writeFile(
+      path,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    )
+    try {
+      await use(path)
+    } finally {
+      await rm(directory, { force: true, recursive: true })
+    }
+  },
+})
 
 describe('design system user paths', { session: 'owner' }, () => {
   referenceTest(
@@ -182,34 +180,29 @@ describe('design system user paths', { session: 'owner' }, () => {
     },
   )
 
-  inboxWriterImageTest(
+  ownedInboxWriterTest(
     'discarded images retain their label after reload',
-    async ({ app, browser, imageFile, screen }) => {
+    async ({ app, browser, ownedItems, screen }) => {
       const label = `Discard91${randomUUID()}${'LongUnbrokenTitle'.repeat(7)}`
-      await screen.getByRole('dialog', 'Add item').waitFor()
-      await screen
-        .getByRole('group', 'Item type')
-        .getByRole('button', 'Image')
-        .tap()
-      await browser.locator('input[type="file"]').setInputFiles(imageFile)
-      await screen.getByRole('textbox', 'Description').fill(label)
-      await screen.getByRole('button', 'Publish item').tap()
-      await screen.getByRole('dialog', 'Add item').waitFor({ state: 'hidden' })
+      const path = await publishImage({ app, browser, screen }, label, {
+        height: 200,
+        width: 200,
+      })
+      ownedItems.push({ discardedLabel: label, path })
       await screen.getByRole('link', label).tap()
       await screen.getByRole('dialog', label).waitFor()
       await screen.getByRole('button', 'Move to inbox').tap()
       await screen.getByText('Inbox · only you can see this').waitFor()
       await screen.getByRole('button', 'Close').tap()
       await screen.getByRole('dialog', label).waitFor({ state: 'hidden' })
-      // A tap before hydration is dropped, so wait for the page to settle.
-      await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
-      await screen.getByRole('link', label).waitFor()
-
-      await screen
+      await app.open('/inbox')
+      const discard = screen
         .getByRole('listitem')
         .filter({ has: screen.getByRole('link', label) })
         .getByRole('button', 'Discard')
-        .tap()
+      await waitForHydration(browser, `[aria-label="Select ${label}"]`)
+
+      await discard.tap()
       await screen
         .getByRole('alertdialog', 'Discard 1 item?')
         .getByRole('button', 'Discard')
@@ -217,6 +210,7 @@ describe('design system user paths', { session: 'owner' }, () => {
       await screen
         .getByRole('alertdialog', 'Discard 1 item?')
         .waitFor({ state: 'hidden' })
+      await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
       await app.open('/inbox/discarded')
       await screen.getByText(label).waitFor()
       await browser.reload()
