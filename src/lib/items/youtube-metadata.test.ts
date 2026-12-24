@@ -2,10 +2,8 @@
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
-import { intakeItem } from '@/lib/items/intake'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
-import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages } from '@/test/items'
+import { saveLink } from '@/test/links'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
@@ -20,16 +18,6 @@ beforeEach(() => {
   vi.mocked(resolve6).mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
-
-async function saveLink(sourceUrl: string) {
-  const { db } = createTestD1()
-  const bucket = fakeBucket()
-  const saved = await intakeItem(
-    { fetchUrl: fetchPublicUrl, storage: { bucket, db, images: fakeImages() } },
-    { by: 'owner', sourceUrl, type: 'link' },
-  )
-  return { bucket, saved }
-}
 
 it.each([
   videoUrl,
@@ -77,6 +65,8 @@ it.each([
     }),
   () => new Response('{', { headers: { 'content-type': 'application/json' } }),
   () => Response.json({ title: 123 }),
+  () => Response.json({ thumbnail_url: thumbnail, title: 123 }),
+  () => Response.json({ thumbnail_url: 123, title: 'Film' }),
   () => Response.json(null),
   () =>
     new Response('x'.repeat(1024 * 1024 + 1), {
