@@ -199,7 +199,9 @@ describe('Multi-media items', { session: 'owner' }, () => {
       .filter({ has: screen.getByRole('link', client.title) })
       .getByRole('button', 'Discard')
       .tap()
-    await screen.getByRole('alertdialog').getByRole('button', 'Discard').tap()
+    const confirmation = screen.getByRole('alertdialog')
+    await confirmation.getByRole('button', 'Discard').tap()
+    await confirmation.waitFor({ state: 'hidden' })
     await screen.getByRole('link', client.title).waitFor({ state: 'hidden' })
     ownedPaths.pop()
     await app.open('/inbox/discarded')
@@ -221,7 +223,6 @@ describe('Multi-media items', { session: 'owner' }, () => {
     } finally {
       await waitForHydration(browser, `[aria-label="Forget ${client.title}"]`)
       await forget.tap()
-      const confirmation = screen.getByRole('alertdialog')
       if (await confirmation.isVisible()) {
         await confirmation.getByRole('button', 'Forget').tap()
       }

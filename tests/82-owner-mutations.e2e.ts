@@ -143,6 +143,7 @@ describe('owner actions', { session: 'owner' }, () => {
         .tap()
 
       await expect(screen.getByText('Discarded 1 item.')).toBeVisible()
+      await expect(screen.getByRole('alertdialog')).toBeHidden()
       await expect(inboxRow(screen, label)).toBeHidden()
       await expect(inboxRow(screen, keep)).toBeVisible()
       await app.screenshot('3b-discard-count')
@@ -173,6 +174,7 @@ describe('owner actions', { session: 'owner' }, () => {
         .tap()
 
       await expect(screen.getByText('Deleted 1 item.')).toBeVisible()
+      await expect(screen.getByRole('alertdialog')).toBeHidden()
       await expect(inboxRow(screen, label)).toBeHidden()
       await expect(inboxRow(screen, keep)).toBeVisible()
       await app.screenshot('3c-delete-count')

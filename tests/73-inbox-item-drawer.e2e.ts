@@ -70,11 +70,20 @@ async function actAndAdvance(
   await act(drawer)
   if (next === undefined) {
     await expect(ui.browser).toHaveURL('/inbox')
-    await expect(drawer).toBeHidden()
+    await expectNoDrawer(ui)
     return
   }
   await ui.screen.getByRole('dialog', next, { exact: true }).waitFor()
   return next
+}
+
+/**
+ * Waits until no drawer is open. It hides the page behind it from role
+ * locators, so a missing row proves nothing before then. Any name, because the
+ * title can change while the drawer closes.
+ */
+async function expectNoDrawer({ screen }: Ui) {
+  await expect(screen.getByRole('dialog')).toBeHidden()
 }
 
 /** Closes the drawer on `current`, when one is open. */
@@ -87,6 +96,7 @@ async function closeDrawer(ui: Ui, current?: string) {
     .getByRole('button', 'Close', { exact: true })
     .tap()
   await expect(ui.browser).toHaveURL('/inbox')
+  await expectNoDrawer(ui)
 }
 
 /** Shows the drawer for `label`, closing the drawer on `current` first. */
@@ -271,11 +281,12 @@ describe('inbox item drawer', { session: 'owner' }, () => {
         middle.label,
         async drawer => {
           await drawer.getByRole('button', 'Discard item').tap()
-          await screen
-            .getByRole('alertdialog', discardDialog)
+          const confirmation = screen.getByRole('alertdialog', discardDialog)
+          await confirmation
             .getByRole('button', 'Discard', { exact: true })
             .tap()
           await screen.getByText('Discarded 1 item.', { exact: true }).waitFor()
+          await confirmation.waitFor({ state: 'hidden' })
         },
       )
       await showDrawer(ui, last.label, afterMiddle)
@@ -297,11 +308,13 @@ describe('inbox item drawer', { session: 'owner' }, () => {
       const drawer = await openDrawer(ui, label)
 
       await drawer.getByRole('button', 'Delete item').tap()
-      await ui.screen.getByRole('button', 'Delete permanently').tap()
+      const confirmation = ui.screen.getByRole('alertdialog')
+      await confirmation.getByRole('button', 'Delete permanently').tap()
       await ui.screen.getByText('Deleted 1 item.', { exact: true }).waitFor()
+      await confirmation.waitFor({ state: 'hidden' })
 
       await expect(ui.browser).toHaveURL('/inbox')
-      await expect(drawer).toBeHidden()
+      await expectNoDrawer(ui)
       await expect(ui.screen.getByRole('link', label)).toHaveCount(0)
     },
   )

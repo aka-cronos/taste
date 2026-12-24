@@ -257,13 +257,14 @@ describe('Item store user paths', { session: 'owner' }, () => {
         const performAction = async () => {
           await screen.getByRole('button', `${action} selected`).tap()
           if (action !== 'Publish') {
-            await screen
-              .getByRole('alertdialog')
+            const confirmation = screen.getByRole('alertdialog')
+            await confirmation
               .getByRole(
                 'button',
                 action === 'Delete' ? 'Delete permanently' : 'Discard',
               )
               .tap()
+            await confirmation.waitFor({ state: 'hidden' })
           }
         }
         const [first] = await browser.tabs()
@@ -327,7 +328,9 @@ describe('Item store user paths', { session: 'owner' }, () => {
         .getByRole('button', 'Discard')
       await waitForHydration(browser, `[aria-label="Select ${title}"]`)
       await discard.tap()
-      await screen.getByRole('alertdialog').getByRole('button', 'Discard').tap()
+      const confirmation = screen.getByRole('alertdialog')
+      await confirmation.getByRole('button', 'Discard').tap()
+      await confirmation.waitFor({ state: 'hidden' })
       await screen.getByRole('link', title).waitFor({ state: 'hidden' })
       await app.open('/inbox/discarded')
       await screen.getByRole('button', `Forget ${title}`).waitFor()
