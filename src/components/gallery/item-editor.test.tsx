@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ItemEditor } from '@/components/gallery/item-editor'
 import type { Owner } from '@/lib/auth/owner'
+import { getItemCollections } from '@/lib/collections/server'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editItemSchema, visibilitySchema } from '@/lib/items/edit-input'
 import {
@@ -110,6 +111,14 @@ afterEach(() => {
   cleanup()
   document.body.replaceChildren()
 })
+/** Stores each save, so the refetched item carries it. */
+function storeSaves() {
+  vi.mocked(saveItemEdits).mockImplementation(options => {
+    editor = { ...editor, ...editItemSchema.parse(options?.data) }
+    item = { ...item, title: editor.title }
+    return Promise.resolve()
+  })
+}
 window.scrollTo = () => undefined
 async function open(signedIn = true, url = '/items/item') {
   stubBootstrap({ owner: signedIn ? owner : null })
@@ -145,11 +154,7 @@ it('shows no edit, visibility or delete controls to visitors', async () => {
   expect(getOwnerItem).not.toHaveBeenCalled()
 })
 it('saves inline edits and refreshes the displayed item', async () => {
-  vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...editItemSchema.parse(options?.data) }
-    item = { ...item, title: editor.title }
-    return Promise.resolve()
-  })
+  storeSaves()
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
   fireEvent.change(screen.getByLabelText('Title'), {
@@ -162,11 +167,7 @@ it('saves inline edits and refreshes the displayed item', async () => {
   })
 })
 it('opens straight into the edit form from ?edit=true and drops it after saving', async () => {
-  vi.mocked(saveItemEdits).mockImplementation(options => {
-    editor = { ...editor, ...editItemSchema.parse(options?.data) }
-    item = { ...item, title: editor.title }
-    return Promise.resolve()
-  })
+  storeSaves()
   const router = await open(true, '/items/item?edit=true')
   expect(screen.getByRole('button', { name: 'Cancel editing' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Title'), {
@@ -555,3 +556,251 @@ it.each(['poster', 'random'])(
     )
   },
 )
+
+function press(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+}
+function fieldValue(label: string) {
+  const control = screen.getByLabelText(label)
+  return control instanceof HTMLTextAreaElement
+    ? control.value
+    : elementOf(HTMLInputElement, control).value
+}
+function queryClientOf(router: Awaited<ReturnType<typeof open>>) {
+  return router.options.context.queryClient
+}
+/** Another writer, such as an agent, edits the item and the page refetches. */
+async function editElsewhere(
+  router: Awaited<ReturnType<typeof open>>,
+  change: Partial<ItemEditorData>,
+) {
+  editor = { ...editor, ...change }
+  item = { ...item, description: 'Changed elsewhere' }
+  editor.description = item.description
+  await act(() => queryClientOf(router).invalidateQueries())
+  await screen.findByText('Changed elsewhere', { selector: 'p' })
+}
+
+it.each(['/items/item?edit=true', '/items/item'])(
+  'closes the form on %s when the saved item arrives before the save settles',
+  async url => {
+    storeSaves()
+    const router = await open(true, url)
+    // The first load of the collections is over, so only the refetch is held.
+    await screen.findByText('No collections yet.', { exact: false })
+    if (url === '/items/item') {
+      press('Edit item')
+    }
+    // A save settles after every query is refetched. Holding another query
+    // shows the saved item on the page while the save is still pending.
+    let release: () => void = () => undefined
+    vi.mocked(getItemCollections).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = () => resolve([])
+        }),
+    )
+    fill('Title', 'Saved')
+    press('Save changes')
+    expect(await screen.findByRole('heading', { name: 'Saved' })).toBeTruthy()
+    expect(router.state.location.href).toBe(url)
+    expect(queryClientOf(router).isMutating()).toBe(1)
+
+    await act(async () => release())
+    await waitFor(() => expect(queryClientOf(router).isMutating()).toBe(0))
+
+    expect(screen.queryByLabelText('Title')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit item' })).toBeTruthy()
+    expect(router.state.location.search).toEqual({})
+  },
+)
+it('starts every edit after a save from the values just saved', async () => {
+  storeSaves()
+  await open(true, '/items/item?edit=true')
+  fill('Title', 'First save')
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+
+  press('Edit item')
+  expect(fieldValue('Title')).toBe('First save')
+  fill('Note', 'Second save')
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenLastCalledWith({
+    data: expect.objectContaining({ note: 'Second save', title: 'First save' }),
+  })
+
+  press('Edit item')
+  fill('Title', 'Abandoned')
+  press('Cancel editing')
+  press('Edit item')
+  expect(fieldValue('Title')).toBe('First save')
+  expect(fieldValue('Note')).toBe('Second save')
+})
+it('keeps the form open with the edits and an error when a save fails', async () => {
+  vi.mocked(saveItemEdits).mockRejectedValueOnce(new Error('Save failed'))
+  const router = await open(true, '/items/item?edit=true')
+  fill('Title', 'Not stored')
+  press('Save changes')
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Could not update the item. Please try again.',
+  )
+  expect(fieldValue('Title')).toBe('Not stored')
+  expect(router.state.location.search).toEqual({ edit: true })
+  fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+  expect(
+    await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
+  ).toBeTruthy()
+})
+it('keeps unsaved edits and follows the other fields when the item changes elsewhere', async () => {
+  storeSaves()
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  fireEvent.blur(screen.getByLabelText('Note'))
+  await editElsewhere(router, { note: 'From an agent', tags: ['agent'] })
+  expect(fieldValue('Title')).toBe('Unsaved')
+  expect(fieldValue('Note')).toBe('From an agent')
+  expect(screen.getByLabelText('Remove agent')).toBeTruthy()
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({
+      note: 'From an agent',
+      tags: ['agent'],
+      title: 'Unsaved',
+    }),
+  })
+})
+it('cancels to the latest item when it changed elsewhere during the edit', async () => {
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  await editElsewhere(router, { title: 'From an agent' })
+  press('Cancel editing')
+  press('Edit item')
+  expect(fieldValue('Title')).toBe('From an agent')
+})
+/** Removes a tag and picks it again, which puts it last in the field. */
+async function putBackTag(tag: string) {
+  fireEvent.click(screen.getByLabelText(`Remove ${tag}`))
+  expect(screen.queryByLabelText(`Remove ${tag}`)).toBeNull()
+  const input = screen.getByRole('combobox', { name: 'Tags' })
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: tag } })
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('option', { name: tag }))
+  expect(await screen.findByLabelText(`Remove ${tag}`)).toBeTruthy()
+}
+it('follows the item in a field changed and put back before it changes elsewhere', async () => {
+  storeSaves()
+  editor.tags = ['poster', 'warm']
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  fill('Note', 'Changed')
+  fill('Note', 'A note')
+  await putBackTag('poster')
+  // The second change checks that the first one became the new starting point.
+  await editElsewhere(router, { note: 'First change', tags: ['first'] })
+  expect(fieldValue('Note')).toBe('First change')
+  expect(screen.getByLabelText('Remove first')).toBeTruthy()
+  editor = { ...editor, note: 'Second change', tags: ['second'] }
+  await act(() => queryClientOf(router).invalidateQueries())
+  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
+  expect(fieldValue('Title')).toBe('Unsaved')
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({
+      note: 'Second change',
+      tags: ['second'],
+      title: 'Unsaved',
+    }),
+  })
+})
+it('saves the latest value of a field put back after it changed elsewhere', async () => {
+  storeSaves()
+  const router = await open()
+  press('Edit item')
+  fill('Title', 'Unsaved')
+  fill('Note', 'Changed')
+  await editElsewhere(router, { note: 'From an agent' })
+  expect(fieldValue('Note')).toBe('Changed')
+  fill('Note', 'A note')
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({ note: 'From an agent', title: 'Unsaved' }),
+  })
+})
+it.each(['Mine', 'First change'])(
+  'keeps an edit when the item changes elsewhere to %s and then changes again',
+  async firstChange => {
+    storeSaves()
+    const router = await open()
+    press('Edit item')
+    fill('Note', 'Mine')
+    await editElsewhere(router, { note: firstChange })
+    editor = { ...editor, note: 'Second change', title: 'Second title' }
+    await act(() => queryClientOf(router).invalidateQueries())
+    await waitFor(() => expect(fieldValue('Title')).toBe('Second title'))
+    expect(fieldValue('Note')).toBe('Mine')
+
+    press('Save changes')
+    await screen.findByRole('button', { name: 'Edit item' })
+    expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ note: 'Mine', title: 'Second title' }),
+    })
+  },
+)
+it('follows the item again after the first edit when it changed before it', async () => {
+  storeSaves()
+  const router = await open()
+  press('Edit item')
+  await editElsewhere(router, { note: 'First change', tags: ['first'] })
+  expect(fieldValue('Note')).toBe('First change')
+  fill('Title', 'Unsaved')
+  editor = { ...editor, note: 'Second change', tags: ['second'] }
+  await act(() => queryClientOf(router).invalidateQueries())
+  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
+  expect(screen.getByLabelText('Remove second')).toBeTruthy()
+
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+    data: expect.objectContaining({
+      note: 'Second change',
+      tags: ['second'],
+      title: 'Unsaved',
+    }),
+  })
+})
+it('keeps the edits of a failed save when the item changes elsewhere', async () => {
+  vi.mocked(saveItemEdits).mockRejectedValueOnce(new Error('Save failed'))
+  const router = await open(true, '/items/item?edit=true')
+  fill('Title', 'Not stored')
+  press('Save changes')
+  await screen.findByRole('alert')
+  await editElsewhere(router, { note: 'From an agent', title: 'Not stored' })
+  await editElsewhere(router, { title: 'Theirs' })
+  expect(fieldValue('Title')).toBe('Not stored')
+  expect(fieldValue('Note')).toBe('From an agent')
+
+  storeSaves()
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenLastCalledWith({
+    data: expect.objectContaining({
+      note: 'From an agent',
+      title: 'Not stored',
+    }),
+  })
+})

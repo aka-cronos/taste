@@ -28,7 +28,7 @@ export function ItemPanelContent({
             <ItemCollections email={owner.email} itemId={item.id} />
             <ItemEditor
               initial={editor}
-              key={JSON.stringify(editor)}
+              key={item.id}
               tags={tags}
               {...editorProps}
             />
