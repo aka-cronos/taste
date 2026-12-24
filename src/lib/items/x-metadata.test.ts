@@ -1,10 +1,7 @@
 // @vitest-environment node
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fetchPublicUrl } from '@/lib/items/fetch-url'
-import { intakeItem } from '@/lib/items/intake'
-import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages } from '@/test/items'
+import { page, saveLink } from '@/test/links'
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
@@ -23,24 +20,20 @@ afterEach(() => vi.unstubAllGlobals())
 it('saves an X post with title, description and cover from its og: tags', async () => {
   fetcher
     .mockResolvedValueOnce(
-      new Response(
-        `<!doctype html><html><head><title>X</title>
+      page(
+        `<title>X</title>
           <meta property="og:title" content="Designer (@designer) on X" />
           <meta property="og:description" content="A poster &amp; its grid" />
-          <meta property="og:image" content="${photo}" />
-        </head></html>`,
-        { headers: { 'content-type': 'text/html; charset=utf-8' } },
+          <meta property="og:image" content="${photo}" />`,
       ),
     )
     .mockResolvedValueOnce(
       new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } }),
     )
-  const { db } = createTestD1()
-  const bucket = fakeBucket()
-  const { item } = await intakeItem(
-    { fetchUrl: fetchPublicUrl, storage: { bucket, db, images: fakeImages() } },
-    { by: 'owner', sourceUrl: postUrl, type: 'link' },
-  )
+  const {
+    bucket,
+    saved: { item },
+  } = await saveLink(postUrl)
   expect(item).toMatchObject({
     description: 'A poster & its grid',
     image: { url: `/media/items/${item.id}` },
