@@ -27,8 +27,10 @@ export function useSettingsPanel() {
   const { settings } = settingsSearchSchema.parse(useSearch({ strict: false }))
   const navigate = useNavigate()
   return {
-    close: () =>
+    /** `replace` drops the open panel from the history. */
+    close: ({ replace }: { replace?: boolean } = {}) =>
       navigate({
+        replace,
         resetScroll: false,
         search: ({ settings: _settings, ...host }: SettingsSearch) => host,
         to: '.',

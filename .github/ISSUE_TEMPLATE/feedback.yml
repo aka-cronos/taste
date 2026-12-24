@@ -1,0 +1,18 @@
+name: Feedback
+description: Tell us what happened or what you would like.
+labels: [ feedback, needs-triage ]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public, so leave out secrets and personal data. Report vulnerabilities privately through the Security tab.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What happened, or what would you like?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Taste version or URL
+      description: Optional. The version or commit you run, or the address of your gallery.

@@ -254,13 +254,14 @@ it('shows visitors a plain not-found page without asking for collections', async
   }
 })
 
-/** Signs out from the header, as the server would see it from then on. */
+/** Signs out from Settings, as the server would see it from then on. */
 async function signOut() {
   vi.mocked(authClient.signOut).mockImplementationOnce(() => {
     signIn(false)
     return Promise.resolve({ data: { success: true }, error: null })
   })
-  press('Sign out')
+  fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
   await screen.findByRole('button', { name: 'Sign in' })
 }
 

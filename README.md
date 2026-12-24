@@ -161,6 +161,11 @@ Disconnecting an agent removes its approval and its tokens: its next call is
 rejected even if its access token had not expired. To use it again, connect it
 and approve it like the first time. Other agents keep working.
 
+## Account and feedback
+
+**Settings** also shows the account you are signed in with, has **Sign out**, and links to
+the Taste project for feedback: a GitHub issue, or a direct message on X.
+
 ## Agent guidance
 
 Taste has no AI of its own: the connected agent tags and describes what it
