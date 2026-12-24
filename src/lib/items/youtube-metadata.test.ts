@@ -77,6 +77,8 @@ it.each([
     }),
   () => new Response('{', { headers: { 'content-type': 'application/json' } }),
   () => Response.json({ title: 123 }),
+  () => Response.json({ thumbnail_url: thumbnail, title: 123 }),
+  () => Response.json({ thumbnail_url: 123, title: 'Film' }),
   () => Response.json(null),
   () =>
     new Response('x'.repeat(1024 * 1024 + 1), {

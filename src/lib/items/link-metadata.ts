@@ -23,8 +23,8 @@ const META_OR_SKIP =
 
 const oembedSchema = z.object({
   description: z.string().catch(''),
-  thumbnail_url: z.string().optional().catch(undefined),
-  title: z.string().catch(''),
+  thumbnail_url: z.string().optional(),
+  title: z.string(),
 })
 
 export interface LinkMetadata {
