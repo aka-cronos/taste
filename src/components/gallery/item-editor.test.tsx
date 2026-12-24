@@ -741,20 +741,66 @@ it('saves the latest value of a field put back after it changed elsewhere', asyn
     data: expect.objectContaining({ note: 'From an agent', title: 'Unsaved' }),
   })
 })
-it('keeps an edit through two changes elsewhere', async () => {
+it.each(['Mine', 'First change'])(
+  'keeps an edit when the item changes elsewhere to %s and then changes again',
+  async firstChange => {
+    storeSaves()
+    const router = await open()
+    press('Edit item')
+    fill('Note', 'Mine')
+    await editElsewhere(router, { note: firstChange })
+    editor = { ...editor, note: 'Second change', title: 'Second title' }
+    await act(() => queryClientOf(router).invalidateQueries())
+    await waitFor(() => expect(fieldValue('Title')).toBe('Second title'))
+    expect(fieldValue('Note')).toBe('Mine')
+
+    press('Save changes')
+    await screen.findByRole('button', { name: 'Edit item' })
+    expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ note: 'Mine', title: 'Second title' }),
+    })
+  },
+)
+it('follows the item again after the first edit when it changed before it', async () => {
   storeSaves()
   const router = await open()
   press('Edit item')
-  fill('Note', 'Mine')
-  await editElsewhere(router, { note: 'First change' })
-  editor = { ...editor, note: 'Second change', title: 'Second title' }
+  await editElsewhere(router, { note: 'First change', tags: ['first'] })
+  expect(fieldValue('Note')).toBe('First change')
+  fill('Title', 'Unsaved')
+  editor = { ...editor, note: 'Second change', tags: ['second'] }
   await act(() => queryClientOf(router).invalidateQueries())
-  await waitFor(() => expect(fieldValue('Title')).toBe('Second title'))
-  expect(fieldValue('Note')).toBe('Mine')
+  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
+  expect(screen.getByLabelText('Remove second')).toBeTruthy()
 
   press('Save changes')
   await screen.findByRole('button', { name: 'Edit item' })
   expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
-    data: expect.objectContaining({ note: 'Mine', title: 'Second title' }),
+    data: expect.objectContaining({
+      note: 'Second change',
+      tags: ['second'],
+      title: 'Unsaved',
+    }),
+  })
+})
+it('keeps the edits of a failed save when the item changes elsewhere', async () => {
+  vi.mocked(saveItemEdits).mockRejectedValueOnce(new Error('Save failed'))
+  const router = await open(true, '/items/item?edit=true')
+  fill('Title', 'Not stored')
+  press('Save changes')
+  await screen.findByRole('alert')
+  await editElsewhere(router, { note: 'From an agent', title: 'Not stored' })
+  await editElsewhere(router, { title: 'Theirs' })
+  expect(fieldValue('Title')).toBe('Not stored')
+  expect(fieldValue('Note')).toBe('From an agent')
+
+  storeSaves()
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Edit item' })
+  expect(saveItemEdits).toHaveBeenLastCalledWith({
+    data: expect.objectContaining({
+      note: 'From an agent',
+      title: 'Not stored',
+    }),
   })
 })
