@@ -18,19 +18,28 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
-import { inboxSelectionSchema, itemIdSchema } from '@/lib/items/edit-input'
+import {
+  editItemSchema,
+  inboxSelectionSchema,
+  itemIdSchema,
+} from '@/lib/items/edit-input'
 import {
   deleteInbox,
   discardInbox,
   getInbox,
   publishInbox,
 } from '@/lib/items/inbox-server'
-import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
+import {
+  getOwnerItem,
+  getOwnerTags,
+  saveItemEdits,
+} from '@/lib/items/manage-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
 import { hydrateRouter, renderRouter, stubBootstrap } from '@/test/router'
 
@@ -387,4 +396,30 @@ it('asks before a dirty edit is lost by closing the inbox drawer', async () => {
   expect(
     await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
   ).toBeTruthy()
+})
+
+it('closes the edit form after each save and keeps the drawer open', async () => {
+  vi.mocked(saveItemEdits).mockImplementation(options => {
+    const edits = editItemSchema.parse(options?.data)
+    stored = stored.map(item =>
+      item.id === edits.id ? { ...item, ...edits } : item,
+    )
+    return Promise.resolve()
+  })
+  await openInbox()
+  let dialog = await openItem('Alpha')
+  for (const title of ['First save', 'Second save']) {
+    const previous = stored[0]?.title
+    fireEvent.click(dialog.getByRole('button', { name: 'Edit item' }))
+    const input = dialog.getByLabelText('Title')
+    expect(elementOf(HTMLInputElement, input).value).toBe(previous)
+    fireEvent.change(input, { target: { value: title } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+    // biome-ignore lint/performance/noAwaitInLoops: The second save starts from the first.
+    dialog = within(await drawer(title))
+    expect(
+      await dialog.findByRole('button', { name: 'Edit item' }),
+    ).toBeTruthy()
+    expect(dialog.queryByLabelText('Title')).toBeNull()
+  }
 })
