@@ -97,6 +97,21 @@ function acceptSignOut() {
   })
 }
 
+/** Holds the next sign-out open until the returned function accepts it. */
+function holdSignOut() {
+  let accept: (() => void) | undefined
+  vi.mocked(authClient.signOut).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        accept = () => {
+          stubBootstrap({ owner: null })
+          resolve({ data: { success: true }, error: null })
+        }
+      }),
+  )
+  return () => accept?.()
+}
+
 async function openApp(url = '/', signedIn = true) {
   stubBootstrap({
     owner: signedIn
@@ -196,6 +211,49 @@ describe('Settings', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     // Back does not lead to the closed Settings.
     expect(window.history.length).toBe(entries)
+  })
+
+  it('leaves a Settings reopened while signing out', async () => {
+    const finishSignOut = holdSignOut()
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(panel.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    await drawer()
+    const entries = window.history.length
+    finishSignOut()
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: 'poster' }),
+    )
+    expect(window.location.pathname + window.location.search).toBe('/?q=poster')
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('stays on the page when Settings closed while signing out', async () => {
+    const finishSignOut = holdSignOut()
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(panel.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const navigate = vi.spyOn(router, 'navigate')
+    finishSignOut()
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Sign in' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
+    expect(navigate).not.toHaveBeenCalled()
+    expect(window.location.pathname + window.location.search).toBe('/?q=poster')
   })
 
   it('signs out from the Settings page, which visitors cannot see', async () => {
