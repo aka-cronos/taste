@@ -45,14 +45,24 @@ describe('Social media links', { session: 'owner' }, () => {
         'href',
         source,
       )
-      expect(
-        await browser.evaluate(
-          () =>
-            document.querySelectorAll(
-              'article h1, article > div > p.wrap-anywhere, article img',
-            ).length,
-        ),
-      ).toBe(0)
+      // Compares everything shown beside the editor, so any title, description
+      // or cover fails it whatever its markup.
+      await expect
+        .poll(() =>
+          browser.evaluate(() => {
+            const editor = document.querySelector('article #edit')
+            return {
+              images: document.querySelectorAll('article img').length,
+              text: [...(editor?.parentElement?.children ?? [])]
+                .filter(element => element !== editor)
+                .map(element => element.textContent),
+            }
+          }),
+        )
+        .toEqual({
+          images: 0,
+          text: ['Open link', `Source${host}`, 'Collections'],
+        })
     },
   )
 
