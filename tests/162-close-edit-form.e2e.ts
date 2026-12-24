@@ -3,6 +3,7 @@ import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
+import { holdResponse, waitForHydration } from './support/hydration'
 import {
   ownedInboxWriterTest,
   ownedTest,
@@ -13,17 +14,9 @@ import { publishNote } from './support/publish-note'
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type OwnedUi = Ui & { ownedPaths: string[] }
 
-async function open({ app, browser }: Ui, path: string) {
-  await browser.goto(new URL(path, app.baseUrl).href, {
-    waitUntil: 'networkidle',
-  })
-}
-
 async function createNote(ui: OwnedUi) {
   const label = `Save verification ${randomUUID().slice(0, 8)}`
-  const path = await publishNote(ui, label, {
-    open: target => open(ui, target),
-  })
+  const path = await publishNote(ui, label)
   ui.ownedPaths.push(path)
   return { label, path }
 }
@@ -65,19 +58,18 @@ describe('closing the item edit form after a save', {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
       const directEdit = `${path}?edit=true`
-      await open(ui, directEdit)
+      await app.open(directEdit)
       await waitForItemInteractivity(browser)
+      // The first load of the collections is over, so only the refetch is held.
+      await expect(screen.getByPlaceholder('Loading…')).toHaveCount(0)
       const { collections } = await serverFunctionUrls(ui)
       const collectionsRequest = new URL(collections, app.baseUrl)
       const routePattern = `**${collectionsRequest.pathname}**`
       let refetchStarted = false
-      let release: () => void = () => undefined
-      const hold = new Promise<void>(resolve => {
-        release = resolve
-      })
+      const { pending, release } = holdResponse()
       await browser.route(routePattern, async route => {
         refetchStarted = true
-        await hold
+        await pending
         await route.continue()
       })
       try {
@@ -93,7 +85,7 @@ describe('closing the item edit form after a save', {
         await expectSaved(ui, title)
         await expect(browser).toHaveURL(path)
         await app.screenshot('0-held-refetch')
-        await open(ui, path)
+        await app.open(path)
         await expectSaved(ui, title)
       } finally {
         release()
@@ -107,14 +99,15 @@ describe('closing the item edit form after a save', {
     async ({ app, browser, screen, ownedPaths }) => {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       const pageTitle = `${label} on the item page`
       await saveTitle(ui, pageTitle)
       await expectSaved(ui, pageTitle)
       await app.screenshot('1a-item-page')
 
-      await open(ui, '/')
+      await app.open('/')
+      await waitForHydration(browser, `a[href="${path}"]`)
       await screen.getByRole('link', pageTitle, { exact: true }).tap()
       await expect(screen.getByRole('dialog', pageTitle)).toBeVisible()
       await edit(ui)
@@ -124,12 +117,13 @@ describe('closing the item edit form after a save', {
       await expect(screen.getByRole('dialog', galleryTitle)).toBeVisible()
       await app.screenshot('1b-gallery-drawer')
 
-      await open(ui, path)
+      await app.open(path)
       await expectSaved(ui, galleryTitle)
       await waitForItemInteractivity(browser)
       await screen.getByRole('button', 'Move to inbox').tap()
       await screen.getByText('Inbox · only you can see this').waitFor()
-      await open(ui, '/inbox')
+      await app.open('/inbox')
+      await waitForHydration(browser, `a[href="${path}"]`)
       await screen.getByRole('link', galleryTitle, { exact: true }).tap()
       await expect(screen.getByRole('dialog', galleryTitle)).toBeVisible()
       await edit(ui)
@@ -139,7 +133,8 @@ describe('closing the item edit form after a save', {
       await expect(screen.getByRole('dialog', inboxTitle)).toBeVisible()
       await app.screenshot('1c-inbox-drawer')
 
-      await open(ui, '/inbox')
+      await app.open('/inbox')
+      await waitForHydration(browser, `a[href="${path}"]`)
       const row = screen.getByRole('listitem').filter({
         has: screen.getByRole('link', inboxTitle, { exact: true }),
       })
@@ -151,7 +146,7 @@ describe('closing the item edit form after a save', {
       await expectSaved(ui, inboxEditTitle)
       await expect(browser).toHaveURL(path)
       await app.screenshot('1d-inbox-edit-link')
-      await open(ui, path)
+      await app.open(path)
       await expectSaved(ui, inboxEditTitle)
     },
   )
@@ -161,7 +156,7 @@ describe('closing the item edit form after a save', {
     async ({ app, browser, screen, ownedPaths }) => {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       const firstTitle = `${label} first save`
       await saveTitle(ui, firstTitle)
@@ -174,7 +169,7 @@ describe('closing the item edit form after a save', {
       await screen.getByRole('button', 'Save changes').tap()
       await expectSaved(ui, firstTitle)
 
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       await expect(title).toHaveValue(firstTitle)
       await expect(note).toHaveValue('The second save keeps the first title')
@@ -187,7 +182,7 @@ describe('closing the item edit form after a save', {
     async ({ app, browser, screen, ownedPaths }) => {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
-      await open(ui, `${path}?edit=true`)
+      await app.open(`${path}?edit=true`)
       await waitForItemInteractivity(browser)
       const { save } = await serverFunctionUrls(ui)
       const request = new URL(save, app.baseUrl)
@@ -210,7 +205,7 @@ describe('closing the item edit form after a save', {
       }
       await screen.getByRole('button', 'Cancel editing').tap()
       await expect(screen.getByRole('button', 'Edit item')).toBeVisible()
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       await expect(screen.getByRole('textbox', 'Title')).toHaveValue('')
     },
@@ -221,7 +216,7 @@ describe('closing the item edit form after a save', {
     async ({ app, browser, screen, ownedPaths }) => {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       const saved = `${label} kept`
       await saveTitle(ui, saved)
@@ -246,7 +241,7 @@ describe('closing the item edit form after a save', {
       await gallery.tap()
       await prompt.getByRole('button', 'Discard', { exact: true }).tap()
       await expect(browser).toHaveURL('/')
-      await open(ui, path)
+      await app.open(path)
       await expectSaved(ui, saved)
     },
   )
@@ -256,7 +251,7 @@ describe('closing the item edit form after a save', {
     async ({ app, browser, screen, ownedPaths }) => {
       const ui = { app, browser, screen, ownedPaths }
       const { label, path } = await createNote(ui)
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       const title = screen.getByRole('textbox', 'Title')
       const note = screen.getByRole('textbox', 'Note')
@@ -274,7 +269,7 @@ describe('closing the item edit form after a save', {
       }
       const other = await browser.newTab()
       try {
-        await open(ui, path)
+        await app.open(path)
         await edit(ui)
         await note.fill('Note saved from the second tab')
         await description.fill('Description saved from the second tab')
@@ -302,7 +297,7 @@ describe('closing the item edit form after a save', {
       await app.screenshot('5a-draft-with-external-change')
       await screen.getByRole('button', 'Save changes').tap()
       await expectSaved(ui, localTitle)
-      await open(ui, path)
+      await app.open(path)
       await edit(ui)
       await expect(title).toHaveValue(localTitle)
       await expect(description).toHaveValue(
