@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useAppForm } from '@/components/forms/app-form'
 import {
@@ -40,6 +40,13 @@ const textFields = [
   ['creditUrl', 'Credit URL'],
 ] as const
 const fieldNames = [...textFields.map(([name]) => name), 'tags'] as const
+
+/** Whether two field values are equal. The order of tags has no meaning. */
+function isSameValue(a: string | string[], b: string | string[]) {
+  return Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every(tag => b.includes(tag))
+    : a === b
+}
 
 /** The Discard button of an inbox item and its confirmation. */
 function DiscardItem({
@@ -177,20 +184,34 @@ export function ItemEditor({
     },
     validators: { onBlur: editItemSchema, onSubmit: editItemSchema },
   })
-  // The item can be refetched while the form is open. The form only adopts new
-  // defaults by itself until its first change or blur, so bring the fields the
-  // owner has not edited up to date here: saving must not restore old values.
-  useEffect(() => {
-    const adopt = (name: (typeof fieldNames)[number]) => {
-      if (!form.getFieldMeta(name)?.isDirty) {
+  // The item value each field started from. The form cannot tell: `isDirty`
+  // stays true after a change is undone, and `isDefaultValue` compares with the
+  // refetched item, so an untouched field would look edited.
+  const base = useRef(initial)
+  // The item can be refetched while the form is open. A field that still holds
+  // the value it started from has no edit to keep, so it takes the item's
+  // latest value: saving must not restore old ones.
+  const followItem = useCallback(() => {
+    const follow = (name: (typeof fieldNames)[number]) => {
+      const value = form.getFieldValue(name)
+      if (
+        isSameValue(value, base.current[name]) ||
+        isSameValue(value, initial[name])
+      ) {
         form.setFieldValue(name, initial[name], {
           dontUpdateMeta: true,
           dontValidate: true,
         })
+        base.current = { ...base.current, [name]: initial[name] }
       }
     }
-    fieldNames.forEach(adopt)
+    fieldNames.forEach(follow)
   }, [form, initial])
+  useEffect(followItem, [followItem])
+  function resetForm() {
+    form.reset(defaultValues)
+    base.current = initial
+  }
   const isBusy = () =>
     queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
   const guard = useDiscardGuard({
@@ -199,7 +220,7 @@ export function ItemEditor({
   })
   function toggleEditing() {
     setEditing(!editing)
-    form.reset(defaultValues)
+    resetForm()
     save.reset()
     moveToInbox.reset()
     publish.reset()
@@ -268,6 +289,8 @@ export function ItemEditor({
                     if (isBusy()) {
                       return
                     }
+                    // An edit undone since the last refetch is not an edit.
+                    followItem()
                     await form.handleSubmit()
                   }}
                 >
@@ -365,7 +388,7 @@ export function ItemEditor({
                 if (isBusy()) {
                   return
                 }
-                form.reset(defaultValues)
+                resetForm()
                 guard.resolve(true)
               }}
               onKeepEditing={() => guard.resolve(false)}
