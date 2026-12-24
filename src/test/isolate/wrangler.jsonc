@@ -1,0 +1,12 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  // Test only: calls the built app the way the network does, so a test can
+  // drop a request halfway. Never deployed.
+  "name": "taste-caller",
+  "main": "caller.ts",
+  "compatibility_date": "2026-11-01",
+  "services": [
+    { "binding": "APP", "service": "taste" },
+    { "binding": "TURNS", "service": "taste-caller", "entrypoint": "Turns" }
+  ]
+}
