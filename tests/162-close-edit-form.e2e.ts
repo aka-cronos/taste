@@ -14,9 +14,9 @@ import { publishNote } from './support/publish-note'
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type OwnedUi = Ui & { ownedPaths: string[] }
 
-async function createNote(ui: OwnedUi) {
+async function createNote(ui: OwnedUi, note?: string) {
   const label = `Save verification ${randomUUID().slice(0, 8)}`
-  const path = await publishNote(ui, label)
+  const path = await publishNote(ui, label, { note })
   ui.ownedPaths.push(path)
   return { label, path }
 }
@@ -47,6 +47,24 @@ function serverFunctionUrls({ browser }: Ui) {
     const { saveItemEdits } = await import(itemsModule)
     return { collections: getItemCollections.url, save: saveItemEdits.url }
   })
+}
+
+async function openOtherTab(browser: Ui['browser']) {
+  const [original] = browser.tabs()
+  if (!original) {
+    throw new Error('The draft tab is missing')
+  }
+  const other = await browser.newTab()
+  return { original, other }
+}
+
+async function refetchOnReturn(browser: Ui['browser']) {
+  // Make the cached query stale so the visibility event refetches the item.
+  const nextTime = await browser.evaluate(() => Date.now() + 60_000)
+  await browser.clock.setFixedTime(nextTime)
+  await browser.evaluate(() =>
+    window.dispatchEvent(new Event('visibilitychange')),
+  )
 }
 
 describe('closing the item edit form after a save', {
@@ -263,11 +281,7 @@ describe('closing the item edit form after a save', {
       await credit.fill('An edit to undo before the refresh')
       await credit.fill('')
 
-      const [original] = browser.tabs()
-      if (!original) {
-        throw new Error('The draft tab is missing')
-      }
-      const other = await browser.newTab()
+      const { original, other } = await openOtherTab(browser)
       try {
         await app.open(path)
         await edit(ui)
@@ -282,11 +296,7 @@ describe('closing the item edit form after a save', {
         await original.activate()
       }
 
-      // Make the first tab's cached query stale so returning to it refetches.
-      await browser.clock.setFixedTime(Date.now() + 60_000)
-      await browser.evaluate(() =>
-        window.dispatchEvent(new Event('visibilitychange')),
-      )
+      await refetchOnReturn(browser)
       await expect(description).toHaveValue(
         'Description saved from the second tab',
       )
@@ -306,6 +316,50 @@ describe('closing the item edit form after a save', {
       await expect(note).toHaveValue('Note saved from the second tab')
       await expect(credit).toHaveValue('Author saved from the second tab')
       await app.screenshot('5b-external-change-preserved')
+    },
+  )
+
+  ownedTest(
+    'keeps and saves a draft when another tab matches it and then changes it',
+    async ({ app, browser, screen, ownedPaths }) => {
+      const ui = { app, browser, screen, ownedPaths }
+      const { path } = await createNote(ui, 'A')
+      await app.open(path)
+      await edit(ui)
+      const note = screen.getByRole('textbox', 'Note')
+      const title = screen.getByRole('textbox', 'Title')
+      const save = screen.getByRole('button', 'Save changes')
+      await note.fill('B')
+
+      const { original, other } = await openOtherTab(browser)
+      async function saveInOtherTab(value: string) {
+        await other.activate()
+        await edit(ui)
+        await note.fill(value)
+        const marker = `Second tab saved ${value}`
+        await saveTitle(ui, marker)
+        await expectSaved(ui, marker)
+
+        await original.activate()
+        await refetchOnReturn(browser)
+        await expect(title).toHaveValue(marker)
+        await expect(note).toHaveValue('B')
+      }
+
+      try {
+        await app.open(path)
+        await saveInOtherTab('B')
+        await saveInOtherTab('C')
+      } finally {
+        await other.close()
+        await original.activate()
+      }
+
+      await save.tap()
+      await expectSaved(ui, 'Second tab saved C')
+      await app.open(path)
+      await edit(ui)
+      await expect(note).toHaveValue('B')
     },
   )
 })
