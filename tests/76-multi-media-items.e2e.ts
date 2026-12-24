@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForHydration } from './support/hydration'
 import { callMcp, callTool, mcpAccessToken, toolData } from './support/mcp'
 import { file } from './support/media-file'
 import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
@@ -191,7 +192,8 @@ describe('Multi-media items', { session: 'owner' }, () => {
       expect(duplicate.duplicate).toBe(true)
       expect(duplicate.item.id).toBe(item.id)
     }
-    await browser.goto(`${app.baseUrl}/inbox`, { waitUntil: 'networkidle' })
+    await app.open('/inbox')
+    await waitForHydration(browser, `[aria-label="Select ${client.title}"]`)
     await screen
       .getByRole('listitem')
       .filter({ has: screen.getByRole('link', client.title) })
@@ -217,6 +219,7 @@ describe('Multi-media items', { session: 'owner' }, () => {
         expect(blocked.body.result?.content[0]?.text).toMatch(DISCARDED)
       }
     } finally {
+      await waitForHydration(browser, `[aria-label="Forget ${client.title}"]`)
       await forget.tap()
       const confirmation = screen.getByRole('alertdialog')
       if (await confirmation.isVisible()) {
