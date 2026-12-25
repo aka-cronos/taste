@@ -152,7 +152,9 @@ dashboards with a single accent.” Agents propose them as they curate; the ones
 you approve form your taste profile, which `get_taste_profile` returns to any
 connected agent, along with up to 20 insights you discarded lately. It lists evidence as
 item ids only, so agents call `get_item` when they need an example. Visitors
-never see memories. The website has no screen to review them yet.
+never see memories.
+
+Pending memories wait in the **Memories** tab of your inbox, where you publish, discard or delete them, one or several at a time. **Settings** lists the published ones under **Taste profile**, where you can also add your own, edit their text and evidence, and delete them. A memory you add is published at once. Discard means agents can't propose that text again until you add it yourself; delete remembers nothing.
 
 ## Connected agents
 
