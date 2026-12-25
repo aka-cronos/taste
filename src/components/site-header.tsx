@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { InboxIcon, LibraryIcon, LogInIcon, LogOutIcon } from 'lucide-react'
+import { InboxIcon, LibraryIcon, LogInIcon } from 'lucide-react'
 import { useState } from 'react'
 import { SettingsLink } from '@/components/settings/settings-link'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -13,9 +13,9 @@ interface SiteHeaderProps {
   authError?: string | null
   /** Items waiting in the owner's inbox. */
   inboxCount?: number
+  /** A sign-out is still finishing, so signing in has to wait. */
   isSigningOut?: boolean
   onSignIn: () => Promise<unknown>
-  onSignOut: () => void
   owner: Owner | null
 }
 
@@ -24,7 +24,6 @@ export function SiteHeader({
   inboxCount = 0,
   isSigningOut = false,
   onSignIn,
-  onSignOut,
   owner,
 }: SiteHeaderProps) {
   const [isSigningIn, setIsSigningIn] = useState(false)
@@ -74,10 +73,6 @@ export function SiteHeader({
             <span className='text-muted-foreground hidden text-sm sm:inline'>
               {owner.name || owner.email}
             </span>
-            <Button disabled={isSigningOut} onClick={onSignOut} variant='ghost'>
-              <LogOutIcon />
-              <span className='sr-only sm:not-sr-only'>Sign out</span>
-            </Button>
           </>
         ) : (
           <Button

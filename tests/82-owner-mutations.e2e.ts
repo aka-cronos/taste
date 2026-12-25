@@ -308,9 +308,12 @@ test('signing out removes owner controls and guards the inbox', async ({
   await screen.getByRole('button', 'Sign in as test owner').tap()
   await screen.getByRole('heading', 'Inbox').waitFor()
 
-  const signOut = screen.getByRole('button', 'Sign out')
-  await waitForHydration(browser, 'header button')
-  await signOut.tap()
+  await waitForHydration(browser, 'header a[href="/settings"]')
+  await screen.getByRole('link', 'Settings').tap()
+  await screen
+    .getByRole('dialog', 'Settings')
+    .getByRole('button', 'Sign out')
+    .tap()
 
   await expect(screen.getByRole('button', 'Sign in')).toBeVisible()
   await expect(

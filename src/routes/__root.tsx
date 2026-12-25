@@ -1,15 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useIsMutating, useSuspenseQuery } from '@tanstack/react-query'
 import {
   createRootRouteWithContext,
   HeadContent,
   Outlet,
   Scripts,
   useLocation,
-  useRouteContext,
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { toast } from 'sonner'
 import { SettingsDrawer } from '@/components/settings/settings-drawer'
 import { settingsSearchSchema } from '@/components/settings/settings-panel'
 import { SiteFooter } from '@/components/site-footer'
@@ -54,15 +52,7 @@ function authErrorMessage(error: unknown) {
 }
 
 function RootLayout() {
-  const { queryClient } = useRouteContext({ from: '__root__' })
-  const mutationKey = signOutMutationKey
-  const signOut = useMutation({
-    mutationKey,
-    mutationFn: async () => {
-      await authClient.signOut({ fetchOptions: { throw: true } })
-    },
-    onError: () => toast.error('Could not sign out. Please try again.'),
-  })
+  const isSigningOut = useIsMutating({ mutationKey: signOutMutationKey }) > 0
   const {
     data: { owner, inboxCount, contactUrl },
   } = useSuspenseQuery(bootstrapQuery())
@@ -78,7 +68,7 @@ function RootLayout() {
       <SiteHeader
         authError={owner ? null : authError}
         inboxCount={inboxCount}
-        isSigningOut={signOut.isPending}
+        isSigningOut={isSigningOut}
         onSignIn={() =>
           authClient.signIn.social({
             callbackURL: '/',
@@ -86,15 +76,10 @@ function RootLayout() {
             provider: 'google',
           })
         }
-        onSignOut={() => {
-          if (!queryClient.isMutating({ mutationKey })) {
-            signOut.mutate()
-          }
-        }}
         owner={owner}
       />
       <Outlet />
-      {owner ? <SettingsDrawer email={owner.email} /> : null}
+      <SettingsDrawer />
       <SiteFooter contactUrl={contactUrl} />
     </>
   )

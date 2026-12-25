@@ -50,7 +50,9 @@ export function endSession(
         : { contactUrl: previous?.contactUrl ?? null, inboxCount: 0, owner },
   )
   router?.clearCache()
-  return router?.invalidate().catch(() => undefined)
+  // `sync` waits for the loaders too: a navigation before they finish would
+  // cancel them and keep showing the previous owner's data.
+  return router?.invalidate({ sync: true }).catch(() => undefined)
 }
 
 export function createQueryClient(getRouter?: () => SessionRouter) {

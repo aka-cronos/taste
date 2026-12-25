@@ -16,6 +16,7 @@ import {
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authClient } from '@/lib/auth/client'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
@@ -28,6 +29,9 @@ import { renderRouter, stubBootstrap } from '@/test/router'
 vi.mock('sonner', () => ({
   Toaster: () => null,
   toast: { error: vi.fn(), success: vi.fn() },
+}))
+vi.mock('@/lib/auth/client', () => ({
+  authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() },
 }))
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -84,6 +88,29 @@ afterEach(() => {
   cleanup()
   history?.destroy()
 })
+
+/** Accepts the next sign-out; the server then sees a visitor. */
+function acceptSignOut() {
+  vi.mocked(authClient.signOut).mockImplementationOnce(() => {
+    stubBootstrap({ owner: null })
+    return Promise.resolve({ data: { success: true }, error: null })
+  })
+}
+
+/** Holds the next sign-out open until the returned function accepts it. */
+function holdSignOut() {
+  let accept: (() => void) | undefined
+  vi.mocked(authClient.signOut).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        accept = () => {
+          stubBootstrap({ owner: null })
+          resolve({ data: { success: true }, error: null })
+        }
+      }),
+  )
+  return () => accept?.()
+}
 
 async function openApp(url = '/', signedIn = true) {
   stubBootstrap({
@@ -162,6 +189,113 @@ describe('Settings', () => {
       expect(getAgents).not.toHaveBeenCalled()
     },
   )
+
+  it('signs out from the drawer and returns to the page under it', async () => {
+    acceptSignOut()
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const account = within(await drawer()).getByRole('region', {
+      name: 'Account',
+    })
+    expect(within(account).getByText('owner@example.com')).toBeTruthy()
+    const entries = window.history.length
+    fireEvent.click(within(account).getByRole('button', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    await waitFor(() =>
+      expect(window.location.pathname + window.location.search).toBe(
+        '/?q=poster',
+      ),
+    )
+    expect(router.state.location.search).toEqual({ q: 'poster' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Back does not lead to the closed Settings.
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('leaves a Settings reopened while signing out', async () => {
+    const finishSignOut = holdSignOut()
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(panel.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    await drawer()
+    const entries = window.history.length
+    finishSignOut()
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: 'poster' }),
+    )
+    expect(window.location.pathname + window.location.search).toBe('/?q=poster')
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('stays on the page when Settings closed while signing out', async () => {
+    const finishSignOut = holdSignOut()
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(panel.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const navigate = vi.spyOn(router, 'navigate')
+    finishSignOut()
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Sign in' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
+    expect(navigate).not.toHaveBeenCalled()
+    expect(window.location.pathname + window.location.search).toBe('/?q=poster')
+  })
+
+  it('signs out from the Settings page, which visitors cannot see', async () => {
+    acceptSignOut()
+    await openApp('/settings')
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('owner@example.com')).toBeNull()
+  })
+
+  it('stays open when signing out fails', async () => {
+    vi.mocked(authClient.signOut).mockRejectedValueOnce(new Error('Offline'))
+    await openApp('/')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = await drawer()
+    const button = within(panel).getByRole('button', { name: 'Sign out' })
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Could not sign out. Please try again.',
+      ),
+    )
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false))
+    expect(window.location.pathname).toBe('/settings')
+  })
+
+  it.each([
+    [
+      'Report on GitHub',
+      'https://github.com/aka-cronos/taste/issues/new?template=feedback.yml',
+    ],
+    ['Message on X', 'https://x.com/akacronos'],
+  ])('offers "%s" as feedback, in a new tab', async (name, href) => {
+    await openApp('/settings')
+    const feedback = await screen.findByRole('region', { name: 'Feedback' })
+    const link = within(feedback).getByRole('link', { name })
+    expect(link.getAttribute('href')).toBe(href)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  })
 
   it('explains how to connect the first agent and copies the URL', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)

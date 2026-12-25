@@ -31,6 +31,10 @@ vi.mock('@/lib/auth/client', () => ({
   authClient: { signOut: vi.fn(), signIn: { social: vi.fn() } },
 }))
 
+vi.mock('@/lib/request-origin', () => ({
+  getRequestOrigin: () => 'https://taste.example',
+}))
+
 const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const bootstrap = { contactUrl: 'https://example.com', inboxCount: 2, owner }
 const clients: QueryClient[] = []
@@ -67,6 +71,7 @@ async function setup(loadBootstrap = false) {
   client.setQueryData(['public', 'gallery'], 'public')
   await act(() => router.load())
   render(<RouterProvider router={router} />)
+  fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
   await screen.findByRole('button', { name: 'Sign out' })
   return { client, router }
 }
