@@ -6,7 +6,7 @@ import type {
   ItemType,
   OwnerItem,
 } from '@/lib/items/model'
-import { hostnameOf, mediaKind, normalizeTagName } from '@/lib/items/model'
+import { hostnameOf, normalizeTagName } from '@/lib/items/model'
 import type {
   Condition,
   ItemListInput,
@@ -283,7 +283,6 @@ interface StoredMedia {
   height: number | null
   key: string
   position: number
-  variantsAt: number | null
   width: number | null
 }
 
@@ -393,10 +392,10 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       `json_extract(value, '$.${name}')`
     return db
       .prepare(`INSERT OR REPLACE INTO item_media (item_id, position, file_key,
-        content_type, width, height, content_hash, original_bytes, variants_at)
+        content_type, width, height, content_hash, original_bytes)
       SELECT ?1, ${field('position')}, ${field('key')},
         ${field('contentType')}, ${field('width')}, ${field('height')},
-        ${field('contentHash')}, ${field('bytes')}, ${field('variantsAt')}
+        ${field('contentHash')}, ${field('bytes')}
       FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM items WHERE id = ?1)`)
       .bind(id, JSON.stringify(media))
   }
@@ -452,8 +451,6 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         height: size.height ?? null,
         key,
         position: media.length,
-        // Videos get no lighter versions, so there is nothing to wait for.
-        variantsAt: mediaKind(contentType) === 'video' ? Date.now() : null,
         width: size.width ?? null,
       })
     }
@@ -585,7 +582,7 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
     /**
      * Images whose variants or placeholder are not settled, of one item or of
-     * all, by key after `after`.
+     * all, by key after `after`. Videos get neither, so they never wait.
      */
     async pendingImages({
       after = '',
