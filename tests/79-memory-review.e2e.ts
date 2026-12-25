@@ -9,6 +9,7 @@ import { publishImage } from './support/publish-image'
 
 const owner = { session: 'owner' } as const
 const memoryTab = '/inbox/memories'
+const memoriesPage = '/memories'
 const pendingTab = /^Memories, \d+ waiting$/u
 const inboxLink = /^Inbox/u
 
@@ -159,7 +160,7 @@ test(
         expect(list.getByText(fixtures.label(name))).toHaveCount(0),
       ),
     )
-    await app.open('/settings')
+    await app.open(memoriesPage)
     const published = screen.getByRole('list', 'Published memories')
     await Promise.all(
       proposals.map(name => {
@@ -256,7 +257,7 @@ test(
     await waitForHydration(browser, '[aria-label="Inbox memories"] button')
     await corrected.getByRole('button', 'Publish', { exact: true }).tap()
     await expect(corrected).toHaveCount(0)
-    await app.open('/settings')
+    await app.open(memoriesPage)
     const published = screen.getByRole('list', 'Published memories')
     const entry = published
       .getByRole('listitem')
@@ -267,7 +268,7 @@ test(
 )
 
 test(
-  'Settings has a Taste profile section where the owner adds, edits and deletes memories; manual memories are published immediately.',
+  'A Memories page, linked from the header, is where the owner adds, edits and deletes published memories; manual memories are published immediately. Settings has no memories section.',
   owner,
   async ({ app, browser, screen, fixtures }) => {
     await Promise.all(
@@ -282,10 +283,16 @@ test(
     const newer = fixtures.label('Study 49')
     await browser.setViewport({ width: 390, height: 844 })
     await app.open('/inbox')
-    await waitForHydration(browser, 'a[href="/settings"]')
-    await screen.getByRole('link', 'Settings').tap()
+    const banner = screen.getByRole('banner')
+    const memories = banner.getByRole('link', 'Memories')
+    await expect(memories).toHaveAttribute('href', memoriesPage)
+    await expect(banner.getByRole('link', inboxLink)).toBeVisible()
+    await expect(banner.getByRole('link', 'Collections')).toBeVisible()
+    await waitForHydration(browser, 'header a[href="/memories"]')
+    await memories.tap()
+    await expect(browser).toHaveURL(memoriesPage)
 
-    const profile = screen.getByRole('region', 'Taste profile')
+    const profile = screen.getByRole('main')
     const published = profile.getByRole('list', 'Published memories')
     const field = profile.getByRole('textbox', 'Memory')
     const picker = profile.getByRole('combobox', 'Evidence (optional)')
@@ -321,10 +328,7 @@ test(
     await expect(
       profile.getByText('This memory is already in the taste profile.'),
     ).toBeVisible()
-    await screen
-      .getByRole('dialog', 'Settings')
-      .getByRole('button', 'Close')
-      .tap()
+    await banner.getByRole('link', 'Collections').tap()
     await expect(
       screen.getByRole('alertdialog', 'Discard changes?'),
     ).toBeVisible()
@@ -340,23 +344,34 @@ test(
     await option(newer).tap()
     await save.tap()
     await field.waitFor({ state: 'hidden' })
-    await app.open('/settings')
+    await app.open(memoriesPage)
     await expect(published.getByText(edited)).toBeVisible()
     await expect(published.getByRole('link', newer)).toBeVisible()
     await expect(published.getByRole('link', older)).toHaveCount(0)
 
-    await waitForHydration(
-      browser,
-      '[aria-labelledby="settings-taste-profile"] button',
-    )
+    await waitForHydration(browser, '[aria-label="Published memories"] button')
     await profile.getByRole('button', `Delete ${edited}`).tap()
     await screen
       .getByRole('alertdialog', 'Delete this memory?')
       .getByRole('button', 'Delete')
       .tap()
     await expect(published.getByText(edited)).toHaveCount(0)
-    await app.open('/settings')
+    await app.open(memoriesPage)
     await expect(published.getByText(edited)).toHaveCount(0)
+
+    await waitForHydration(browser, 'a[href="/settings"]')
+    await banner.getByRole('link', 'Settings').tap()
+    const settings = screen.getByRole('dialog', 'Settings')
+    await expect(settings.getByRole('heading', 'Account')).toBeVisible()
+    await expect(settings.getByRole('heading', 'Taste profile')).toHaveCount(0)
+    await expect(settings.getByRole('button', 'Add memory')).toHaveCount(0)
+    await settings.getByRole('button', 'Close').tap()
+    await expect(profile.getByRole('heading', 'Memories')).toBeVisible()
+
+    await app.open('/settings')
+    await expect(screen.getByRole('heading', 'Account')).toBeVisible()
+    await expect(screen.getByRole('heading', 'Taste profile')).toHaveCount(0)
+    await expect(screen.getByRole('button', 'Add memory')).toHaveCount(0)
   },
 )
 
@@ -395,21 +410,27 @@ test(
     await drawer.getByRole('button', 'Close').tap()
     await expect(row(pending)).toBeVisible()
 
-    await app.open('/settings')
-    const settingsEvidence = row(published)
+    await app.open(memoriesPage)
+    await waitForHydration(browser, '[aria-label="Evidence"] a')
+    const publishedEvidence = row(published)
       .getByRole('list', 'Evidence')
       .getByRole('link', image)
-    await expect(settingsEvidence).toBeVisible()
+    await expect(publishedEvidence).toBeVisible()
     await expect(
       browser.locator(`[aria-label="Evidence"] a[href="${path}"] img`),
     ).toBeVisible()
-    await settingsEvidence.tap()
+    await screen.getByRole('button', 'Add memory').tap()
+    const field = screen.getByRole('textbox', 'Memory')
+    const draft = fixtures.label('Draft kept under item')
+    await field.fill(draft)
+    await publishedEvidence.tap()
     await expect(browser).toHaveURL(path)
-    await expect(
-      screen.getByRole('article').getByRole('img', image),
-    ).toBeVisible()
-    await app.back()
-    await expect(settingsEvidence).toBeVisible()
+    await expect(drawer.getByRole('img', image)).toBeVisible()
+    await drawer.getByRole('button', 'Close').tap()
+    await expect(browser).toHaveURL(memoriesPage)
+    await expect(publishedEvidence).toBeVisible()
+    await expect(field).toHaveValue(draft)
+    await screen.getByRole('button', 'Cancel').tap()
   },
 )
 
@@ -423,15 +444,27 @@ test('Only the signed-in owner sees any of this.', async ({
     'Private published study',
     'published',
   )
-  await app.open(memoryTab)
-  await expect(screen.getByRole('heading', 'Page not found')).toBeVisible()
-  await expect(screen.getByText(pending)).toHaveCount(0)
-  await app.open('/settings')
-  await expect(screen.getByRole('heading', 'Page not found')).toBeVisible()
-  await expect(screen.getByText(published)).toHaveCount(0)
+  const expectPrivateRoute = async (route: string) => {
+    await app.open(route)
+    await expect(screen.getByRole('heading', 'Page not found')).toBeVisible()
+    await expect(
+      screen.getByText(pending).or(screen.getByText(published)),
+    ).toHaveCount(0)
+    const response = await fetch(new URL(route, app.baseUrl))
+    expect(response.status).toBe(404)
+    const html = await response.text()
+    expect(html).not.toContain(pending)
+    expect(html).not.toContain(published)
+  }
+  await expectPrivateRoute(memoryTab)
+  await expectPrivateRoute(memoriesPage)
+  await expectPrivateRoute('/settings')
   await app.open('/?settings=true')
   await expect(screen.getByRole('link', 'Settings')).toHaveCount(0)
   await expect(screen.getByRole('link', inboxLink)).toHaveCount(0)
+  await expect(
+    screen.getByRole('banner').getByRole('link', 'Memories'),
+  ).toHaveCount(0)
   await expect(screen.getByRole('dialog', 'Settings')).toHaveCount(0)
   await expect(screen.getByRole('heading', 'Taste profile')).toHaveCount(0)
   await expect(
