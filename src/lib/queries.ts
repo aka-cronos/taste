@@ -6,8 +6,9 @@ import {
 } from '@tanstack/react-query'
 import { getBootstrap } from '@/lib/bootstrap'
 import type { CollectionSort } from '@/lib/collections/model'
-import type { GalleryPage } from '@/lib/items/model'
+import type { GalleryPage, ItemStatus } from '@/lib/items/model'
 import { normalizeGalleryFilters } from '@/lib/items/search'
+import type { MemoryView } from '@/lib/memories/model'
 import { bootstrapKey } from '@/lib/query-client'
 
 async function ownerRequest<T>(
@@ -157,6 +158,30 @@ export const itemCollectionsQuery = (email: string, itemId: string) =>
         }),
       ),
     queryKey: ['owner', email, 'item-collections', itemId],
+  })
+/**
+ * Every memory with a status, newest first, with its evidence. An item deleted
+ * between the two reads is left out, as it is from the stored evidence.
+ */
+export const memoriesQuery = (email: string, status: ItemStatus) =>
+  queryOptions({
+    queryFn: ({ signal, client }): Promise<MemoryView[]> =>
+      ownerRequest(client, email, async () => {
+        const { listMemories, listMemoryEvidence } = await import(
+          '@/lib/memories/server'
+        )
+        const input = { data: { status }, signal }
+        const [memories, items] = await Promise.all([
+          listMemories(input),
+          listMemoryEvidence(input),
+        ])
+        const byId = new Map(items.map(item => [item.id, item]))
+        return memories.map(memory => ({
+          ...memory,
+          evidence: memory.evidence.flatMap(id => byId.get(id) ?? []),
+        }))
+      }),
+    queryKey: ['owner', email, 'memories', status],
   })
 /** The agents connected over MCP, reread whenever they come into view. */
 export const agentsQuery = (email: string) =>

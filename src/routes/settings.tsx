@@ -2,7 +2,7 @@ import { createFileRoute, notFound } from '@tanstack/react-router'
 import { NotFound } from '@/components/not-found'
 import { SettingsContent } from '@/components/settings/settings-content'
 import { useOwner } from '@/lib/auth/use-owner'
-import { agentsQuery } from '@/lib/queries'
+import { agentsQuery, memoriesQuery } from '@/lib/queries'
 
 export const Route = createFileRoute('/settings')({
   // Only the owner has settings; everyone else gets a plain not-found page.
@@ -17,13 +17,17 @@ export const Route = createFileRoute('/settings')({
     if (!context.owner) {
       throw notFound()
     }
-    // The section reports a failed load itself; the page still renders.
-    await context.queryClient
-      .ensureQueryData({
+    // Each section reports a failed load itself; the page still renders.
+    await Promise.allSettled([
+      context.queryClient.ensureQueryData({
         ...agentsQuery(context.owner.email),
         revalidateIfStale: true,
-      })
-      .catch(() => undefined)
+      }),
+      context.queryClient.ensureQueryData({
+        ...memoriesQuery(context.owner.email, 'published'),
+        revalidateIfStale: true,
+      }),
+    ])
   },
   notFoundComponent: () => <NotFound />,
 })

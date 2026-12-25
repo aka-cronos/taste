@@ -1,3 +1,4 @@
+import type { ParsedLocation } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { panelIdentity } from '@/components/gallery/item-panel'
@@ -19,15 +20,21 @@ import {
  * browser to confirm instead. Pending mutations block navigation outright,
  * including filter changes that could remount the form.
  *
+ * `identify` tells where a location puts the form: a navigation that keeps it
+ * the same is let through. By default, the page and its Item panel.
+ *
  * Read dirty state from the form at call time, e.g.
  * `() => form.state.isDirty`.
  */
 export function useDiscardGuard({
   enabled = true,
+  identify = panelIdentity,
   isDirty,
   isBusy = () => false,
 }: {
   enabled?: boolean
+  /** Must keep its identity between renders. */
+  identify?: (location: ParsedLocation) => string
   isDirty: () => boolean
   isBusy?: () => boolean
 }) {
@@ -48,8 +55,8 @@ export function useDiscardGuard({
         }
         if (
           !dirty() ||
-          panelIdentity(router.parseLocation(currentLocation)) ===
-            panelIdentity(router.parseLocation(nextLocation))
+          identify(router.parseLocation(currentLocation)) ===
+            identify(router.parseLocation(nextLocation))
         ) {
           return false
         }
@@ -61,7 +68,7 @@ export function useDiscardGuard({
       },
       enableBeforeUnload: () => busy() || dirty(),
     })
-  }, [enabled, router])
+  }, [enabled, identify, router])
   return {
     /** A navigation is waiting for the owner to decide. */
     blocked: Boolean(pending),

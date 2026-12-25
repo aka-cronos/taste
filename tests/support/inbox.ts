@@ -30,12 +30,12 @@ const inboxTest = (access: InboxAccess) =>
 export const inboxWriterTest = inboxTest('shared')
 
 /**
- * A test that asserts how many items the inbox holds. The count is global to
+ * A test that asserts how many items and memories the inbox holds. The count is global to
  * the run's database, so the test has the inbox to itself.
  */
 export const inboxCountTest = inboxTest('exclusive')
 
-const INBOX_LINK = /^Inbox, \d+ items?$/u
+const INBOX_LINK = /^Inbox, \d+ waiting$/u
 const COUNT = /\d+/u
 
 const headerInboxLink = (screen: Screen, name: RegExp | string) =>
@@ -55,4 +55,4 @@ export const readInboxCount = async (screen: Screen) => {
 
 /** The header's inbox link when it shows exactly `count`. */
 export const inboxLinkWithCount = (screen: Screen, count: number) =>
-  headerInboxLink(screen, `Inbox, ${count} ${count === 1 ? 'item' : 'items'}`)
+  headerInboxLink(screen, `Inbox, ${count} waiting`)

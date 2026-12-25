@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -17,9 +18,19 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
+import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
+import type { Memory } from '@/lib/memories/model'
+import { editMemorySchema, memoryDraftSchema } from '@/lib/memories/model'
+import {
+  createMemory,
+  deleteMemories,
+  editMemory,
+  listMemories,
+  listMemoryEvidence,
+} from '@/lib/memories/server'
 import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
@@ -139,6 +150,11 @@ async function openApp(url = '/', signedIn = true) {
         ...SettingsRoute.options,
         getParentRoute: () => root,
         path: '/settings',
+      }),
+      createRoute({
+        component: () => <h1>Item page</h1>,
+        getParentRoute: () => root,
+        path: '/items/$id',
       }),
     ]),
   })
@@ -377,5 +393,229 @@ describe('Settings', () => {
       'Could not disconnect the agent.',
     )
     expect(screen.getByText('Pending')).toBeTruthy()
+  })
+})
+
+const EMPTY_PROFILE = /Agents propose memories as they curate/u
+
+describe('Taste profile', () => {
+  const WARM = 'Warm palettes'
+  let profile: Memory[]
+
+  function item(id: string, title: string): GalleryItem {
+    return {
+      credit: null,
+      description: '',
+      id,
+      image: null,
+      media: [],
+      note: title,
+      publishedAt: 1,
+      sourceUrl: null,
+      tags: [],
+      title,
+      type: 'note',
+    }
+  }
+  function published(id: string, text: string, evidence: string[]): Memory {
+    return {
+      createdAt: 1,
+      evidence,
+      id,
+      origin: 'manual',
+      publishedAt: 1,
+      status: 'published',
+      text,
+      updatedAt: 1,
+    }
+  }
+
+  beforeEach(() => {
+    profile = [published('warm', WARM, ['poster'])]
+    vi.mocked(listMemories).mockImplementation(() => Promise.resolve(profile))
+    vi.mocked(listMemoryEvidence).mockResolvedValue([
+      { id: 'poster', image: null, label: 'Poster', type: 'note' },
+      { id: 'type', image: null, label: 'Type specimen', type: 'note' },
+    ])
+    vi.mocked(listGallery).mockResolvedValue({
+      items: [item('poster', 'Poster'), item('type', 'Type specimen')],
+      nextCursor: null,
+    })
+    vi.mocked(createMemory).mockImplementation(options => {
+      const { evidence, text } = memoryDraftSchema.parse(options?.data)
+      const memory = published('new', text, evidence)
+      profile = [memory, ...profile]
+      return Promise.resolve(memory)
+    })
+    vi.mocked(editMemory).mockImplementation(options => {
+      const { evidence, id, text } = editMemorySchema.parse(options?.data)
+      const memory = published(id, text, evidence)
+      profile = profile.map(other => (other.id === id ? memory : other))
+      return Promise.resolve(memory)
+    })
+  })
+
+  const section = async () =>
+    within(await screen.findByRole('region', { name: 'Taste profile' }))
+  const write = (text: string) =>
+    fireEvent.change(screen.getByLabelText('Memory'), {
+      target: { value: text },
+    })
+  const texts = async () =>
+    within((await section()).getByRole('list', { name: 'Published memories' }))
+      .getAllByRole('paragraph')
+      .map(({ textContent }) => textContent)
+  async function pick(name: string) {
+    const picker = screen.getByLabelText('Evidence (optional)')
+    act(() => picker.focus())
+    fireEvent.change(picker, { target: { value: name } })
+    fireEvent.keyDown(picker, { key: 'ArrowDown' })
+    await waitFor(() =>
+      expect(listGallery).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { q: name } }),
+      ),
+    )
+    fireEvent.click(await screen.findByRole('option', { name }))
+  }
+
+  it('publishes a memory written by hand, with the evidence picked', async () => {
+    await openApp('/settings')
+    fireEvent.click(
+      (await section()).getByRole('button', { name: 'Add memory' }),
+    )
+    write('Oversized type')
+    await pick('Type specimen')
+    fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
+    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+    expect(createMemory).toHaveBeenCalledExactlyOnceWith({
+      data: { evidence: ['type'], text: 'Oversized type' },
+    })
+    expect(await texts()).toEqual(['Oversized type', WARM])
+    expect(toast.success).toHaveBeenCalledWith('Added to your taste profile.')
+  })
+
+  it('edits text and evidence in place', async () => {
+    await openApp('/settings')
+    fireEvent.click(
+      (await section()).getByRole('button', { name: `Edit ${WARM}` }),
+    )
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Memory').value).toBe(
+      WARM,
+    )
+    write('Muted palettes')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Poster' }))
+    await pick('Type specimen')
+    fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
+    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+    expect(editMemory).toHaveBeenCalledExactlyOnceWith({
+      data: { evidence: ['type'], id: 'warm', text: 'Muted palettes' },
+    })
+    expect(await texts()).toEqual(['Muted palettes'])
+  })
+
+  it('needs a text, and keeps the draft with the reason it was refused', async () => {
+    const refusal = 'This memory is already in the taste profile.'
+    vi.mocked(createMemory).mockResolvedValueOnce({
+      fieldErrors: { text: refusal },
+    })
+    await openApp('/settings')
+    fireEvent.click(
+      (await section()).getByRole('button', { name: 'Add memory' }),
+    )
+    const save = screen.getByRole('button', { name: 'Save memory' })
+    fireEvent.click(save)
+    expect(await screen.findByText('Enter a text.')).toBeTruthy()
+    expect(createMemory).not.toHaveBeenCalled()
+    write(WARM)
+    fireEvent.click(save)
+    expect(await screen.findByText(refusal)).toBeTruthy()
+    write('Warm palettes at night')
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+    expect(createMemory).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the draft when saving fails', async () => {
+    vi.mocked(createMemory).mockRejectedValueOnce(new Error('Offline'))
+    await openApp('/settings')
+    fireEvent.click(
+      (await section()).getByRole('button', { name: 'Add memory' }),
+    )
+    write('Oversized type')
+    const save = screen.getByRole('button', { name: 'Save memory' })
+    fireEvent.click(save)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not save the memory. Please try again.',
+    )
+    await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+  })
+
+  it('deletes a memory only after confirming', async () => {
+    vi.mocked(deleteMemories).mockImplementation(() => {
+      profile = []
+      return Promise.resolve(1)
+    })
+    await openApp('/settings')
+    fireEvent.click(
+      (await section()).getByRole('button', { name: `Delete ${WARM}` }),
+    )
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(deleteMemories).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText(EMPTY_PROFILE)).toBeTruthy()
+    expect(deleteMemories).toHaveBeenCalledWith({ data: { ids: ['warm'] } })
+  })
+
+  it('opens an evidence item from the drawer, and Back returns to Settings', async () => {
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    fireEvent.click(
+      await within(await drawer()).findByRole('link', { name: 'Poster' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Item page' }),
+    ).toBeTruthy()
+    expect(window.location.pathname).toBe('/items/poster')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    router.history.back()
+    expect(await drawer()).toBeTruthy()
+  })
+
+  it('asks before closing Settings loses a draft', async () => {
+    await openApp('/')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(await panel.findByRole('button', { name: 'Add memory' }))
+    write('Oversized type')
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    let dialog = within(
+      await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
+    )
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Memory').value).toBe(
+      'Oversized type',
+    )
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    dialog = within(await screen.findByRole('alertdialog'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('says so when the memories cannot be loaded', async () => {
+    vi.mocked(listMemories).mockRejectedValue(new Error('Offline'))
+    await openApp('/settings')
+    expect((await (await section()).findByRole('alert')).textContent).toBe(
+      'Could not load your memories. Please try again.',
+    )
+  })
+
+  it('asks the server for nothing when a visitor opens Settings', async () => {
+    await openApp('/settings', false)
+    expect(screen.queryByText('Taste profile')).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+    expect(listMemoryEvidence).not.toHaveBeenCalled()
   })
 })

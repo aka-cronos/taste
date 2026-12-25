@@ -1,3 +1,4 @@
+import { INBOX_SELECTION_MAX } from '@/lib/items/edit-input'
 import type {
   GalleryItem,
   GalleryPage,
@@ -33,7 +34,7 @@ import {
  */
 
 /** The most inbox items the owner reviews at once. */
-export const INBOX_PAGE_SIZE = 100
+export const INBOX_PAGE_SIZE = INBOX_SELECTION_MAX
 const DISCARDS_PAGE_SIZE = 200
 const DISCARD_TITLE_MAX = 200
 

@@ -6,12 +6,11 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { Owner } from '@/lib/auth/owner'
-import { itemCountLabel } from '@/lib/items/model'
 
 interface SiteHeaderProps {
   /** Message from a rejected sign-in, shown under the header. */
   authError?: string | null
-  /** Items waiting in the owner's inbox. */
+  /** Items and memories waiting in the owner's inbox. */
   inboxCount?: number
   /** A sign-out is still finishing, so signing in has to wait. */
   isSigningOut?: boolean
@@ -49,7 +48,7 @@ export function SiteHeader({
         {owner ? (
           <>
             <Link
-              aria-label={`Inbox, ${itemCountLabel(inboxCount)}`}
+              aria-label={`Inbox, ${inboxCount} waiting`}
               className={buttonVariants({ variant: 'ghost' })}
               to='/inbox'
             >

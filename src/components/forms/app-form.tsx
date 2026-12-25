@@ -2,6 +2,7 @@ import { createFormHook, createFormHookContexts } from '@tanstack/react-form'
 import { useHydrated } from '@tanstack/react-router'
 import type { ComponentProps, ReactNode } from 'react'
 import { useId, useRef, useState } from 'react'
+import { ItemThumbnail } from '@/components/gallery/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import {
   Combobox,
@@ -9,6 +10,7 @@ import {
   ComboboxChips,
   ComboboxChipsInput,
   ComboboxContent,
+  ComboboxEmpty,
   ComboboxItem,
   ComboboxList,
   ComboboxValue,
@@ -24,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { ItemSummary } from '@/lib/items/model'
 import { normalizeTagName } from '@/lib/items/model'
 
 const { fieldContext, formContext, useFieldContext, useFormContext } =
@@ -346,6 +349,88 @@ function TagsField({
   )
 }
 
+/** Picks up to `max` items from what the caller finds for `query`. */
+function ItemsField({
+  description,
+  disabled = false,
+  empty,
+  label,
+  max,
+  onQueryChange,
+  options,
+  query,
+}: {
+  description?: ReactNode
+  disabled?: boolean
+  /** Shown when nothing matches, or while it loads. */
+  empty: ReactNode
+  label: string
+  max: number
+  onQueryChange: (query: string) => void
+  options: ItemSummary[]
+  query: string
+}) {
+  const control = useFieldControl<ItemSummary[]>()
+  const { value } = control.field.state
+  const anchor = useComboboxAnchor()
+  const isPicked = (item: ItemSummary) => value.some(({ id }) => id === item.id)
+  return (
+    <Frame control={control} description={description} label={label}>
+      <Combobox
+        disabled={disabled}
+        // The caller searches.
+        filter={null}
+        inputValue={query}
+        isItemEqualToValue={(a: ItemSummary, b: ItemSummary) => a.id === b.id}
+        items={options}
+        itemToStringLabel={(item: ItemSummary) => item.label}
+        multiple
+        onInputValueChange={onQueryChange}
+        onValueChange={next => {
+          control.change(next)
+          onQueryChange('')
+        }}
+        value={value}
+      >
+        <ComboboxChips ref={anchor}>
+          <ComboboxValue>
+            {(items: ItemSummary[]) =>
+              items.map(item => (
+                <ComboboxChip
+                  key={item.id}
+                  removeLabel={`Remove ${item.label}`}
+                >
+                  <span className='max-w-40 truncate'>{item.label}</span>
+                </ComboboxChip>
+              ))
+            }
+          </ComboboxValue>
+          <ComboboxChipsInput
+            {...accessibility(control, description)}
+            onBlur={control.field.handleBlur}
+            placeholder='Find an item'
+          />
+        </ComboboxChips>
+        <ComboboxContent anchor={anchor}>
+          <ComboboxEmpty>{empty}</ComboboxEmpty>
+          <ComboboxList>
+            {(item: ItemSummary) => (
+              <ComboboxItem
+                disabled={value.length >= max && !isPicked(item)}
+                key={item.id}
+                value={item}
+              >
+                <ItemThumbnail className='size-8' item={item} />
+                <span className='truncate'>{item.label}</span>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+    </Frame>
+  )
+}
+
 function SubmitButton({
   children,
   disabled,
@@ -372,6 +457,7 @@ function SubmitButton({
 export const { useAppForm } = createFormHook({
   fieldComponents: {
     FileField,
+    ItemsField,
     OptionGroupField,
     SelectField,
     TagsField,
