@@ -58,17 +58,25 @@ export function useReviewSelection() {
   }
 }
 
+/** Where Edit takes an entry: elsewhere, or a form in its row. */
+type ReviewEdit<Entry> =
+  | { link: (entry: Entry) => ReactNode }
+  | {
+      /**
+       * Replaces the entry until it calls `onClose`. One is open at a time, and
+       * the rest waits, so no action takes the entry from under its draft.
+       */
+      form: (entry: Entry, onClose: () => void) => ReactNode
+    }
+
 /**
  * What waits in one inbox tab, with Publish, Discard and Delete for each entry
- * and for the checked ones. Removals ask first. With `form`, entries are
- * edited in place, one at a time; the rest waits, so no action takes the entry
- * from under its draft.
+ * and for the checked ones. Removals ask first.
  */
 export function ReviewList<Entry extends { id: string }>({
   count,
+  edit,
   entries,
-  extraAction,
-  form,
   label,
   labelOf,
   mutationKey,
@@ -79,11 +87,8 @@ export function ReviewList<Entry extends { id: string }>({
 }: {
   /** How many wait in total, which can exceed those listed. */
   count: number
+  edit: ReviewEdit<Entry>
   entries: readonly Entry[]
-  /** One more action for an entry, next to Publish. */
-  extraAction?: (entry: Entry) => ReactNode
-  /** Edits an entry in place of `renderEntry`, until it calls `onClose`. */
-  form?: (entry: Entry, onClose: () => void) => ReactNode
   /** Names the list. */
   label: string
   /** Names an entry. */
@@ -175,7 +180,7 @@ export function ReviewList<Entry extends { id: string }>({
             className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3 outline-none'
             key={entry.id}
             ref={entry.id === editingId ? editedRow : undefined}
-            tabIndex={form ? -1 : undefined}
+            tabIndex={'form' in edit ? -1 : undefined}
           >
             <Checkbox
               aria-label={`Select ${labelOf(entry)}`}
@@ -186,8 +191,8 @@ export function ReviewList<Entry extends { id: string }>({
             />
             {thumbnail?.(entry)}
             <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
-              {form && entry.id === editingId ? (
-                form(entry, closeForm)
+              {'form' in edit && entry.id === editingId ? (
+                edit.form(entry, closeForm)
               ) : (
                 <>
                   {renderEntry(entry)}
@@ -199,8 +204,9 @@ export function ReviewList<Entry extends { id: string }>({
                     >
                       Publish
                     </Button>
-                    {extraAction?.(entry)}
-                    {form ? (
+                    {'link' in edit ? (
+                      edit.link(entry)
+                    ) : (
                       <Button
                         disabled={disabled}
                         onClick={() => setEditingId(entry.id)}
@@ -209,7 +215,7 @@ export function ReviewList<Entry extends { id: string }>({
                       >
                         Edit
                       </Button>
-                    ) : null}
+                    )}
                     <Button
                       disabled={disabled}
                       onClick={() =>

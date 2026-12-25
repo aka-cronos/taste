@@ -71,14 +71,16 @@ export function MemoriesView({ memories }: { memories: MemoryView[] }) {
       ) : (
         <ReviewList
           count={memories.length}
+          edit={{
+            form: (memory, onClose) => (
+              <MemoryForm
+                identify={tabIdentity}
+                memory={memory}
+                onClose={onClose}
+              />
+            ),
+          }}
           entries={memories.slice(0, INBOX_SELECTION_MAX)}
-          form={(memory, onClose) => (
-            <MemoryForm
-              identify={tabIdentity}
-              memory={memory}
-              onClose={onClose}
-            />
-          )}
           label='Inbox memories'
           labelOf={({ text }) => text}
           mutationKey={mutationKey}

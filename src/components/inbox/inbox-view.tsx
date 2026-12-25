@@ -109,19 +109,21 @@ export function InboxView({ count, items }: InboxViewProps) {
       ) : (
         <ReviewList
           count={count}
+          edit={{
+            link: item => (
+              <Link
+                className={buttonVariants({ size: 'sm', variant: 'outline' })}
+                // The form sits below the media on phones.
+                hash='edit'
+                params={{ id: item.id }}
+                search={{ edit: true }}
+                to='/items/$id'
+              >
+                Edit
+              </Link>
+            ),
+          }}
           entries={items}
-          extraAction={item => (
-            <Link
-              className={buttonVariants({ size: 'sm', variant: 'outline' })}
-              // The form sits below the media on phones.
-              hash='edit'
-              params={{ id: item.id }}
-              search={{ edit: true }}
-              to='/items/$id'
-            >
-              Edit
-            </Link>
-          )}
           label='Inbox items'
           labelOf={itemLabel}
           mutationKey={mutationKey}
