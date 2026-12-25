@@ -20,6 +20,6 @@ Sign in as the owner and click `Memories` in the header (an icon on phones).
 
 ## Gotchas
 
-- Leaving the page with an unsaved memory opens `Discard changes?`. An item or Settings opened over the page keeps the draft without asking, and `Cancel` in the form drops it without asking.
+- The form works the same here and in the inbox's Memories tab. Leaving either page with an unsaved memory opens `Discard changes?`. An item or Settings opened over the page keeps the draft without asking, and `Cancel` drops it without asking.
 - The evidence picker offers published items only and matches whole words, like the gallery search. While more items match, its last option is `Show more`, which loads the next page (48 items a page) and keeps the search and the picks.
 - The header link and the inbox tab are both called `Memories`: scope the locator to the `banner` or to the `Inbox views` navigation.

@@ -25,7 +25,6 @@ Sign in as the owner and click `Inbox` in the top header, then switch between `I
 
 ## Gotchas
 
-- Leaving the Memories tab with an unsaved edit opens `Discard changes?`; an item or Settings opened over the tab keeps the draft without asking.
 - Discarding a memory leaves its text blocked for agents. To clean up, add the same text on [`/memories`](memories.md) and delete it there.
 - The owner session comes from the test login at `/test-login`, not Google; see the skill's Drive section.
 - Local Google OAuth sign-in completes only on `http://localhost:3000`–`3009`, the redirect URIs registered with Google; on `127.0.0.1` it stops at `redirect_uri_mismatch`.
