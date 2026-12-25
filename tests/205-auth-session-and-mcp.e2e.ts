@@ -1,11 +1,14 @@
 import { expect } from 'e2e'
 import { z } from 'zod'
-import { waitForHydration } from './support/hydration'
 import {
+  agentRow,
   connectMcpClient,
+  disconnect,
+  expectRevoked,
   listTools,
   mcpClient,
   mcpClientTest,
+  refreshTokens,
 } from './support/mcp'
 
 const refreshedTokenSchema = z.object({
@@ -23,19 +26,9 @@ mcpClientTest(
       'mcp:read offline_access',
       client,
     )
-    const refresh = (token: string) =>
-      fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
-        body: new URLSearchParams({
-          client_id: client.clientId,
-          grant_type: 'refresh_token',
-          refresh_token: token,
-          resource: `${app.baseUrl}/mcp`,
-        }),
-        method: 'POST',
-      })
 
     expect(Boolean(refreshToken)).toBe(true)
-    const response = await refresh(refreshToken ?? '')
+    const response = await refreshTokens(app, client, refreshToken ?? '')
     expect(response.status).toBe(200)
     const tokens = expect(await response.json()).toMatchSchema(
       refreshedTokenSchema,
@@ -44,22 +37,12 @@ mcpClientTest(
     expect(tools.status).toBe(200)
     expect(tools.names).toContain('list_tags')
 
-    await app.open('/settings')
-    const disconnectLabel = `Disconnect ${client.name}`
-    await waitForHydration(browser, `button[aria-label="${disconnectLabel}"]`)
-    await screen.getByRole('button', disconnectLabel).tap()
-    const confirm = screen.getByRole('alertdialog', `${disconnectLabel}?`)
-    await confirm.getByRole('button', 'Disconnect').tap()
-    await expect(confirm).toHaveCount(0)
-    const clientName = screen.getByText(client.name, { exact: true })
-    await expect(clientName).toHaveCount(0)
+    await disconnect({ app, browser, screen }, client)
     await browser.reload()
-    await expect(clientName).toHaveCount(0)
-    expect((await listTools(app, tokens.access_token)).status).toBe(401)
-    const revokedRefresh = await refresh(tokens.refresh_token)
-    expect(revokedRefresh.status).toBe(400)
-    expect(await revokedRefresh.json()).toMatchSchema(
-      z.object({ error: z.literal('invalid_grant') }),
-    )
+    await expect(agentRow(screen, client)).toHaveCount(0)
+    await expectRevoked(app, client, {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+    })
   },
 )
