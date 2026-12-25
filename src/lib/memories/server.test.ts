@@ -16,7 +16,6 @@ import { addItem, fakeBucket } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 import { callUnchecked } from '@/test/server-functions'
 
-vi.unmock('@/lib/memories/server')
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
 )

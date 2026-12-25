@@ -48,16 +48,17 @@ describe('SiteHeader', () => {
     expect(inbox.textContent).toBe('Inbox3')
   })
 
-  it('links only the owner to the collections', async () => {
+  it.each([
+    ['Collections', '/collections'],
+    ['Memories', '/memories'],
+  ])('links only the owner to %s', async (name, href) => {
     const { unmount } = await renderWithRouter(
       <SiteHeader onSignIn={noop} owner={null} />,
     )
-    expect(screen.queryByRole('link', { name: 'Collections' })).toBeNull()
+    expect(screen.queryByRole('link', { name })).toBeNull()
     unmount()
     await renderWithRouter(<SiteHeader onSignIn={noop} owner={owner} />)
-    expect(
-      screen.getByRole('link', { name: 'Collections' }).getAttribute('href'),
-    ).toBe('/collections')
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href)
   })
 
   it('hides the badge when the inbox is empty', async () => {

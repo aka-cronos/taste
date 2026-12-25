@@ -8,7 +8,6 @@ import {
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
-  act,
   cleanup,
   fireEvent,
   screen,
@@ -17,21 +16,10 @@ import {
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
 import { authClient } from '@/lib/auth/client'
-import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
-import type { Memory } from '@/lib/memories/model'
-import { editMemorySchema, memoryDraftSchema } from '@/lib/memories/model'
-import {
-  createMemory,
-  deleteMemories,
-  editMemory,
-  listMemories,
-  listMemoryEvidence,
-} from '@/lib/memories/server'
 import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
@@ -152,11 +140,6 @@ async function openApp(url = '/', signedIn = true) {
         getParentRoute: () => root,
         path: '/settings',
       }),
-      createRoute({
-        component: () => <h1>Item page</h1>,
-        getParentRoute: () => root,
-        path: '/items/$id',
-      }),
     ]),
   })
   setupRouterSsrQueryIntegration({ queryClient, router })
@@ -193,6 +176,12 @@ describe('Settings', () => {
     expect(screen.getByRole('list', { name: 'Connected agents' })).toBeTruthy()
     expect(screen.getByLabelText('MCP URL')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
+    // Memories have their own page.
+    expect(
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map(({ textContent }) => textContent),
+    ).toEqual(['Account', 'Agents', 'Feedback'])
   })
 
   it.each(['/settings', '/?settings=true'])(
@@ -394,337 +383,5 @@ describe('Settings', () => {
       'Could not disconnect the agent.',
     )
     expect(screen.getByText('Pending')).toBeTruthy()
-  })
-})
-
-const EMPTY_PROFILE = /Agents propose memories as they curate/u
-
-describe('Taste profile', () => {
-  const WARM = 'Warm palettes'
-  let profile: Memory[]
-
-  function item(id: string, title: string): GalleryItem {
-    return {
-      credit: null,
-      description: '',
-      id,
-      image: null,
-      media: [],
-      note: title,
-      publishedAt: 1,
-      sourceUrl: null,
-      tags: [],
-      title,
-      type: 'note',
-    }
-  }
-  function published(id: string, text: string, evidence: string[]): Memory {
-    return {
-      createdAt: 1,
-      evidence,
-      id,
-      origin: 'manual',
-      publishedAt: 1,
-      status: 'published',
-      text,
-      updatedAt: 1,
-    }
-  }
-
-  beforeEach(() => {
-    profile = [published('warm', WARM, ['poster'])]
-    vi.mocked(listMemories).mockImplementation(() => Promise.resolve(profile))
-    vi.mocked(listMemoryEvidence).mockResolvedValue([
-      { id: 'poster', image: null, label: 'Poster', type: 'note' },
-      { id: 'type', image: null, label: 'Type specimen', type: 'note' },
-    ])
-    vi.mocked(listGallery).mockResolvedValue({
-      items: [item('poster', 'Poster'), item('type', 'Type specimen')],
-      nextCursor: null,
-    })
-    vi.mocked(createMemory).mockImplementation(options => {
-      const { evidence, text } = memoryDraftSchema.parse(options?.data)
-      const memory = published('new', text, evidence)
-      profile = [memory, ...profile]
-      return Promise.resolve(memory)
-    })
-    vi.mocked(editMemory).mockImplementation(options => {
-      const { evidence, id, text } = editMemorySchema.parse(options?.data)
-      const memory = published(id, text, evidence)
-      profile = profile.map(other => (other.id === id ? memory : other))
-      return Promise.resolve(memory)
-    })
-  })
-
-  const section = async () =>
-    within(await screen.findByRole('region', { name: 'Taste profile' }))
-  const write = (text: string) =>
-    fireEvent.change(screen.getByLabelText('Memory'), {
-      target: { value: text },
-    })
-  const texts = async () =>
-    within((await section()).getByRole('list', { name: 'Published memories' }))
-      .getAllByRole('paragraph')
-      .map(({ textContent }) => textContent)
-  async function pick(name: string) {
-    const picker = screen.getByLabelText('Evidence (optional)')
-    act(() => picker.focus())
-    fireEvent.change(picker, { target: { value: name } })
-    fireEvent.keyDown(picker, { key: 'ArrowDown' })
-    await waitFor(() =>
-      expect(listGallery).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { q: name } }),
-      ),
-    )
-    fireEvent.click(await screen.findByRole('option', { name }))
-  }
-
-  it('publishes a memory written by hand, with the evidence picked', async () => {
-    await openApp('/settings')
-    fireEvent.click(
-      (await section()).getByRole('button', { name: 'Add memory' }),
-    )
-    write('Oversized type')
-    await pick('Type specimen')
-    fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
-    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
-    expect(createMemory).toHaveBeenCalledExactlyOnceWith({
-      data: { evidence: ['type'], text: 'Oversized type' },
-    })
-    expect(await texts()).toEqual(['Oversized type', WARM])
-    expect(toast.success).toHaveBeenCalledWith('Added to your taste profile.')
-  })
-
-  describe('with more matches than one page of the gallery', () => {
-    const inputSchema = z.object({
-      cursor: z.string().optional(),
-      q: z.string().optional(),
-    })
-    const nextPageRequests = () =>
-      vi
-        .mocked(listGallery)
-        .mock.calls.map(([options]) => inputSchema.parse(options?.data))
-        .filter(({ cursor }) => cursor)
-    const picker = () =>
-      screen.getByLabelText<HTMLInputElement>('Evidence (optional)')
-    const more = () => screen.findByRole('option', { name: 'Show more' })
-
-    beforeEach(() => {
-      vi.mocked(listGallery).mockImplementation(options => {
-        const { cursor, q } = inputSchema.parse(options?.data)
-        if (q !== 'poster') {
-          return Promise.resolve({
-            items: [item('type', 'Type specimen')],
-            nextCursor: null,
-          })
-        }
-        return Promise.resolve(
-          cursor
-            ? { items: [item('old', 'Old poster')], nextCursor: null }
-            : { items: [item('poster', 'Poster')], nextCursor: 'page-2' },
-        )
-      })
-    })
-
-    async function search() {
-      await openApp('/settings')
-      fireEvent.click(
-        (await section()).getByRole('button', { name: 'Add memory' }),
-      )
-      write('Oversized type')
-      await pick('Type specimen')
-      act(() => picker().focus())
-      fireEvent.change(picker(), { target: { value: 'poster' } })
-      fireEvent.keyDown(picker(), { key: 'ArrowDown' })
-      await more()
-    }
-
-    it('reaches the next page by keyboard, keeping the search and the picks', async () => {
-      await search()
-      // The first option is highlighted when the list opens.
-      fireEvent.keyDown(picker(), { key: 'ArrowDown' })
-      await waitFor(async () =>
-        expect(picker().getAttribute('aria-activedescendant')).toBe(
-          (await more()).id,
-        ),
-      )
-      fireEvent.keyDown(picker(), { key: 'Enter' })
-
-      const old = await screen.findByRole('option', { name: 'Old poster' })
-      expect(screen.getByRole('option', { name: 'Poster' })).toBeTruthy()
-      expect(screen.queryByRole('option', { name: 'Show more' })).toBeNull()
-      expect(picker().value).toBe('poster')
-      // The open list hides the picks from assistive technology.
-      expect(
-        screen.getByRole('button', {
-          hidden: true,
-          name: 'Remove Type specimen',
-        }),
-      ).toBeTruthy()
-      // The first new item takes the place, and the highlight, of the button.
-      expect(picker().getAttribute('aria-activedescendant')).toBe(old.id)
-
-      fireEvent.keyDown(picker(), { key: 'Enter' })
-      await screen.findByRole('button', { name: 'Remove Old poster' })
-      fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
-      await waitFor(() =>
-        expect(createMemory).toHaveBeenCalledExactlyOnceWith({
-          data: { evidence: ['type', 'old'], text: 'Oversized type' },
-        }),
-      )
-    })
-
-    it('asks for a page once while it loads, and again after it fails', async () => {
-      await search()
-      let fail: (() => void) | undefined
-      vi.mocked(listGallery).mockImplementationOnce(
-        () =>
-          new Promise((_resolve, reject) => {
-            fail = () => reject(new Error('Offline'))
-          }),
-      )
-      fireEvent.click(await more())
-      fireEvent.click(await screen.findByRole('option', { name: 'Loading…' }))
-      expect(nextPageRequests()).toEqual([{ cursor: 'page-2', q: 'poster' }])
-
-      act(() => fail?.())
-      expect((await screen.findByRole('alert')).textContent).toBe(
-        'Could not load more items. Try again.',
-      )
-      expect(screen.getByRole('option', { name: 'Poster' })).toBeTruthy()
-      expect(picker().value).toBe('poster')
-
-      fireEvent.click(await more())
-      expect(
-        await screen.findByRole('option', { name: 'Old poster' }),
-      ).toBeTruthy()
-      expect(nextPageRequests()).toHaveLength(2)
-      expect(screen.queryByRole('alert')).toBeNull()
-    })
-  })
-
-  it('edits text and evidence in place', async () => {
-    await openApp('/settings')
-    fireEvent.click(
-      (await section()).getByRole('button', { name: `Edit ${WARM}` }),
-    )
-    expect(screen.getByLabelText<HTMLTextAreaElement>('Memory').value).toBe(
-      WARM,
-    )
-    write('Muted palettes')
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Poster' }))
-    await pick('Type specimen')
-    fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
-    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
-    expect(editMemory).toHaveBeenCalledExactlyOnceWith({
-      data: { evidence: ['type'], id: 'warm', text: 'Muted palettes' },
-    })
-    expect(await texts()).toEqual(['Muted palettes'])
-  })
-
-  it('needs a text, and keeps the draft with the reason it was refused', async () => {
-    const refusal = 'This memory is already in the taste profile.'
-    vi.mocked(createMemory).mockResolvedValueOnce({
-      fieldErrors: { text: refusal },
-    })
-    await openApp('/settings')
-    fireEvent.click(
-      (await section()).getByRole('button', { name: 'Add memory' }),
-    )
-    const save = screen.getByRole('button', { name: 'Save memory' })
-    fireEvent.click(save)
-    expect(await screen.findByText('Enter a text.')).toBeTruthy()
-    expect(createMemory).not.toHaveBeenCalled()
-    write(WARM)
-    fireEvent.click(save)
-    expect(await screen.findByText(refusal)).toBeTruthy()
-    write('Warm palettes at night')
-    fireEvent.click(save)
-    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
-    expect(createMemory).toHaveBeenCalledTimes(2)
-  })
-
-  it('keeps the draft when saving fails', async () => {
-    vi.mocked(createMemory).mockRejectedValueOnce(new Error('Offline'))
-    await openApp('/settings')
-    fireEvent.click(
-      (await section()).getByRole('button', { name: 'Add memory' }),
-    )
-    write('Oversized type')
-    const save = screen.getByRole('button', { name: 'Save memory' })
-    fireEvent.click(save)
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Could not save the memory. Please try again.',
-    )
-    await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false))
-    fireEvent.click(save)
-    await waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
-  })
-
-  it('deletes a memory only after confirming', async () => {
-    vi.mocked(deleteMemories).mockImplementation(() => {
-      profile = []
-      return Promise.resolve(1)
-    })
-    await openApp('/settings')
-    fireEvent.click(
-      (await section()).getByRole('button', { name: `Delete ${WARM}` }),
-    )
-    const dialog = within(await screen.findByRole('alertdialog'))
-    expect(deleteMemories).not.toHaveBeenCalled()
-    fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByText(EMPTY_PROFILE)).toBeTruthy()
-    expect(deleteMemories).toHaveBeenCalledWith({ data: { ids: ['warm'] } })
-  })
-
-  it('opens an evidence item from the drawer, and Back returns to Settings', async () => {
-    const router = await openApp('/?q=poster')
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
-    fireEvent.click(
-      await within(await drawer()).findByRole('link', { name: 'Poster' }),
-    )
-    expect(
-      await screen.findByRole('heading', { name: 'Item page' }),
-    ).toBeTruthy()
-    expect(window.location.pathname).toBe('/items/poster')
-    expect(screen.queryByRole('dialog')).toBeNull()
-    router.history.back()
-    expect(await drawer()).toBeTruthy()
-  })
-
-  it('asks before closing Settings loses a draft', async () => {
-    await openApp('/')
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
-    const panel = within(await drawer())
-    fireEvent.click(await panel.findByRole('button', { name: 'Add memory' }))
-    write('Oversized type')
-    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
-    let dialog = within(
-      await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
-    )
-    fireEvent.click(dialog.getByRole('button', { name: 'Keep editing' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(screen.getByLabelText<HTMLTextAreaElement>('Memory').value).toBe(
-      'Oversized type',
-    )
-    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
-    dialog = within(await screen.findByRole('alertdialog'))
-    fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  })
-
-  it('says so when the memories cannot be loaded', async () => {
-    vi.mocked(listMemories).mockRejectedValue(new Error('Offline'))
-    await openApp('/settings')
-    expect((await (await section()).findByRole('alert')).textContent).toBe(
-      'Could not load your memories. Please try again.',
-    )
-  })
-
-  it('asks the server for nothing when a visitor opens Settings', async () => {
-    await openApp('/settings', false)
-    expect(screen.queryByText('Taste profile')).toBeNull()
-    expect(listMemories).not.toHaveBeenCalled()
-    expect(listMemoryEvidence).not.toHaveBeenCalled()
   })
 })

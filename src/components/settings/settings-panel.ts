@@ -1,4 +1,3 @@
-import type { ParsedLocation } from '@tanstack/react-router'
 import { useRouter, useSearch } from '@tanstack/react-router'
 import { z } from 'zod'
 
@@ -12,14 +11,6 @@ type SettingsSearch = z.output<typeof settingsSearchSchema>
 
 function isSettingsOpen(search: unknown) {
   return Boolean(settingsSearchSchema.parse(search).settings)
-}
-
-/**
- * Identifies where a location shows Settings, for a form in it: the page, or
- * the drawer over one.
- */
-export function settingsIdentity({ pathname, search }: ParsedLocation) {
-  return JSON.stringify([pathname, isSettingsOpen(search)])
 }
 
 /**

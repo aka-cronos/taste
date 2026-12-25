@@ -38,6 +38,15 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
 )
+vi.mock('@/lib/memories/server', () => ({
+  createMemory: vi.fn(),
+  deleteMemories: vi.fn(),
+  discardMemories: vi.fn(),
+  editMemory: vi.fn(),
+  listMemories: vi.fn(),
+  listMemoryEvidence: vi.fn(),
+  publishMemories: vi.fn(),
+}))
 vi.mock('@/lib/items/inbox-server', () => ({
   deleteInbox: vi.fn(),
   discardInbox: vi.fn(),
@@ -63,7 +72,7 @@ const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const WARM = 'Warm palettes with one accent'
 const TYPE = 'Oversized type'
 const DISCARD_COPY =
-  /Taste remembers the text so agents won't propose it again/u
+  /Taste remembers the text so agents won't propose it again\. You can undo that by adding it yourself on the Memories page/u
 const DELETE_COPY =
   /Taste does not remember it, so agents may propose it again/u
 const EMPTY_COPY = /Agents propose memories as they curate/u
@@ -150,6 +159,7 @@ async function openMemories(signedIn: Owner | null = owner) {
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: '/' }),
       createRoute({ getParentRoute: () => root, path: '/items/$id' }),
+      createRoute({ getParentRoute: () => root, path: '/memories' }),
       createRoute({ getParentRoute: () => root, path: '/inbox' }),
       createRoute({ getParentRoute: () => root, path: '/inbox/discarded' }),
       createRoute({
@@ -403,6 +413,9 @@ it('explains where memories come from when none wait', async () => {
   stored = []
   await openMemories()
   expect(screen.getByText(EMPTY_COPY)).toBeTruthy()
+  expect(
+    screen.getByRole('link', { name: 'add your own' }).getAttribute('href'),
+  ).toBe('/memories')
   expect(screen.queryByRole('button', { name: 'Publish selected' })).toBeNull()
 })
 

@@ -1,4 +1,4 @@
-import type { ParsedLocation } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
 import type { ReviewSubject } from '@/components/inbox/inbox-actions'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
@@ -35,13 +35,10 @@ const memoryReview: ReviewSubject = {
         : 'Permanently deletes the memories. Taste does not remember them, so agents may propose them again.',
     discard: one =>
       one
-        ? "Deletes the memory. Taste remembers the text so agents won't propose it again. You can undo that by adding it yourself in Settings."
-        : "Deletes the memories. Taste remembers their texts so agents won't propose them again. You can undo that by adding them yourself in Settings.",
+        ? "Deletes the memory. Taste remembers the text so agents won't propose it again. You can undo that by adding it yourself on the Memories page."
+        : "Deletes the memories. Taste remembers their texts so agents won't propose them again. You can undo that by adding them yourself on the Memories page.",
   },
 }
-
-/** The tab stays under an open item or Settings, and so does a draft in it. */
-const tabIdentity = ({ pathname }: ParsedLocation) => pathname
 
 /** The memories agents proposed, for the owner to edit, publish or remove. */
 export function MemoriesView({ memories }: { memories: MemoryView[] }) {
@@ -66,18 +63,15 @@ export function MemoriesView({ memories }: { memories: MemoryView[] }) {
       {memories.length === 0 ? (
         <ReviewEmpty title='No memories to review.'>
           Agents propose memories as they curate, and they wait here for you.
-          You can also add your own in Settings, under Taste profile.
+          You can also <Link to='/memories'>add your own</Link> on the Memories
+          page.
         </ReviewEmpty>
       ) : (
         <ReviewList
           count={memories.length}
           edit={{
             form: (memory, onClose) => (
-              <MemoryForm
-                identify={tabIdentity}
-                memory={memory}
-                onClose={onClose}
-              />
+              <MemoryForm memory={memory} onClose={onClose} />
             ),
           }}
           entries={memories.slice(0, INBOX_SELECTION_MAX)}
@@ -95,7 +89,7 @@ export function MemoriesView({ memories }: { memories: MemoryView[] }) {
                   origin={origin}
                 />
               </div>
-              <MemoryEvidence items={evidence} opens='panel' />
+              <MemoryEvidence items={evidence} />
             </>
           )}
           selection={selection}

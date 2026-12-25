@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as MemoriesRouteImport } from './routes/memories'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TestLoginRouteImport } from './routes/test-login'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
@@ -39,6 +40,11 @@ const InboxRoute = InboxRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MemoriesRoute = MemoriesRouteImport.update({
+  id: '/memories',
+  path: '/memories',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -111,6 +117,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -204,6 +215,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -223,6 +235,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   InboxRoute: typeof InboxRoute
   McpRoute: typeof McpRoute
+  MemoriesRoute: typeof MemoriesRoute
   SettingsRoute: typeof SettingsRoute
   TestLoginRoute: typeof TestLoginRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
@@ -259,6 +272,13 @@ declare module '@tanstack/react-router' {
       path: '/mcp'
       fullPath: '/mcp'
       preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/memories': {
+      id: '/memories'
+      path: '/memories'
+      fullPath: '/memories'
+      preLoaderRoute: typeof MemoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -359,6 +379,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   InboxRoute: InboxRoute,
   McpRoute: McpRoute,
+  MemoriesRoute: MemoriesRoute,
   SettingsRoute: SettingsRoute,
   TestLoginRoute: TestLoginRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,

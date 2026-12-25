@@ -30,6 +30,9 @@ const PICKER_EMPTY = {
   success: 'No items found. Search by whole words.',
 }
 
+/** An item or Settings opened over the page keeps it, and the draft in it. */
+const pageIdentity = ({ pathname }: ParsedLocation) => pathname
+
 /** The draft, with the items themselves so the form can show them. */
 const memoryFormSchema = z.object({
   evidence: z.array(z.custom<ItemSummary>()).max(MEMORY_EVIDENCE_MAX),
@@ -74,15 +77,12 @@ function useItemSearch() {
 
 /**
  * Writes a memory, or edits `memory` in place; its status stays. Leaving the
- * form's host with unsaved changes asks first.
+ * page with unsaved changes asks first.
  */
 export function MemoryForm({
-  identify,
   memory,
   onClose,
 }: {
-  /** Tells where a location puts the form; see `useDiscardGuard`. */
-  identify: (location: ParsedLocation) => string
   memory?: MemoryView
   /** The memory was saved, or the owner canceled. */
   onClose: () => void
@@ -124,7 +124,7 @@ export function MemoryForm({
     },
   })
   const guard = useDiscardGuard({
-    identify,
+    identify: pageIdentity,
     isBusy: () => form.state.isSubmitting,
     isDirty: () => form.state.isDirty,
   })
