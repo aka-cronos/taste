@@ -84,11 +84,11 @@ const FAILED: Record<InboxAction, string> = {
 export function useInboxAction({
   mutationKey,
   onDone,
-  subject = itemReview,
+  subject,
 }: {
   mutationKey: readonly unknown[]
   onDone: (action: InboxAction, ids: string[]) => unknown
-  subject?: ReviewSubject
+  subject: ReviewSubject
 }) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
@@ -134,7 +134,7 @@ export function InboxRemovalDialog({
   onCancel,
   onConfirm,
   open,
-  subject = itemReview,
+  subject,
 }: {
   action: InboxRemoval
   /** The removal is running: the dialog stays open until it settles. */
@@ -144,7 +144,7 @@ export function InboxRemovalDialog({
   onCancel: () => void
   onConfirm: () => void
   open: boolean
-  subject?: ReviewSubject
+  subject: ReviewSubject
 }) {
   const labels = REMOVAL_LABELS[action]
   return (
