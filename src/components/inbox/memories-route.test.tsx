@@ -14,14 +14,16 @@ import {
   within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { inboxSelectionSchema } from '@/lib/items/edit-input'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import type { Memory } from '@/lib/memories/model'
+import { editMemorySchema } from '@/lib/memories/model'
 import {
   deleteMemories,
   discardMemories,
+  editMemory,
   listMemories,
   listMemoryEvidence,
   publishMemories,
@@ -48,7 +50,10 @@ vi.mock('@/lib/items/manage-server', () => ({
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
-vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
+vi.mock('@/lib/items/server', () => ({
+  getGalleryItem: vi.fn(),
+  listGallery: vi.fn(() => Promise.resolve({ items: [], nextCursor: null })),
+}))
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
@@ -104,6 +109,12 @@ beforeEach(() => {
   vi.mocked(publishMemories).mockImplementation(removeSelected)
   vi.mocked(discardMemories).mockImplementation(removeSelected)
   vi.mocked(deleteMemories).mockImplementation(removeSelected)
+  vi.mocked(editMemory).mockImplementation(options => {
+    const { evidence, id, text } = editMemorySchema.parse(options?.data)
+    const edited = pending(id, text, evidence)
+    stored = stored.map(memory => (memory.id === id ? edited : memory))
+    return Promise.resolve(edited)
+  })
   vi.mocked(getOwnerTags).mockResolvedValue([])
   vi.mocked(getOwnerItem).mockResolvedValue(
     ownerItemFor({
@@ -254,6 +265,138 @@ it('lists as many as one action can take, and says how many wait', async () => {
   expect(screen.queryByText('Memory 100')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Publish selected' }))
   expect(await screen.findByText('Memory 100')).toBeTruthy()
+})
+
+describe('editing a memory before publishing it', () => {
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Memory')
+  const write = (text: string) =>
+    fireEvent.change(field(), { target: { value: text } })
+  const button = (name: string) =>
+    screen.getByRole<HTMLButtonElement>('button', { name })
+  const edit = (text: string) =>
+    fireEvent.click(row(text).getByRole('button', { name: 'Edit' }))
+  const closed = () =>
+    waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+
+  it('changes its text and evidence, and leaves it waiting', async () => {
+    await openMemories()
+    edit(WARM)
+    expect(field().value).toBe(WARM)
+    expect(document.activeElement).toBe(field())
+    write('Muted palettes')
+    fireEvent.click(button('Remove Poster'))
+    fireEvent.click(button('Save memory'))
+    await closed()
+    expect(editMemory).toHaveBeenCalledExactlyOnceWith({
+      data: { evidence: ['note'], id: 'a', text: 'Muted palettes' },
+    })
+    const edited = row('Muted palettes')
+    expect(edited.getByRole('button', { name: 'Publish' })).toBeTruthy()
+    expect(
+      edited.getAllByRole('link').map(link => link.getAttribute('aria-label')),
+    ).toEqual(['A note'])
+    expect(document.activeElement?.contains(screen.getByText(TYPE))).toBe(false)
+    expect(
+      document.activeElement?.contains(screen.getByText('Muted palettes')),
+    ).toBe(true)
+    expect(publishMemories).not.toHaveBeenCalled()
+  })
+
+  it('holds the review actions while the form is open', async () => {
+    await openMemories()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    edit(WARM)
+    // Publishing now would send agents the text being corrected.
+    expect(button('Publish selected').disabled).toBe(true)
+    expect(button('Discard selected').disabled).toBe(true)
+    expect(button('Delete selected').disabled).toBe(true)
+    const other = row(TYPE)
+    for (const name of ['Publish', 'Edit', 'Discard', 'Delete']) {
+      expect(
+        other.getByRole<HTMLButtonElement>('button', { name }).disabled,
+      ).toBe(true)
+    }
+    fireEvent.click(button('Cancel'))
+    await closed()
+    expect(screen.getByText(WARM)).toBeTruthy()
+    expect(editMemory).not.toHaveBeenCalled()
+    expect(screen.getByText('2 selected')).toBeTruthy()
+    expect(button('Publish selected').disabled).toBe(false)
+  })
+
+  it('cannot start while an action runs', async () => {
+    vi.mocked(publishMemories).mockReturnValue(new Promise(() => undefined))
+    await openMemories()
+    fireEvent.click(row(WARM).getByRole('button', { name: 'Publish' }))
+    await waitFor(() =>
+      expect(
+        row(WARM).getByRole<HTMLButtonElement>('button', { name: 'Edit' })
+          .disabled,
+      ).toBe(true),
+    )
+  })
+
+  it.each(['text', 'evidence'] as const)(
+    'says why the %s was refused, and keeps the draft',
+    async name => {
+      const refusal = `The ${name} was refused.`
+      vi.mocked(editMemory).mockResolvedValueOnce({
+        fieldErrors: { [name]: refusal },
+      })
+      await openMemories()
+      edit(WARM)
+      write('Muted palettes')
+      fireEvent.click(button('Save memory'))
+      const reason = await screen.findByText(refusal)
+      const control =
+        name === 'text' ? field() : screen.getByLabelText('Evidence (optional)')
+      expect(control.getAttribute('aria-invalid')).toBe('true')
+      expect(control.getAttribute('aria-describedby')).toContain(
+        reason.closest('[id]')?.id,
+      )
+      expect(field().value).toBe('Muted palettes')
+    },
+  )
+
+  it('asks before leaving the tab loses the draft', async () => {
+    const router = await openMemories()
+    edit(WARM)
+    write('Muted palettes')
+    const leave = () =>
+      fireEvent.click(screen.getByRole('link', { name: 'Discarded' }))
+    leave()
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Discard changes?',
+    })
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Keep editing' }),
+    )
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(router.state.location.pathname).toBe('/inbox/memories')
+    expect(field().value).toBe('Muted palettes')
+    leave()
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Discard',
+      }),
+    )
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/inbox/discarded'),
+    )
+  })
+
+  it('keeps the draft under an evidence item, without asking', async () => {
+    stored = [pending('a', WARM), pending('b', TYPE, ['poster'])]
+    await openMemories()
+    edit(WARM)
+    write('Muted palettes')
+    fireEvent.click(screen.getByRole('link', { name: 'Poster' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Poster' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(field().value).toBe('Muted palettes')
+  })
 })
 
 it('explains where memories come from when none wait', async () => {

@@ -1,3 +1,4 @@
+import type { ParsedLocation } from '@tanstack/react-router'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
 import type { ReviewSubject } from '@/components/inbox/inbox-actions'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
@@ -7,6 +8,7 @@ import {
   useReviewSelection,
 } from '@/components/inbox/review-list'
 import { MemoryEvidence } from '@/components/memories/memory-evidence'
+import { MemoryForm } from '@/components/memories/memory-form'
 import { INBOX_SELECTION_MAX } from '@/lib/items/edit-input'
 import type { MemoryView } from '@/lib/memories/model'
 import { memoryCountLabel } from '@/lib/memories/model'
@@ -38,7 +40,10 @@ const memoryReview: ReviewSubject = {
   },
 }
 
-/** The memories agents proposed, for the owner to publish or remove. */
+/** The tab stays under an open item or Settings, and so does a draft in it. */
+const tabIdentity = ({ pathname }: ParsedLocation) => pathname
+
+/** The memories agents proposed, for the owner to edit, publish or remove. */
 export function MemoriesView({ memories }: { memories: MemoryView[] }) {
   const selection = useReviewSelection()
   return (
@@ -67,6 +72,13 @@ export function MemoriesView({ memories }: { memories: MemoryView[] }) {
         <ReviewList
           count={memories.length}
           entries={memories.slice(0, INBOX_SELECTION_MAX)}
+          form={(memory, onClose) => (
+            <MemoryForm
+              identify={tabIdentity}
+              memory={memory}
+              onClose={onClose}
+            />
+          )}
           label='Inbox memories'
           labelOf={({ text }) => text}
           mutationKey={mutationKey}

@@ -3,6 +3,7 @@ import {
   useInfiniteQuery,
   useMutation,
 } from '@tanstack/react-query'
+import type { ParsedLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -11,7 +12,6 @@ import {
   DiscardChangesDialog,
   useDiscardGuard,
 } from '@/components/gallery/discard-changes'
-import { settingsIdentity } from '@/components/settings/settings-panel'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
 import { useDebounced } from '@/hooks/use-debounced'
@@ -73,13 +73,16 @@ function useItemSearch() {
 }
 
 /**
- * Writes a memory, or edits `memory` in place. Leaving Settings with unsaved
- * changes asks first.
+ * Writes a memory, or edits `memory` in place; its status stays. Leaving the
+ * form's host with unsaved changes asks first.
  */
 export function MemoryForm({
+  identify,
   memory,
   onClose,
 }: {
+  /** Tells where a location puts the form; see `useDiscardGuard`. */
+  identify: (location: ParsedLocation) => string
   memory?: MemoryView
   /** The memory was saved, or the owner canceled. */
   onClose: () => void
@@ -121,7 +124,7 @@ export function MemoryForm({
     },
   })
   const guard = useDiscardGuard({
-    identify: settingsIdentity,
+    identify,
     isBusy: () => form.state.isSubmitting,
     isDirty: () => form.state.isDirty,
   })

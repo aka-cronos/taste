@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmAction } from '@/components/confirm-action'
 import { MemoryEvidence } from '@/components/memories/memory-evidence'
-import { MemoryForm } from '@/components/settings/memory-form'
+import { MemoryForm } from '@/components/memories/memory-form'
+import { settingsIdentity } from '@/components/settings/settings-panel'
 import { Button } from '@/components/ui/button'
 import type { MemoryView } from '@/lib/memories/model'
 import { deleteMemories } from '@/lib/memories/server'
@@ -68,7 +69,7 @@ export function TasteProfileSection({ email }: { email: string }) {
         </p>
       </div>
       {isWriting && !form?.memoryId ? (
-        <MemoryForm onClose={closeForm} />
+        <MemoryForm identify={settingsIdentity} onClose={closeForm} />
       ) : (
         <Button
           className='self-start'
@@ -104,7 +105,11 @@ export function TasteProfileSection({ email }: { email: string }) {
           {memories.map(memory => (
             <li className='flex flex-col gap-2 py-3' key={memory.id}>
               {form?.memoryId === memory.id ? (
-                <MemoryForm memory={memory} onClose={closeForm} />
+                <MemoryForm
+                  identify={settingsIdentity}
+                  memory={memory}
+                  onClose={closeForm}
+                />
               ) : (
                 <>
                   <p className='text-sm wrap-anywhere whitespace-pre-line'>

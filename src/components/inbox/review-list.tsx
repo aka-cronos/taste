@@ -1,6 +1,6 @@
 import { BotIcon, UserIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type {
   InboxRemoval,
   ReviewSubject,
@@ -60,12 +60,15 @@ export function useReviewSelection() {
 
 /**
  * What waits in one inbox tab, with Publish, Discard and Delete for each entry
- * and for the checked ones. Removals ask first.
+ * and for the checked ones. Removals ask first. With `form`, entries are
+ * edited in place, one at a time; the rest waits, so no action takes the entry
+ * from under its draft.
  */
 export function ReviewList<Entry extends { id: string }>({
   count,
   entries,
   extraAction,
+  form,
   label,
   labelOf,
   mutationKey,
@@ -79,6 +82,8 @@ export function ReviewList<Entry extends { id: string }>({
   entries: readonly Entry[]
   /** One more action for an entry, next to Publish. */
   extraAction?: (entry: Entry) => ReactNode
+  /** Edits an entry in place of `renderEntry`, until it calls `onClose`. */
+  form?: (entry: Entry, onClose: () => void) => ReactNode
   /** Names the list. */
   label: string
   /** Names an entry. */
@@ -94,6 +99,8 @@ export function ReviewList<Entry extends { id: string }>({
     action: InboxRemoval
     ids: string[]
   } | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editedRow = useRef<HTMLLIElement>(null)
   const { busy, error, reset, run } = useInboxAction({
     mutationKey,
     onDone: (_action, ids) => {
@@ -109,6 +116,13 @@ export function ReviewList<Entry extends { id: string }>({
   const allSelected =
     entries.length > 0 && selectedIds.length === entries.length
   const noneSelected = selectedIds.length === 0
+  // An entry removed elsewhere takes its form with it.
+  const disabled = busy || entries.some(({ id }) => id === editingId)
+  function closeForm() {
+    setEditingId(null)
+    // The form goes away with the focus.
+    editedRow.current?.focus()
+  }
 
   return (
     <>
@@ -116,7 +130,7 @@ export function ReviewList<Entry extends { id: string }>({
         <label className='mr-auto flex items-center gap-2 text-sm'>
           <Checkbox
             checked={allSelected}
-            disabled={busy}
+            disabled={disabled}
             indeterminate={!(noneSelected || allSelected)}
             onCheckedChange={checked =>
               select(checked ? entries.map(entry => entry.id) : [])
@@ -125,14 +139,14 @@ export function ReviewList<Entry extends { id: string }>({
           {noneSelected ? 'Select all' : `${selectedIds.length} selected`}
         </label>
         <Button
-          disabled={busy || noneSelected}
+          disabled={disabled || noneSelected}
           onClick={() => run('publish', selectedIds)}
           size='sm'
         >
           Publish selected
         </Button>
         <Button
-          disabled={busy || noneSelected}
+          disabled={disabled || noneSelected}
           onClick={() => setConfirming({ action: 'discard', ids: selectedIds })}
           size='sm'
           variant='destructive'
@@ -140,7 +154,7 @@ export function ReviewList<Entry extends { id: string }>({
           Discard selected
         </Button>
         <Button
-          disabled={busy || noneSelected}
+          disabled={disabled || noneSelected}
           onClick={() => setConfirming({ action: 'delete', ids: selectedIds })}
           size='sm'
           variant='outline'
@@ -158,49 +172,67 @@ export function ReviewList<Entry extends { id: string }>({
       <ul aria-label={label} className='flex flex-col gap-3'>
         {entries.map(entry => (
           <li
-            className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3'
+            className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3 outline-none'
             key={entry.id}
+            ref={entry.id === editingId ? editedRow : undefined}
+            tabIndex={form ? -1 : undefined}
           >
             <Checkbox
               aria-label={`Select ${labelOf(entry)}`}
               checked={selected.has(entry.id)}
               className='mt-1'
-              disabled={busy}
+              disabled={disabled}
               onCheckedChange={checked => toggle(entry.id, checked)}
             />
             {thumbnail?.(entry)}
             <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
-              {renderEntry(entry)}
-              <div className='mt-1 flex flex-wrap gap-2'>
-                <Button
-                  disabled={busy}
-                  onClick={() => run('publish', [entry.id])}
-                  size='sm'
-                >
-                  Publish
-                </Button>
-                {extraAction?.(entry)}
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirming({ action: 'discard', ids: [entry.id] })
-                  }
-                  size='sm'
-                  variant='ghost'
-                >
-                  Discard
-                </Button>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirming({ action: 'delete', ids: [entry.id] })
-                  }
-                  size='sm'
-                  variant='ghost'
-                >
-                  Delete
-                </Button>
-              </div>
+              {form && entry.id === editingId ? (
+                form(entry, closeForm)
+              ) : (
+                <>
+                  {renderEntry(entry)}
+                  <div className='mt-1 flex flex-wrap gap-2'>
+                    <Button
+                      disabled={disabled}
+                      onClick={() => run('publish', [entry.id])}
+                      size='sm'
+                    >
+                      Publish
+                    </Button>
+                    {extraAction?.(entry)}
+                    {form ? (
+                      <Button
+                        disabled={disabled}
+                        onClick={() => setEditingId(entry.id)}
+                        size='sm'
+                        variant='outline'
+                      >
+                        Edit
+                      </Button>
+                    ) : null}
+                    <Button
+                      disabled={disabled}
+                      onClick={() =>
+                        setConfirming({ action: 'discard', ids: [entry.id] })
+                      }
+                      size='sm'
+                      variant='ghost'
+                    >
+                      Discard
+                    </Button>
+                    <Button
+                      disabled={disabled}
+                      onClick={() =>
+                        setConfirming({ action: 'delete', ids: [entry.id] })
+                      }
+                      size='sm'
+                      variant='ghost'
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           </li>
         ))}
