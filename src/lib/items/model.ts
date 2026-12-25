@@ -66,8 +66,12 @@ export interface GalleryImage {
 
 export type MediaKind = 'image' | 'video'
 
-/** One of an item's stored files. Videos have no lighter versions. */
-export interface GalleryMedia extends GalleryImage {
+/**
+ * One of an item's stored files. Videos have no lighter versions. Only the
+ * item's `image` carries its placeholder: pages hold it inline, and no view
+ * shows the other files yet.
+ */
+export interface GalleryMedia extends Omit<GalleryImage, 'placeholder'> {
   kind: MediaKind
 }
 

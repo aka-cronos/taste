@@ -269,6 +269,24 @@ describe('saving an image', () => {
     ])
   })
 
+  it('sends the placeholder of the image views show, and no other', async () => {
+    const { item } = await intake({
+      description: 'Three files',
+      media: [mp4Clip(), imageOf('image/png'), imageOf('image/jpeg')],
+    })
+    const reads = [
+      item,
+      await publicItems(test.db).get(item.id),
+      (await publicItems(test.db).list()).items[0],
+      (await test.store.list()).items[0],
+    ]
+    for (const read of reads) {
+      expect(read?.image?.placeholder).toBe(PLACEHOLDER)
+      expect(read?.media).toHaveLength(3)
+      expect(JSON.stringify(read).split(PLACEHOLDER)).toHaveLength(2)
+    }
+  })
+
   it.each([
     ['preview', 800],
     ['display version', 2048],

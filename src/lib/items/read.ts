@@ -146,7 +146,10 @@ export function toGalleryImage(row: MediaRow): GalleryImage {
 }
 
 function toGalleryMedia(row: MediaRow): GalleryMedia {
-  return { ...toGalleryImage(row), kind: mediaKind(row.content_type) }
+  return {
+    ...toGalleryImage({ ...row, placeholder: null }),
+    kind: mediaKind(row.content_type),
+  }
 }
 
 export function toGalleryItem(row: ItemRow): GalleryItem {
