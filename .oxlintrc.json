@@ -12,6 +12,7 @@
       {
         "allow": [
           "max-h-[80svh]",
+          "w-[min(var(--image-width),80svh*var(--image-ratio))]",
           "max-h-[150cqw]",
           "grid-cols-[auto_1fr]",
           "grid-cols-[minmax(0,1fr)_20rem]"

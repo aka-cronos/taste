@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ShareButton } from '@/components/gallery/share-button'
+import { MediaImage } from '@/components/media-image'
 import { Button } from '@/components/ui/button'
 import type { GalleryItem } from '@/lib/items/model'
 import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
@@ -15,6 +17,13 @@ function fileSize(bytes: number) {
     ? `${Math.ceil(bytes / 1000)} KB`
     : `${(bytes / 1_000_000).toFixed(1)} MB`
 }
+
+/**
+ * The box of an image whose size is stored: that size, scaled down to fit, so
+ * it is right before the image loads.
+ */
+const SIZED_BOX =
+  'aspect-(--image-ratio) w-[min(var(--image-width),80svh*var(--image-ratio))]'
 
 function Media({ item }: { item: GalleryItem }) {
   const [shown, setShown] = useState<'display' | 'loading' | 'original'>(
@@ -32,14 +41,22 @@ function Media({ item }: { item: GalleryItem }) {
   if (!item.image) {
     return null
   }
-  const { displayUrl, originalBytes, url } = item.image
+  const { displayUrl, height, originalBytes, url, width } = item.image
+  const sized = Boolean(height && width)
   const loading = shown === 'loading'
   const image = (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: load and error come from the browser, not from a user
-    <img
+    <MediaImage
       alt={item.type === 'image' ? itemLabel(item) : ''}
-      className='bg-muted mx-auto block h-auto max-h-[80svh] w-auto max-w-full rounded-xl object-contain'
-      height={item.image.height ?? undefined}
+      boxClassName={cn(
+        'mx-auto max-w-full self-start rounded-xl',
+        sized ? SIZED_BOX : 'w-fit',
+      )}
+      className={
+        sized
+          ? 'size-full object-contain'
+          : 'h-auto max-h-[80svh] w-auto max-w-full'
+      }
+      image={item.image}
       onError={() => {
         if (loading) {
           setShown('display')
@@ -52,7 +69,6 @@ function Media({ item }: { item: GalleryItem }) {
         }
       }}
       src={shown === 'display' ? (displayUrl ?? url) : url}
-      width={item.image.width ?? undefined}
     />
   )
   // A link's cover opens the link, like the "Open link" button does. The
