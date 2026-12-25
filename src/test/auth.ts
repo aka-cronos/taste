@@ -31,6 +31,8 @@ export interface TestAuthSetup {
  *
  * - the TanStack Start cookie plugin is dropped, so tests call the auth API
  *   and handler directly;
+ * - the MCP resource row is seeded per database: the Worker remembers it for
+ *   the whole process, which here serves many databases;
  * - Google's ID token signature check is skipped, so `googleIdToken` builds
  *   an unsigned token carrying the claims.
  */
@@ -45,6 +47,15 @@ export async function createTestAuth({
     authEnv,
     origin ? new Request(`${origin}/api/auth/get-session`) : undefined,
   )
+  for (const plugin of base.plugins) {
+    if (
+      'options' in plugin &&
+      plugin.options &&
+      'resourceSeedScope' in plugin.options
+    ) {
+      plugin.options.resourceSeedScope = 'adapter'
+    }
+  }
   const options = {
     ...base,
     advanced: checkOrigin

@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Browser, WebApp } from '@e2e-dev/web'
+import type { Screen } from 'e2e'
 import { expect } from 'e2e'
 import { z } from 'zod'
+import { waitForHydration } from './hydration'
 import { inboxCountTest, inboxWriterTest } from './inbox'
 
 const toolResponseSchema = z.object({
@@ -18,11 +20,6 @@ const toolListResponseSchema = z.object({
     .object({ tools: z.array(z.object({ name: z.string() })) })
     .optional(),
 })
-
-// The slice of `screen` the consent step uses; e2e does not export its type.
-interface Screen {
-  getByRole: (role: 'button', name: string) => { tap: () => Promise<unknown> }
-}
 
 // The client's redirect target. It serves nothing: the route below answers it
 // so the browser never leaves the app's origin, and hands over the code.
@@ -219,6 +216,61 @@ export async function disconnectAgents(
     )
     return null
   }, client?.name ?? null)
+}
+
+/** The agent's row in the Settings list. */
+export function agentRow(screen: Screen, agent: McpClient) {
+  return screen.getByRole('listitem').filter({
+    has: screen.getByText(agent.name, { exact: true }),
+  })
+}
+
+/** Disconnects one agent as the owner does, with the button in Settings. */
+export async function disconnect(
+  { app, browser, screen }: { app: WebApp; browser: Browser; screen: Screen },
+  agent: McpClient,
+) {
+  const label = `Disconnect ${agent.name}`
+  await app.open('/settings')
+  await waitForHydration(browser, `button[aria-label="${label}"]`)
+  await screen.getByRole('button', label).tap()
+  const confirm = screen.getByRole('alertdialog', `${label}?`)
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', 'Disconnect').tap()
+  // The open dialog hides the page behind it, so the row looks gone until then.
+  await expect(confirm).toHaveCount(0)
+  await expect(agentRow(screen, agent)).toHaveCount(0)
+}
+
+/** Asks for new tokens with a refresh token, and returns the raw answer. */
+export function refreshTokens(
+  app: WebApp,
+  client: McpClient,
+  refreshToken: string,
+) {
+  return fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
+    body: new URLSearchParams({
+      client_id: client.clientId,
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      resource: `${app.baseUrl}/mcp`,
+    }),
+    method: 'POST',
+  })
+}
+
+/** Checks that `/mcp` and the token endpoint both reject a client's tokens. */
+export async function expectRevoked(
+  app: WebApp,
+  client: McpClient,
+  tokens: { accessToken: string; refreshToken: string },
+) {
+  expect((await listTools(app, tokens.accessToken)).status).toBe(401)
+  const refresh = await refreshTokens(app, client, tokens.refreshToken)
+  expect(refresh.status).toBe(400)
+  expect(await refresh.json()).toMatchSchema(
+    z.object({ error: z.literal('invalid_grant') }),
+  )
 }
 
 /**

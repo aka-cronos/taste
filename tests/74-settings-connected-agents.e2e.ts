@@ -1,13 +1,15 @@
 import type { Browser, WebApp, WebFixtures } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
-import { z } from 'zod'
 import { waitForHydration } from './support/hydration'
 import { test } from './support/inbox'
 import type { McpClient } from './support/mcp'
 import {
+  agentRow,
   connectMcpClient,
+  disconnect,
   disconnectAgents,
+  expectRevoked,
   listTools,
   mcpClient,
   mcpClientTest,
@@ -47,27 +49,6 @@ async function useDisconnected(
   } finally {
     await disconnectAgents(ui, client)
   }
-}
-
-function agentRow(screen: Fixtures['screen'], agent: McpClient) {
-  return screen.getByRole('listitem').filter({
-    has: screen.getByText(agent.name, { exact: true }),
-  })
-}
-
-async function disconnect(
-  { app, browser, screen }: Pick<Fixtures, 'app' | 'browser' | 'screen'>,
-  agent: McpClient,
-) {
-  await app.open('/settings')
-  await waitForHydration(browser, 'button[aria-label^="Disconnect "]')
-  await screen.getByRole('button', `Disconnect ${agent.name}`).tap()
-  const confirm = screen.getByRole('alertdialog', `Disconnect ${agent.name}?`)
-  await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', 'Disconnect').tap()
-  // The open dialog hides the page behind it, so the row looks gone until then.
-  await expect(confirm).toHaveCount(0)
-  await expect(agentRow(screen, agent)).toHaveCount(0)
 }
 
 async function toolNames(app: WebApp, token: string) {
@@ -230,20 +211,10 @@ test.describe('Settings and connected MCP agents', () => {
       await disconnect({ app, browser, screen }, firstAgent)
       expect(tokens.refreshToken).toBeTruthy()
       expect(tokens.expiresAt).toBeGreaterThan(Date.now())
-      expect((await listTools(app, tokens.accessToken)).status).toBe(401)
-      const refresh = await fetch(`${app.baseUrl}/api/auth/oauth2/token`, {
-        method: 'POST',
-        body: new URLSearchParams({
-          client_id: firstAgent.clientId,
-          grant_type: 'refresh_token',
-          refresh_token: tokens.refreshToken ?? '',
-          resource: `${app.baseUrl}/mcp`,
-        }),
+      await expectRevoked(app, firstAgent, {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken ?? '',
       })
-      expect(refresh.status).toBe(400)
-      expect(await refresh.json()).toMatchSchema(
-        z.object({ error: z.literal('invalid_grant') }),
-      )
     },
   )
 

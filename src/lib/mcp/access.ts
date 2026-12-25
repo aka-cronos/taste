@@ -105,7 +105,6 @@ async function oauthCredential(
       return null
     }
     const claims = await verifyJwsAccessToken(authorization.token, {
-      jwksCacheKey: auth,
       jwksFetch: () => auth.api.getJwks(),
       verifyOptions: {
         audience: new URL('/mcp', baseURL).href,
