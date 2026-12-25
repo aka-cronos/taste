@@ -1,9 +1,7 @@
-import { cleanup, screen, within } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { screen, within } from '@testing-library/react'
+import { expect, it } from 'vitest'
 import { renderWithRouter } from '@/test/router'
 import { ReviewEmpty, ReviewLayout } from './review-layout'
-
-afterEach(cleanup)
 
 it('frames a tab with its title, status, description and the tabs', async () => {
   await renderWithRouter(

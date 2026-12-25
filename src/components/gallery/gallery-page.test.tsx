@@ -6,15 +6,8 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
@@ -45,9 +38,7 @@ vi.mock('@/lib/items/manage-server', () => ({
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
-window.scrollTo = () => undefined
 
-afterEach(cleanup)
 beforeEach(() => {
   vi.mocked(listGallery).mockReset()
   vi.mocked(listGallery).mockResolvedValue({ items: [], nextCursor: null })

@@ -25,8 +25,6 @@ import { Route } from '@/routes/__root'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
-window.scrollTo = () => undefined
-
 vi.mock('@/lib/auth/client', () => ({
   authClient: { signOut: vi.fn(), signIn: { social: vi.fn() } },
 }))

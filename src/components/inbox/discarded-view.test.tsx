@@ -1,12 +1,6 @@
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
 import { elementOf } from '@/test/dom'
@@ -16,10 +10,9 @@ import { DiscardedView } from './discarded-view'
 vi.mock('@/lib/items/inbox-server', () => ({ forgetDiscarded: vi.fn() }))
 
 beforeEach(() => {
-  vi.resetAllMocks()
+  vi.clearAllMocks()
   vi.mocked(forgetDiscarded).mockResolvedValue(true)
 })
-afterEach(cleanup)
 
 const NOTHING_DISCARDED = /Nothing discarded/u
 

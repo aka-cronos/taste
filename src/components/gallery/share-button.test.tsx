@@ -1,14 +1,9 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShareButton, shareLink } from '@/components/gallery/share-button'
 import type { GalleryItem } from '@/lib/items/model'
+import { stubClipboard } from '@/test/dom'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
@@ -18,10 +13,7 @@ const share = vi.fn<(data: ShareData) => Promise<void>>()
 const writeText = vi.fn<(text: string) => Promise<void>>()
 
 function stubNavigator({ canShare }: { canShare: boolean }) {
-  vi.stubGlobal('navigator', {
-    clipboard: { writeText },
-    share: canShare ? share : undefined,
-  })
+  stubClipboard(writeText, { share: canShare ? share : undefined })
 }
 
 beforeEach(() => {
@@ -30,7 +22,6 @@ beforeEach(() => {
   writeText.mockResolvedValue(undefined)
 })
 afterEach(() => {
-  cleanup()
   vi.unstubAllGlobals()
 })
 

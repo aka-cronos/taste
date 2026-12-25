@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { listTools, ORIGIN, rpc, setup, tokenFor } from '@/test/mcp'
 

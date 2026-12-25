@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { cleanup, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { getDiscarded, getInbox } from '@/lib/items/inbox-server'
 import { createQueryClient } from '@/lib/query-client'
@@ -35,11 +35,9 @@ vi.mock('@/lib/items/inbox-server', () => ({
   getInbox: vi.fn(),
   publishInbox: vi.fn(),
 }))
-window.scrollTo = () => undefined
 
 const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 
-afterEach(cleanup)
 beforeEach(() => {
   vi.mocked(getInbox).mockReset()
   vi.mocked(getDiscarded).mockReset()

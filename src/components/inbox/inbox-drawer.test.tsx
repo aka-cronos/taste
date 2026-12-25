@@ -64,7 +64,6 @@ vi.mock('@/lib/items/server', () => ({ getGalleryItem: vi.fn() }))
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const DISCARD_COPY =

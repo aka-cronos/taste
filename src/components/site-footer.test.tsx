@@ -1,9 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { expect, it } from 'vitest'
 import { SiteFooter } from '@/components/site-footer'
 import { contactUrl } from '@/lib/contact'
 
-afterEach(cleanup)
 it('shows the configured takedown contact', () => {
   render(<SiteFooter contactUrl={contactUrl('mailto:owner@example.com')} />)
   expect(

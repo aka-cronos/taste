@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { serveMedia } from '@/lib/items/media'
 import type { fakeBucket } from '@/test/items'

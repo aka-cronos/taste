@@ -24,6 +24,7 @@ import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
+import { stubClipboard } from '@/test/dom'
 import { renderRouter, stubBootstrap } from '@/test/router'
 
 vi.mock('sonner', () => ({
@@ -57,7 +58,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const APPROVED = Date.UTC(2026, 0, 2)
 const USED = Date.UTC(2026, 0, 5)
@@ -304,8 +304,7 @@ describe('Settings', () => {
   })
 
   it('explains how to connect the first agent and copies the URL', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const writeText = stubClipboard()
     await openApp('/settings')
     expect(await screen.findByText('No agents connected yet.')).toBeTruthy()
     for (const client of ['Claude', 'ChatGPT', 'Codex']) {

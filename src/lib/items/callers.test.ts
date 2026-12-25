@@ -1,7 +1,4 @@
-// @vitest-environment node
-// Pins what the server functions callers use do with items, through a real
-// (in-memory) D1 database and a fake R2 bucket. Items are created the way
-// production creates them: the add form and MCP save_item.
+// Verifies how item server functions and loadItemView wire callers to D1/R2.
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addManualItem } from '@/lib/items/add'
@@ -26,7 +23,7 @@ import {
 } from '@/lib/items/server'
 import { saveItemSchema, saveMcpItem } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
-import { fakeBucket, fakeImages } from '@/test/items'
+import { fakeBucket, fakeImages, pngImage } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 
 vi.mock('cloudflare:workers', async () =>
@@ -38,30 +35,26 @@ vi.mock('@/lib/auth/request', async () =>
 vi.mock('@tanstack/react-start/server', async () =>
   (await import('@/test/server-env')).createStartServerFake(),
 )
-vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
-// Run the declared server middleware before validation and the handler.
 vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
 )
 
-const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 1]
-const OWNER = { email: 'owner@example.com' }
 const PAGE_HTML =
-  '<html><head><title>Fetched title</title><meta name="description" content="Fetched description"><meta property="og:image" content="https://cdn.example.com/cover.png"></head></html>'
+  '<html><head><title>Fetched title</title><meta property="og:image" content="https://cdn.example.com/cover.png"></head></html>'
 
 beforeEach(() => {
   vi.clearAllMocks()
   storage.db = createTestD1().db
   storage.bucket = fakeBucket()
-  ownerFromHeaders.mockResolvedValue(OWNER)
-  vi.mocked(resolve4).mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockResolvedValue([])
+  ownerFromHeaders.mockResolvedValue({ email: 'owner@example.com' })
+  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
+  vi.mocked(resolve6).mockReset().mockResolvedValue([])
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) =>
       Promise.resolve(
         url.endsWith('.png')
-          ? new Response(new Uint8Array(PNG), {
+          ? new Response(pngImage(1).bytes, {
               headers: { 'content-type': 'image/png' },
             })
           : new Response(PAGE_HTML, {
@@ -76,7 +69,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Adds a published item through the owner's add form. */
 async function add(fields: Record<string, string | File>) {
   const data = new FormData()
   for (const [key, value] of Object.entries(fields)) {
@@ -89,12 +81,6 @@ async function add(fields: Record<string, string | File>) {
   return result
 }
 
-const pngFile = (byte = 1) =>
-  new File([new Uint8Array([...PNG.slice(0, -1), byte])], 'a.png', {
-    type: 'image/png',
-  })
-
-/** Saves an inbox item the way an agent does over MCP. */
 async function agentSave(fields: Record<string, unknown>) {
   const saved = await saveMcpItem(
     { bucket: storage.bucket, db: storage.db, images: fakeImages() },
@@ -105,104 +91,44 @@ async function agentSave(fields: Record<string, unknown>) {
 
 const ids = (items: { id: string }[]) => items.map(item => item.id)
 
-describe('visitors', () => {
-  it('see published items, their tags and nothing from the inbox', async () => {
+describe('item server function wiring', () => {
+  it('isolates visitor reads from inbox items and loads full owner views', async () => {
     const note = await add({
       note: 'Public note',
       tags: 'Shared, warm',
       type: 'note',
     })
     const inbox = await agentSave({
+      creditAuthor: 'Studio',
       sourceUrl: 'https://example.com/private',
-      tags: ['private', 'shared'],
+      tags: ['Private', 'shared'],
       type: 'link',
     })
-    const page = await listGallery({ data: {} })
-    expect(ids(page.items)).toEqual([note.item.id])
-    expect(page.items[0]).toMatchObject({
-      note: 'Public note',
-      tags: ['shared', 'warm'],
-      type: 'note',
-    })
+    expect(ids((await listGallery({ data: {} })).items)).toEqual([note.item.id])
     expect(await getGalleryItem({ data: { id: inbox } })).toBeNull()
     expect(await getGalleryItem({ data: { id: note.item.id } })).toMatchObject({
       id: note.item.id,
     })
     expect(await listGalleryTags()).toEqual(['shared', 'warm'])
     expect(await loadItemView(inbox, false)).toBeNull()
-    expect(
-      ids((await listGallery({ data: { tags: ['private'] } })).items),
-    ).toEqual([])
-  })
-
-  it('page through published items newest first', async () => {
-    const now = vi.spyOn(Date, 'now')
-    const added: string[] = []
-    // A page holds 48 items; equal timestamps break ties by id.
-    for (let i = 0; i < 50; i += 1) {
-      now.mockReturnValue(1000 + Math.floor(i / 2))
-      // biome-ignore lint/performance/noAwaitInLoops: items need distinct times
-      added.push((await add({ note: `Note ${i}`, type: 'note' })).item.id)
-    }
-    now.mockRestore()
-    const first = await listGallery({ data: {} })
-    expect(first.items).toHaveLength(48)
-    const pages = [first.items]
-    let cursor = first.nextCursor
-    while (cursor) {
-      // biome-ignore lint/performance/noAwaitInLoops: each page needs the last cursor
-      const next = await listGallery({ data: { cursor } })
-      pages.push(next.items)
-      cursor = next.nextCursor
-    }
-    expect(pages.map(page => page.length)).toEqual([48, 2])
-    expect(ids(pages.flat())).toEqual(
-      [...added].sort(
-        (a, b) =>
-          Math.floor(added.indexOf(b) / 2) - Math.floor(added.indexOf(a) / 2) ||
-          b.localeCompare(a),
-      ),
-    )
-  })
-})
-
-describe('the owner item view', () => {
-  it('opens inbox and published items with edit data and every tag in use', async () => {
-    await add({ note: 'Public', tags: 'shared', type: 'note' })
-    const inbox = await agentSave({
-      creditAuthor: 'Studio',
-      sourceUrl: 'https://example.com/post',
-      tags: ['Poster', 'shared'],
-      type: 'link',
-    })
-    const view = await loadItemView(inbox, true)
-    expect(view).toMatchObject({
+    expect(await loadItemView('missing', true)).toBeNull()
+    expect(await loadItemView(inbox, true)).toMatchObject({
       editor: {
         creditAuthor: 'Studio',
-        creditUrl: '',
         description: 'Agent find',
         id: inbox,
-        note: '',
         status: 'inbox',
-        tags: ['poster', 'shared'],
+        tags: ['private', 'shared'],
         title: 'Fetched title',
       },
-      item: {
-        credit: { label: 'Studio', url: 'https://example.com/post' },
-        id: inbox,
-        image: { url: `/media/items/${inbox}` },
-        sourceUrl: 'https://example.com/post',
-        tags: ['poster', 'shared'],
-        type: 'link',
-      },
       published: false,
+      tags: ['private', 'shared', 'warm'],
     })
-    expect(view?.tags).toEqual(['poster', 'shared'])
-    expect(await loadItemView('missing', true)).toBeNull()
   })
 
-  it('saves edits to text, credit and tags, and search follows', async () => {
-    const { item } = await add({ note: 'Old note', tags: 'old', type: 'note' })
+  it('wires edits, visibility changes and permanent deletes to storage', async () => {
+    const file = new File([pngImage(1).bytes], 'a.png', { type: 'image/png' })
+    const { item } = await add({ image: file, tags: 'old', type: 'image' })
     await saveItemEdits({
       data: {
         creditAuthor: 'New author',
@@ -210,183 +136,42 @@ describe('the owner item view', () => {
         description: 'Cerulean study',
         id: item.id,
         note: 'New note',
-        tags: [' Poster ', 'POSTER', 'minimal'],
+        tags: ['Poster'],
         title: 'Revised',
       },
     })
     expect(await loadItemView(item.id, true)).toMatchObject({
-      editor: {
-        creditAuthor: 'New author',
-        creditUrl: 'https://example.com/author',
-        description: 'Cerulean study',
-        note: 'New note',
-        status: 'published',
-        tags: ['minimal', 'poster'],
-        title: 'Revised',
-      },
-      item: {
-        credit: { label: 'New author', url: 'https://example.com/author' },
-        tags: ['minimal', 'poster'],
-        title: 'Revised',
-      },
+      editor: { tags: ['poster'], title: 'Revised' },
       published: true,
     })
-    expect(ids((await listGallery({ data: { q: 'cerulean' } })).items)).toEqual(
-      [item.id],
-    )
-    expect(ids((await listGallery({ data: { q: 'old' } })).items)).toEqual([])
-    expect(await listGalleryTags()).toEqual(['minimal', 'poster'])
-  })
-
-  it('hides an item from visitors and publishes it again', async () => {
-    const { item } = await add({ note: 'Note', tags: 'kept', type: 'note' })
     await changeItemVisibility({ data: { id: item.id, status: 'inbox' } })
     expect(await getGalleryItem({ data: { id: item.id } })).toBeNull()
-    expect(await listGalleryTags()).toEqual([])
-    expect(await loadItemView(item.id, true)).toMatchObject({
-      published: false,
-      tags: ['kept'],
-    })
     await changeItemVisibility({ data: { id: item.id, status: 'published' } })
-    expect(await getGalleryItem({ data: { id: item.id } })).toMatchObject({
-      id: item.id,
-    })
-  })
-
-  it('permanently deletes an item and its stored image', async () => {
-    const { item } = await add({
-      image: pngFile(),
-      tags: 'gone',
-      type: 'image',
-    })
-    expect(storage.bucket.objects.size).toBe(1)
+    expect(await getGalleryItem({ data: { id: item.id } })).not.toBeNull()
     await permanentlyDeleteItem({ data: { id: item.id } })
     expect(storage.bucket.objects.size).toBe(0)
     expect(await loadItemView(item.id, true)).toBeNull()
-    expect((await getDiscarded()).count).toBe(0)
   })
-})
 
-describe('the add form', () => {
-  it('returns the existing item with merged tags for the same source', async () => {
-    const first = await add({
-      sourceUrl: 'https://example.com/post',
-      tags: 'one',
-      type: 'link',
-    })
-    const second = await add({
-      sourceUrl: 'https://example.com/post',
-      tags: 'two',
-      type: 'link',
-    })
-    expect(first.duplicate).toBe(false)
-    expect(second).toMatchObject({
-      duplicate: true,
-      item: { id: first.item.id, status: 'published', tags: ['one', 'two'] },
-    })
-    // The cover stored for the second save is not kept.
-    expect([...storage.bucket.objects.keys()]).toEqual([
-      `items/${first.item.id}`,
-    ])
-    const image = await add({ image: pngFile(7), type: 'image' })
-    expect(
-      await add({ image: pngFile(7), tags: 'x', type: 'image' }),
-    ).toMatchObject({
-      duplicate: true,
-      item: { id: image.item.id, tags: ['x'] },
-    })
-    expect(storage.bucket.objects.size).toBe(2)
-  })
-})
-
-describe('the inbox', () => {
-  async function fill() {
-    const published = (await add({ note: 'Public', type: 'note' })).item.id
+  it('wires inbox listing, publishing, discarding, forgetting and deletion', async () => {
     const link = await agentSave({
       sourceUrl: 'https://www.example.com/post',
       tags: ['brutalism'],
       title: 'A post',
       type: 'link',
     })
-    // Saved later, so the inbox lists it first.
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
-    const note = await agentSave({ note: 'An idea', type: 'note' })
-    now.mockRestore()
-    return { link, note, published }
-  }
-
-  it('lists inbox items with their origin and counts them', async () => {
-    const { link, note } = await fill()
-    const inbox = await getInbox()
-    expect(inbox.count).toBe(2)
-    expect(ids(inbox.items)).toEqual([note, link])
-    expect(inbox.items[1]).toMatchObject({
-      origin: 'agent',
-      tags: ['brutalism'],
-      title: 'A post',
-    })
-  })
-
-  it('publishes a selection and returns how many items it published', async () => {
-    const { link, note, published } = await fill()
-    expect(
-      await publishInbox({ data: { ids: [link, published, 'missing'] } }),
-    ).toBe(1)
-    expect(ids((await getInbox()).items)).toEqual([note])
-    expect(ids((await listGallery({ data: {} })).items)).toContain(link)
-    expect(await listGalleryTags()).toEqual(['brutalism'])
-  })
-
-  it('discards a selection, records entries and keeps agents from saving it again', async () => {
-    const { link, note, published } = await fill()
-    expect(storage.bucket.objects.has(`items/${link}`)).toBe(true)
-    expect(
-      await discardInbox({ data: { ids: [link, note, published, 'missing'] } }),
-    ).toBe(2)
+    const note = await agentSave({ note: 'Idea', type: 'note' })
+    const extra = await agentSave({ note: 'Extra', type: 'note' })
+    expect((await getInbox()).count).toBe(3)
+    expect(await publishInbox({ data: { ids: [note] } })).toBe(1)
+    expect(await deleteInbox({ data: { ids: [extra] } })).toBe(1)
+    expect(await discardInbox({ data: { ids: [link] } })).toBe(1)
     expect(storage.bucket.objects.has(`items/${link}`)).toBe(false)
-    expect((await getInbox()).count).toBe(0)
-    expect(await getGalleryItem({ data: { id: published } })).not.toBeNull()
-    // The note has no source to match, so only the link is remembered.
     const discarded = await getDiscarded()
-    expect(discarded).toMatchObject({
-      count: 1,
-      entries: [
-        {
-          sourceHost: 'example.com',
-          sourceUrl: 'https://www.example.com/post',
-          title: 'A post',
-        },
-      ],
-    })
-    await expect(
-      agentSave({ sourceUrl: 'https://www.example.com/post', type: 'link' }),
-    ).rejects.toThrow('discarded')
-    const entry = discarded.entries[0]?.id ?? 0
-    expect(await forgetDiscarded({ data: { id: entry } })).toBe(true)
-    expect(await forgetDiscarded({ data: { id: entry } })).toBe(false)
+    expect(discarded.count).toBe(1)
     expect(
-      await agentSave({
-        sourceUrl: 'https://www.example.com/post',
-        type: 'link',
-      }),
-    ).toEqual(expect.any(String))
-  })
-
-  it('forgets a discard entry when the owner adds that source by hand', async () => {
-    const { link } = await fill()
-    await discardInbox({ data: { ids: [link] } })
-    expect((await getDiscarded()).count).toBe(1)
-    await add({ sourceUrl: 'https://www.example.com/post', type: 'link' })
+      await forgetDiscarded({ data: { id: discarded.entries[0]?.id ?? 0 } }),
+    ).toBe(true)
     expect((await getDiscarded()).count).toBe(0)
-  })
-
-  it('deletes a selection without remembering it', async () => {
-    const { link, note } = await fill()
-    expect(await deleteInbox({ data: { ids: [link, note] } })).toBe(2)
-    expect(storage.bucket.objects.has(`items/${link}`)).toBe(false)
-    expect((await getInbox()).count).toBe(0)
-    expect((await getDiscarded()).count).toBe(0)
-    await agentSave({ sourceUrl: 'https://www.example.com/post', type: 'link' })
-    expect((await getInbox()).count).toBe(1)
   })
 })

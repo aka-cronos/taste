@@ -36,7 +36,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
 import { Route as CollectionsRoute } from '@/routes/collections/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf } from '@/test/dom'
 import { addItem, createTestStore } from '@/test/items'
 import { componentOf, renderRouter } from '@/test/router'
 import { storage } from '@/test/server-env'
@@ -104,7 +104,6 @@ vi.mock('@/lib/auth/client', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const COLLECTION_PATH = /^\/collections\/.+/u
@@ -343,16 +342,6 @@ const reloadAsks = () => {
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
   return event.defaultPrevented
-}
-
-function deferred<T = void>() {
-  let resolve: (value: T) => void = () => undefined
-  let reject: (error: Error) => void = () => undefined
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, reject, resolve }
 }
 
 /** Starts a navigation; a blocked one never settles, so it isn't awaited. */

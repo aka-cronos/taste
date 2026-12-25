@@ -1,4 +1,3 @@
-// @vitest-environment node
 // Tests the single Item intake module end-to-end with a fake PublicFetcher,
 // fake R2 bucket and real in-memory SQLite D1 store — no vi.mock of any module.
 import { beforeEach, describe, expect, it, vi } from 'vitest'

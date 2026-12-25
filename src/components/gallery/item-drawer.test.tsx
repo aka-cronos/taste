@@ -37,7 +37,7 @@ import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf, stubClipboard } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
 import { renderRouter, stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
@@ -69,7 +69,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 let items: Record<string, GalleryItem>
@@ -382,16 +381,6 @@ it('opens Add item in a drawer and asks before discarding a draft', async () => 
   ).toBe('')
 })
 
-function deferred() {
-  let resolve: () => void = () => undefined
-  let reject: (error: Error) => void = () => undefined
-  const promise = new Promise<void>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, reject, resolve }
-}
-
 async function tryLeavingPendingDrawer(
   router: Awaited<ReturnType<typeof openApp>>['router'],
   dialog: HTMLElement,
@@ -583,18 +572,10 @@ describe('Share', () => {
   beforeEach(() => {
     share.mockResolvedValue(undefined)
     writeText.mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    })
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: share,
-    })
+    stubClipboard(writeText, { share })
   })
   afterEach(() => {
-    Reflect.deleteProperty(navigator, 'share')
-    Reflect.deleteProperty(navigator, 'clipboard')
+    vi.unstubAllGlobals()
   })
 
   it('copies the item link from a card without opening the drawer', async () => {

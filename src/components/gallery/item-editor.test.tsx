@@ -119,7 +119,6 @@ function storeSaves() {
     return Promise.resolve()
   })
 }
-window.scrollTo = () => undefined
 async function open(signedIn = true, url = '/items/item') {
   stubBootstrap({ owner: signedIn ? owner : null })
   const queryClient = createQueryClient()
