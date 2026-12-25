@@ -367,14 +367,14 @@ async function enrichLink(
   }
 }
 
-/** Gives the images of a new item their variants, as far as they work out. */
+/** Gives a new item's images variants and placeholders, as far as it works. */
 async function withVariants(
   { bucket, images }: IntakeStorage,
   items: ReturnType<typeof ownerItems>,
   item: SavedItem['item'],
 ) {
   try {
-    const pending = await items.withoutVariants({
+    const pending = await items.pendingImages({
       itemId: item.id,
       limit: MAX_MEDIA,
     })
@@ -391,7 +391,7 @@ async function withVariants(
  * Single Item intake for both the web add form and MCP `save_item`.
  * Owns validation, media acquisition, link metadata, source identity,
  * actor-to-status mapping, discard policy, saving through the Item store and
- * the lighter variants of a new item's images.
+ * the lighter variants and placeholders of a new item's images.
  */
 export async function intakeItem(
   deps: IntakeDeps,

@@ -16,6 +16,7 @@ import type {
 } from '@/lib/items/read'
 import {
   BY_ACTIVITY,
+  isImageSql,
   listItems,
   selectItems,
   toGalleryItem,
@@ -266,10 +267,12 @@ function pointsAt(key: string) {
 /** R2 deletes at most this many files per call. */
 const MAX_FILES_PER_DELETE = 1000
 
-/** An image waiting for its lighter versions. */
+/** An image waiting for its lighter versions, its placeholder or both. */
 export interface PendingImage {
   itemId: string
   key: string
+  needsPlaceholder: boolean
+  needsVariants: boolean
 }
 
 /** A stored file, ready to be recorded as a row of `item_media`. */
@@ -581,10 +584,10 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
     save,
 
     /**
-     * Images whose variants are not settled, of one item or of all, by key
-     * after `after`.
+     * Images whose variants or placeholder are not settled, of one item or of
+     * all, by key after `after`.
      */
-    async withoutVariants({
+    async pendingImages({
       after = '',
       itemId,
       limit,
@@ -594,13 +597,40 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
       limit: number
     }): Promise<PendingImage[]> {
       const { results } = await db
-        .prepare(`SELECT item_id AS itemId, file_key AS key FROM item_media
-          WHERE variants_at IS NULL AND file_key > ?1
-            AND (?2 IS NULL OR item_id = ?2)
-          ORDER BY file_key LIMIT ?3`)
+        .prepare(`SELECT m.item_id, m.file_key, m.variants_at, m.placeholder_at
+          FROM item_media m
+          WHERE (m.variants_at IS NULL OR m.placeholder_at IS NULL)
+            AND ${isImageSql('m')} AND m.file_key > ?1
+            AND (?2 IS NULL OR m.item_id = ?2)
+          ORDER BY m.file_key LIMIT ?3`)
         .bind(after, itemId ?? null, limit)
-        .all<PendingImage>()
-      return results
+        .all<{
+          file_key: string
+          item_id: string
+          placeholder_at: number | null
+          variants_at: number | null
+        }>()
+      return results.map(row => ({
+        itemId: row.item_id,
+        key: row.file_key,
+        needsPlaceholder: row.placeholder_at === null,
+        needsVariants: row.variants_at === null,
+      }))
+    },
+
+    /**
+     * Settles the placeholder of the image at `key`; null when it gets none.
+     * The first one recorded stays.
+     */
+    async addPlaceholder(
+      key: string,
+      placeholder: string | null,
+    ): Promise<void> {
+      await db
+        .prepare(`UPDATE item_media SET placeholder = ?2, placeholder_at = ?3
+          WHERE file_key = ?1 AND placeholder_at IS NULL`)
+        .bind(key, placeholder, Date.now())
+        .run()
     },
 
     /**

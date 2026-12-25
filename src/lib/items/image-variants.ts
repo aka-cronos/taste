@@ -1,6 +1,6 @@
 import type { ImageVariants, OwnerItems, PendingImage } from '@/lib/items/store'
 
-/** What generating variants needs from the Cloudflare Images binding. */
+/** What generating variants and placeholders needs from the Cloudflare Images binding. */
 export type Images = Pick<ImagesBinding, 'info' | 'input'>
 
 const TRANSFORMED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
@@ -8,6 +8,19 @@ const TRANSFORMED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 // `scale-down` never enlarges an image.
 const PREVIEW: ImageTransform = { fit: 'scale-down', width: 800 }
 const DISPLAY: ImageTransform = { fit: 'scale-down', height: 2048, width: 2048 }
+const PLACEHOLDER: ImageTransform = { fit: 'scale-down', height: 16, width: 16 }
+
+/** Pages carry placeholders inline; 16 px take a few hundred characters. */
+const MAX_PLACEHOLDER_LENGTH = 1000
+
+interface StoredImage {
+  bytes: ArrayBuffer
+  contentType: string | undefined
+}
+
+function isTransformed(contentType: string | undefined) {
+  return contentType !== undefined && TRANSFORMED_TYPES.has(contentType)
+}
 
 interface Size {
   height: number
@@ -30,11 +43,12 @@ async function toWebp(
   images: Images,
   bytes: Uint8Array | ArrayBuffer,
   box: ImageTransform,
+  { anim = true, quality = 80 }: { anim?: boolean; quality?: number } = {},
 ) {
   const result = await images
     .input(streamOf(bytes))
     .transform(box)
-    .output({ anim: true, format: 'image/webp', quality: 80 })
+    .output({ anim, format: 'image/webp', quality })
   return new Uint8Array(await result.response().arrayBuffer())
 }
 
@@ -58,13 +72,10 @@ function shownSize(original: Size | null, output: Size | null) {
  */
 async function createImageVariants(
   images: Images,
-  {
-    bytes,
-    contentType,
-  }: { bytes: Uint8Array | ArrayBuffer; contentType: string | undefined },
+  { bytes, contentType }: StoredImage,
 ): Promise<ImageVariants> {
   const originalBytes = bytes.byteLength
-  if (!(contentType && TRANSFORMED_TYPES.has(contentType))) {
+  if (!isTransformed(contentType)) {
     // Nothing to generate, so a size that can't be read is not worth a retry.
     const size = await sizeOf(images, bytes).catch(() => null)
     return { ...size, originalBytes }
@@ -85,10 +96,30 @@ async function createImageVariants(
 }
 
 /**
- * Gives stored images their variants, reading each original back from R2 one
- * at a time, since an item's files may not fit in memory together. Variants
- * are optional: an image that fails keeps showing its original and stays
- * pending. Returns those that failed.
+ * Makes the tiny version of an image that pages show blurred while it loads, as
+ * a `data:` URI; of a GIF, its first frame. Null when the type can't be
+ * transformed. Throws when the binding fails, like `createImageVariants`.
+ */
+async function createPlaceholder(
+  images: Images,
+  { bytes, contentType }: StoredImage,
+): Promise<string | null> {
+  if (!(isTransformed(contentType) || contentType === 'image/gif')) {
+    return null
+  }
+  const webp = await toWebp(images, bytes, PLACEHOLDER, {
+    anim: false,
+    quality: 50,
+  })
+  const uri = `data:image/webp;base64,${btoa(String.fromCharCode(...webp))}`
+  return uri.length <= MAX_PLACEHOLDER_LENGTH ? uri : null
+}
+
+/**
+ * Gives stored images the variants and the placeholder they miss, reading each
+ * original back from R2 one at a time, since an item's files may not fit in
+ * memory together. Both are optional and settle apart: what fails stays
+ * pending, and the image shows without it. Returns the images that failed.
  */
 export async function settleVariants(
   {
@@ -98,7 +129,7 @@ export async function settleVariants(
   }: {
     bucket: Pick<R2Bucket, 'get'>
     images: Images
-    items: Pick<OwnerItems, 'addVariants'>
+    items: Pick<OwnerItems, 'addPlaceholder' | 'addVariants'>
   },
   pending: PendingImage[],
 ): Promise<PendingImage[]> {
@@ -110,13 +141,21 @@ export async function settleVariants(
       if (!object) {
         throw new Error('The original is missing from R2.')
       }
-      const variants = await createImageVariants(images, {
+      const stored = {
         bytes: await object.arrayBuffer(),
         contentType: object.httpMetadata?.contentType,
-      })
-      await items.addVariants(image.key, variants)
+      }
+      // Variants first: they also measure the image, which matters more.
+      if (image.needsVariants) {
+        const variants = await createImageVariants(images, stored)
+        await items.addVariants(image.key, variants)
+      }
+      if (image.needsPlaceholder) {
+        const placeholder = await createPlaceholder(images, stored)
+        await items.addPlaceholder(image.key, placeholder)
+      }
     } catch (error) {
-      console.error('Image variants failed:', image.key, error)
+      console.error('Image versions failed:', image.key, error)
       failed.push(image)
     }
   }

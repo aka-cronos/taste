@@ -23,8 +23,8 @@ interface BackfillOptions {
 }
 
 /**
- * Generates the variants of one batch of images saved without them: before
- * variants existed, or while the Images binding failed. Owner only, and safe
+ * Generates what one batch of images was saved without, variants or a
+ * placeholder: they did not exist yet, or the Images binding failed. Owner only, and safe
  * to run again: settled images are never picked up twice.
  *
  * The session cookie also travels with requests from same-site pages, and a
@@ -54,7 +54,7 @@ export async function handleVariantBackfill({
   }
   const items = ownerItems({ bucket, db })
   const after = url.searchParams.get('after') ?? ''
-  const pending = await items.withoutVariants({ after, limit: BATCH_SIZE })
+  const pending = await items.pendingImages({ after, limit: BATCH_SIZE })
   const failed = await settleVariants({ bucket, images, items }, pending)
   const result: BackfillResult = {
     failed: [...new Set(failed.map(({ itemId }) => itemId))],

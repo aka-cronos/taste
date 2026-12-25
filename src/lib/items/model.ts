@@ -52,6 +52,11 @@ export interface GalleryImage {
   displayUrl?: string
   height: number | null
   originalBytes?: number
+  /**
+   * A tiny blurred version, as a `data:` URI made by this server, to show while
+   * the image loads.
+   */
+  placeholder?: string
   /** For lists: at most 800 px wide. */
   previewUrl?: string
   /** The original. */

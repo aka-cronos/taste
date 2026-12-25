@@ -62,6 +62,7 @@ const mediaRowSchema = z.object({
   file_key: z.string(),
   height: z.number().nullable(),
   original_bytes: z.number().nullable(),
+  placeholder: z.string().nullable(),
   preview_key: z.string().nullable(),
   width: z.number().nullable(),
 })
@@ -78,6 +79,7 @@ const MEDIA_COLUMNS = [
   'file_key',
   'height',
   'original_bytes',
+  'placeholder',
   'preview_key',
   'width',
 ] as const satisfies (keyof MediaRow)[]
@@ -138,6 +140,7 @@ export function toGalleryImage(row: MediaRow): GalleryImage {
     width: row.width,
     ...(row.display_key ? { displayUrl: mediaUrl(row.display_key) } : {}),
     ...(row.original_bytes ? { originalBytes: row.original_bytes } : {}),
+    ...(row.placeholder ? { placeholder: row.placeholder } : {}),
     ...(row.preview_key ? { previewUrl: mediaUrl(row.preview_key) } : {}),
   }
 }
