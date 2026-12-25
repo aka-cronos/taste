@@ -1,15 +1,13 @@
 import { execFile } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { getMigrations } from 'better-auth/db/migration'
-import { createTestHarness, unstable_splitSqlQuery } from 'wrangler'
+import { createTestHarness } from 'wrangler'
 import { createAuthOptions } from '@/lib/auth/options'
 import { TEST_AUTH_ENV } from '@/test/auth'
 import { CANCEL_HEADER } from '@/test/isolate/cancel-header'
 
 const ROOT = join(import.meta.dirname, '../../..')
-const MIGRATIONS_DIR = join(ROOT, 'migrations')
 const AUTH_ENV = {
   ...TEST_AUTH_ENV,
   BETTER_AUTH_URL: 'https://taste.example.com',
@@ -41,13 +39,9 @@ export async function startColdIsolate() {
     ],
   })
   await server.listen()
-  const { DB } = await server.getWorker<{ DB: D1Database }>('taste').getEnv()
-  const statements = readdirSync(MIGRATIONS_DIR)
-    .sort()
-    .flatMap(file =>
-      unstable_splitSqlQuery(readFileSync(join(MIGRATIONS_DIR, file), 'utf8')),
-    )
-  await DB.batch(statements.map(statement => DB.prepare(statement)))
+  const worker = server.getWorker<{ DB: D1Database }>('taste')
+  await worker.applyD1Migrations('DB')
+  const { DB } = await worker.getEnv()
   const auth = await getMigrations(createAuthOptions({ ...AUTH_ENV, DB }))
   await auth.runMigrations()
 
