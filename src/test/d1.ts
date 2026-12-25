@@ -7,6 +7,11 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 const sqliteModule = process.getBuiltinModule('node:sqlite')
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../migrations')
+const MIGRATIONS_SQL = readdirSync(MIGRATIONS_DIR)
+  .filter(file => file.endsWith('.sql'))
+  .sort()
+  .map(file => readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
+  .join('\n')
 
 /** D1 rejects a statement with more bound parameters than this. */
 export const D1_MAX_BOUND_PARAMETERS = 100
@@ -112,11 +117,7 @@ class Statement implements D1PreparedStatement {
 export function createTestD1() {
   const sqlite = new sqliteModule.DatabaseSync(':memory:')
   sqlite.exec('PRAGMA foreign_keys = ON')
-  for (const file of readdirSync(MIGRATIONS_DIR).sort()) {
-    if (file.endsWith('.sql')) {
-      sqlite.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
-    }
-  }
+  sqlite.exec(MIGRATIONS_SQL)
   const db: D1Database = {
     batch: <T>(statements: D1PreparedStatement[]) => {
       // node:sqlite is synchronous, so no other statement runs in between.

@@ -1,5 +1,7 @@
-// @vitest-environment node
+import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it } from 'vitest'
+import { createAuthOptions } from '@/lib/auth/options'
+import { createTestAuth, TEST_AUTH_ENV } from '@/test/auth'
 import { createTestD1, D1_MAX_BOUND_PARAMETERS } from '@/test/d1'
 
 const insertNote = (db: D1Database, id: string) =>
@@ -49,5 +51,32 @@ describe('the test D1 adapter', () => {
     expect(() =>
       db.prepare(sql).bind(...values(D1_MAX_BOUND_PARAMETERS + 1)),
     ).toThrow('too many SQL variables')
+  })
+
+  it('caches Better Auth DDL with full isolation and exact schema parity', async () => {
+    const first = await createTestAuth()
+    await first.signInWithGoogle()
+    expect(first.count('user')).toBe(1)
+
+    const second = await createTestAuth()
+    expect(second.count('user')).toBe(0)
+
+    const fresh = createTestD1()
+    const base = createAuthOptions({ ...TEST_AUTH_ENV, DB: fresh.db })
+    const { runMigrations } = await getMigrations({
+      ...base,
+      database: fresh.sqlite,
+      logger: { disabled: true },
+      plugins: base.plugins.filter(p => p.id !== 'tanstack-start-cookies'),
+    })
+    await runMigrations()
+
+    const masterOf = (sqlite: typeof fresh.sqlite) =>
+      sqlite
+        .prepare(
+          "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all()
+    expect(masterOf(second.sqlite)).toEqual(masterOf(fresh.sqlite))
   })
 })

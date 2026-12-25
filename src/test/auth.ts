@@ -1,8 +1,25 @@
+import type { DatabaseSync } from 'node:sqlite'
 import { betterAuth } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'
 import { countRows, createTestD1 } from '@/test/d1'
+
+let authSchemaSql: string[] | null = null
+
+function schemaObjects(sqlite: DatabaseSync) {
+  const entries = new Map<string, string>()
+  for (const row of sqlite
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
+    )
+    .all()) {
+    if (typeof row.name === 'string' && typeof row.sql === 'string') {
+      entries.set(row.name, row.sql)
+    }
+  }
+  return entries
+}
 
 export const TEST_OWNER = 'owner@example.com'
 
@@ -73,8 +90,22 @@ export async function createTestAuth({
       },
     },
   }
-  const { runMigrations } = await getMigrations(options)
-  await runMigrations()
+  if (authSchemaSql) {
+    for (const statement of authSchemaSql) {
+      sqlite.exec(statement)
+    }
+  } else {
+    const before = schemaObjects(sqlite)
+    const { runMigrations } = await getMigrations(options)
+    await runMigrations()
+    const statements: string[] = []
+    for (const [name, sql] of schemaObjects(sqlite)) {
+      if (!before.has(name)) {
+        statements.push(sql)
+      }
+    }
+    authSchemaSql = statements
+  }
 
   /** Another auth instance over the same database, like a second Worker isolate. */
   const createAuth = () => betterAuth(options)

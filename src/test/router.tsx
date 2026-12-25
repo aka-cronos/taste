@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { AnyRouter, RouteComponent } from '@tanstack/react-router'
 import {
   createMemoryHistory,
@@ -9,27 +10,46 @@ import {
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { act, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import type { Root } from 'react-dom/client'
 import { hydrateRoot } from 'react-dom/client'
-import { prerender } from 'react-dom/static'
-import { vi } from 'vitest'
+import { renderToString } from 'react-dom/server'
+import { afterEach, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 
-// jsdom has no scrolling; the router scrolls to the top on every load.
-window.scrollTo = () => undefined
+const hydratedRoots: { container: HTMLElement; root: Root }[] = []
 
-function createTestRouter(ui: ReactNode) {
+afterEach(() => {
+  while (hydratedRoots.length > 0) {
+    const entry = hydratedRoots.pop()
+    if (entry) {
+      act(() => entry.root.unmount())
+      entry.container.remove()
+    }
+  }
+})
+
+const EMPTY_BOOTSTRAP = {
+  contactUrl: null,
+  inboxCount: 0,
+  inboxMemoryCount: 0,
+  owner: null,
+}
+
+type QuerySeed = (queryClient: QueryClient) => Promise<unknown>
+
+function createTestRouter(ui: ReactNode, seed?: QuerySeed) {
+  if (vi.mocked(getBootstrap).getMockImplementation() === undefined) {
+    vi.mocked(getBootstrap).mockResolvedValue(EMPTY_BOOTSTRAP)
+  }
   const queryClient = createQueryClient()
-  queryClient.setQueryData(bootstrapKey, {
-    contactUrl: null,
-    inboxCount: 0,
-    owner: null,
-  })
+  queryClient.setQueryData(bootstrapKey, EMPTY_BOOTSTRAP)
   const rootRoute = createRootRoute()
   const routeTree = rootRoute.addChildren([
     createRoute({
       component: () => ui,
       getParentRoute: () => rootRoute,
+      loader: () => seed?.(queryClient),
       path: '/',
     }),
     createRoute({ getParentRoute: () => rootRoute, path: '/items/$id' }),
@@ -50,10 +70,11 @@ function createTestRouter(ui: ReactNode) {
 
 /**
  * Renders UI that uses router links, inside a minimal router with the routes
- * those links point at.
+ * those links point at. Pass `seed` to populate `queryClient` during the route
+ * loader before the first render (avoiding React 19's 300 ms Suspense delay).
  */
-export async function renderWithRouter(ui: ReactNode) {
-  return await renderRouter(createTestRouter(ui))
+export async function renderWithRouter(ui: ReactNode, seed?: QuerySeed) {
+  return await renderRouter(createTestRouter(ui, seed))
 }
 
 /** Loads a router and renders its page. */
@@ -90,8 +111,9 @@ export function componentOf(route: {
 export function hydrateWithRouter(
   ui: ReactNode,
   beforeHydrate?: (container: HTMLElement) => void,
+  seed?: QuerySeed,
 ) {
-  return hydrateRouter(() => createTestRouter(ui), beforeHydrate)
+  return hydrateRouter(() => createTestRouter(ui, seed), beforeHydrate)
 }
 
 /**
@@ -107,19 +129,20 @@ export async function hydrateRouter(
 ) {
   const server = createPageRouter()
   await server.load()
-  const { prelude } = await prerender(<RouterProvider router={server} />)
   const container = document.createElement('div')
-  container.innerHTML = await new Response(prelude).text()
+  container.innerHTML = renderToString(<RouterProvider router={server} />)
   document.body.appendChild(container)
   beforeHydrate(container)
 
   const client = createPageRouter()
   await client.load()
   const errors: unknown[] = []
+  let root!: Root
   await act(() => {
-    hydrateRoot(container, <RouterProvider router={client} />, {
+    root = hydrateRoot(container, <RouterProvider router={client} />, {
       onRecoverableError: error => errors.push(error),
     })
   })
+  hydratedRoots.push({ container, root })
   return { container, errors }
 }
