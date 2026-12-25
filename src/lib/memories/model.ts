@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { itemIdSchema } from '@/lib/items/edit-input'
-import type { ItemOrigin, ItemStatus } from '@/lib/items/model'
+import type { ItemOrigin, ItemStatus, ItemSummary } from '@/lib/items/model'
 
 export const MEMORY_TEXT_MAX = 500
 export const MEMORY_EVIDENCE_MAX = 5
@@ -22,11 +22,24 @@ export interface Memory extends ProfileMemory {
   updatedAt: number
 }
 
+/** A memory with its evidence ready to show, in the order given. */
+export interface MemoryView extends Omit<Memory, 'evidence'> {
+  evidence: ItemSummary[]
+}
+
+/** Why a memory cannot be saved, by the field to correct. */
+export type MemoryFieldErrors = Partial<Record<keyof MemoryDraft, string>>
+
 export interface TasteProfile {
   /** Published memories, newest first. */
   memories: ProfileMemory[]
   /** Texts the owner discarded last, newest first. */
   notMyTaste: string[]
+}
+
+/** How many memories, as the interface says it: "1 memory", "2 memories". */
+export function memoryCountLabel(count: number) {
+  return count === 1 ? '1 memory' : `${count} memories`
 }
 
 const evidenceSchema = z

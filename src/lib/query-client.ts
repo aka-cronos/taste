@@ -42,12 +42,22 @@ export function endSession(
     bootstrapKey,
     (
       previous:
-        | { contactUrl: string | null; inboxCount: number; owner: Owner | null }
+        | {
+            contactUrl: string | null
+            inboxCount: number
+            inboxMemoryCount: number
+            owner: Owner | null
+          }
         | undefined,
     ) =>
       owner && previous?.owner?.email === owner.email
         ? previous
-        : { contactUrl: previous?.contactUrl ?? null, inboxCount: 0, owner },
+        : {
+            contactUrl: previous?.contactUrl ?? null,
+            inboxCount: 0,
+            inboxMemoryCount: 0,
+            owner,
+          },
   )
   router?.clearCache()
   // `sync` waits for the loaders too: a navigation before they finish would

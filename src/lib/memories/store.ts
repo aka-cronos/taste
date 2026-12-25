@@ -1,6 +1,8 @@
 import { z } from 'zod'
-import type { ItemOrigin, ItemStatus } from '@/lib/items/model'
-import { normalizeText } from '@/lib/items/model'
+import type { ItemOrigin, ItemStatus, ItemSummary } from '@/lib/items/model'
+import { itemSummary, normalizeText } from '@/lib/items/model'
+import type { ItemRow } from '@/lib/items/read'
+import { selectItems, toGalleryItem } from '@/lib/items/read'
 import type {
   Memory,
   MemoryDraft,
@@ -23,6 +25,13 @@ const NOT_MY_TASTE_MAX = 20
 /** Why a memory cannot be written, in words for the owner and their agents. */
 export class MemoryError extends Error {
   override name = 'MemoryError'
+  /** The part of the draft to correct. */
+  readonly field: keyof MemoryDraft
+
+  constructor(message: string, field: keyof MemoryDraft = 'text') {
+    super(message)
+    this.field = field
+  }
 }
 
 /** A JSON array of item ids, as SQLite builds it. */
@@ -93,7 +102,10 @@ function errorFor({ discarded, duplicate, missing }: Blockers) {
   }
   const ids = itemIdsSchema.parse(JSON.parse(missing))
   return ids.length > 0
-    ? new MemoryError(`These evidence items do not exist: ${ids.join(', ')}.`)
+    ? new MemoryError(
+        `These evidence items do not exist: ${ids.join(', ')}.`,
+        'evidence',
+      )
     : null
 }
 
@@ -162,6 +174,27 @@ export function ownerMemories(db: D1Database) {
         .bind(status)
         .all<MemoryRow>()
       return results.map(toMemory)
+    },
+
+    /** Every item that is evidence of a memory with the status, once each. */
+    async evidence(status: ItemStatus): Promise<ItemSummary[]> {
+      const { results } = await db
+        .prepare(`${selectItems()} WHERE i.id IN (
+          SELECT e.item_id FROM memory_evidence e
+          JOIN memories m ON m.id = e.memory_id WHERE m.status = ?)`)
+        .bind(status)
+        .all<ItemRow>()
+      return results.map(row => itemSummary(toGalleryItem(row)))
+    },
+
+    /** How many memories have the status. */
+    async count(status: ItemStatus): Promise<number> {
+      return (
+        (await db
+          .prepare('SELECT count(*) AS count FROM memories WHERE status = ?')
+          .bind(status)
+          .first<number>('count')) ?? 0
+      )
     },
 
     /** What agents read before curating: published memories and discards. */

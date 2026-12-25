@@ -55,11 +55,13 @@ const test = ownedInboxWriterTest.extend<{
           const created = await browser.evaluate(
             async ({ url, draft }) => {
               const { createMemory }: OwnerFunctions = await import(url)
-              return {
-                ...(await createMemory({
-                  data: { text: draft, evidence: [] },
-                })),
+              const saved = await createMemory({
+                data: { text: draft, evidence: [] },
+              })
+              if ('fieldErrors' in saved) {
+                throw new Error(saved.fieldErrors.text)
               }
+              return { ...saved }
             },
             { url: ownerModule, draft: text },
           )
@@ -150,7 +152,9 @@ const test = ownedInboxWriterTest.extend<{
               const restored = await createMemory({
                 data: { text, evidence: [] },
               })
-              await deleteMemories({ data: { ids: [restored.id] } })
+              if ('id' in restored) {
+                await deleteMemories({ data: { ids: [restored.id] } })
+              }
             }, Promise.resolve())
             return null
           },
