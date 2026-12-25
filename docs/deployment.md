@@ -70,6 +70,8 @@ The endpoint answers 403 unless the `Origin` header is the site's own origin. Th
 
 Each request handles up to 10 images and reports how many it processed and the ids of the items with one that failed; the reason is in Workers Logs. A PNG, JPEG or WebP image without anything uses three transformations; one that only misses its placeholder, and any GIF, uses one. The free plan includes 5,000 a month: images beyond them fail until the next month, so run it again then.
 
+Run it again while `failed` lists items, and stop when two runs return the same ids. A file that is corrupt or missing from storage fails every time: its item keeps working, with a grey box while the image loads or with no image at all.
+
 ## Shared Preview resources
 
 All PR Previews share the `taste-preview` D1 database and the
