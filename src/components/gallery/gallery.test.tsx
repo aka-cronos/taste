@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GalleryGrid } from '@/components/gallery/gallery-grid'
 import { ItemCard } from '@/components/gallery/item-card'
 import { ItemDetail } from '@/components/gallery/item-detail'
@@ -14,7 +14,20 @@ import { setViewport } from '@/test/viewport'
 const SHARE_NAME = /^(?:Share|Copy link)$/u
 
 vi.mock('@/lib/items/server', () => ({ listGallery: vi.fn() }))
-afterEach(cleanup)
+
+const renderGallery = () => {
+  const query = galleryQuery({})
+  return renderWithRouter(<GalleryGrid query={query} />, qc =>
+    qc.prefetchInfiniteQuery(query),
+  )
+}
+
+const hydrateGallery = (beforeHydrate?: (container: HTMLElement) => void) => {
+  const query = galleryQuery({})
+  return hydrateWithRouter(<GalleryGrid query={query} />, beforeHydrate, qc =>
+    qc.prefetchInfiniteQuery(query),
+  )
+}
 
 const base = {
   credit: null,
@@ -295,7 +308,7 @@ describe('ItemDetail', () => {
 describe('GalleryGrid', () => {
   it('says so when there is nothing to show', async () => {
     vi.mocked(listGallery).mockResolvedValue({ items: [], nextCursor: null })
-    await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
+    await renderGallery()
     expect(await screen.findByText('Nothing here yet.')).toBeTruthy()
   })
 
@@ -306,7 +319,7 @@ describe('GalleryGrid', () => {
     vi.mocked(listGallery)
       .mockResolvedValueOnce({ items: [image, link], nextCursor: 'next' })
       .mockImplementation(loadPage)
-    await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
+    await renderGallery()
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
     expect(await screen.findByRole('link', { name: 'Restraint' })).toBeTruthy()
@@ -329,7 +342,7 @@ it('keeps cards and their credits together when pagination changes the layout', 
   vi.mocked(listGallery)
     .mockResolvedValueOnce({ items: items.slice(0, 2), nextCursor: 'next' })
     .mockImplementation(loadPage)
-  await renderWithRouter(<GalleryGrid query={galleryQuery({})} />)
+  await renderGallery()
   const first = await screen.findByRole('link', { name: 'Image 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
   await screen.findByRole('link', { name: 'Image 5' })
@@ -372,9 +385,7 @@ describe('GalleryGrid columns', () => {
       items: numbered(6),
       nextCursor: null,
     })
-    const { container } = await renderWithRouter(
-      <GalleryGrid query={galleryQuery({})} />,
-    )
+    const { container } = await renderGallery()
     await screen.findByRole('link', { name: 'Image 5' })
     const columns = columnsOf(container)
     expect(columns).toHaveLength(count)
@@ -393,9 +404,7 @@ describe('GalleryGrid columns', () => {
       items: numbered(3),
       nextCursor: null,
     })
-    const { container } = await renderWithRouter(
-      <GalleryGrid query={galleryQuery({})} />,
-    )
+    const { container } = await renderGallery()
     await screen.findByRole('link', { name: 'Image 2' })
     expect(columnsOf(container)).toEqual([
       ['Image 0'],
@@ -413,19 +422,15 @@ describe('GalleryGrid columns', () => {
       nextCursor: null,
     })
     let served: string[][] = []
-    const { container } = await hydrateWithRouter(
-      <GalleryGrid query={galleryQuery({})} />,
-      html => {
-        served = [...html.querySelectorAll(LAYOUT)].map(layout =>
-          [...layout.querySelectorAll('img:not([loading="lazy"])')]
-            .map(img => img.getAttribute('alt') ?? '')
-            .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
-        )
-      },
-    )
+    const { container } = await hydrateGallery(html => {
+      served = [...html.querySelectorAll(LAYOUT)].map(layout =>
+        [...layout.querySelectorAll('img:not([loading="lazy"])')]
+          .map(img => img.getAttribute('alt') ?? '')
+          .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
+      )
+    })
     expect(served).toEqual([eager, eager, eager, eager])
     expect(container.querySelectorAll('img[loading="lazy"]')).toHaveLength(8)
-    container.remove()
   })
 
   it('appends the next page round-robin without moving cards on screen', async () => {
@@ -434,9 +439,7 @@ describe('GalleryGrid columns', () => {
     vi.mocked(listGallery)
       .mockResolvedValueOnce({ items: items.slice(0, 5), nextCursor: 'next' })
       .mockResolvedValue({ items: items.slice(5), nextCursor: null })
-    const { container } = await renderWithRouter(
-      <GalleryGrid query={galleryQuery({})} />,
-    )
+    const { container } = await renderGallery()
     const first = await screen.findByRole('link', { name: 'Image 0' })
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
     await screen.findByRole('link', { name: 'Image 7' })
@@ -459,13 +462,10 @@ it('renders every layout on the server and hydrates the visible one in place', a
   // The server can't know the viewport: it renders a layout per breakpoint
   // and CSS shows the one that fits.
   let served: Element[] = []
-  const { container, errors } = await hydrateWithRouter(
-    <GalleryGrid query={galleryQuery({})} />,
-    html => {
-      served = [...html.querySelectorAll(LAYOUT)]
-      setViewport(1100)
-    },
-  )
+  const { container, errors } = await hydrateGallery(html => {
+    served = [...html.querySelectorAll(LAYOUT)]
+    setViewport(1100)
+  })
   expect(
     served.map(
       layout => layout.querySelectorAll('[data-gallery-column]').length,
@@ -478,5 +478,4 @@ it('renders every layout on the server and hydrates the visible one in place', a
   expect([...container.querySelectorAll(LAYOUT)]).toEqual([lg])
   expect(container.querySelectorAll(LAYOUT)[0]).toBe(lg)
   expect(lg?.querySelectorAll('article')).toHaveLength(6)
-  container.remove()
 })

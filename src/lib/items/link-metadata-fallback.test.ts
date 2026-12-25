@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
@@ -8,7 +7,6 @@ import { publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket, fakeImages } from '@/test/items'
 
-vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
 const sourceUrl = 'https://example.com/reference'
 const emptyMetadata = { coverUrl: undefined, description: '', title: null }
@@ -17,8 +15,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
   vi.clearAllMocks()
-  vi.mocked(resolve4).mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockResolvedValue([])
+  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
+  vi.mocked(resolve6).mockReset().mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 

@@ -255,9 +255,11 @@ it.each(['size', 'type'])(
     await renderWithRouter(<AddItem />)
     const file =
       reason === 'size'
-        ? new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.png', {
-            type: 'image/png',
-          })
+        ? Object.defineProperty(
+            new File(['x'], 'big.png', { type: 'image/png' }),
+            'size',
+            { value: 10 * 1024 * 1024 + 1 },
+          )
         : new File(['text'], 'file.txt', { type: 'text/plain' })
     fireEvent.paste(document.body, { clipboardData: { files: [file] } })
     await screen.findByText(

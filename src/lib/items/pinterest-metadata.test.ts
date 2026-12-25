@@ -1,11 +1,9 @@
-// @vitest-environment node
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { page, saveLink } from '@/test/links'
 
-vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
 const pinUrl = 'https://www.pinterest.com/pin/99360735500167749/'
 const thumbnail = 'https://i.pinimg.com/236x/a7/66/56/a76656e966b1.jpg'

@@ -4,6 +4,8 @@ import { getBootstrap } from '@/lib/bootstrap'
 import { bootstrapQuery } from '@/lib/queries'
 import { bootstrapKey, createQueryClient } from '@/lib/query-client'
 
+vi.mock('@/lib/bootstrap', () => ({ getBootstrap: vi.fn() }))
+
 function setup() {
   const router = {
     clearCache: vi.fn(),

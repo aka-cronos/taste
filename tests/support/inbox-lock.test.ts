@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { setTimeout } from 'node:timers/promises'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import type { InboxAccess } from './inbox-lock'
@@ -30,7 +29,7 @@ const request = async (name: string, access: InboxAccess) => {
   })
   // A lease still queued when the lock stops rejects; that is not under test.
   lease.catch(() => undefined)
-  await setTimeout(50)
+  await setTimeout(10)
   return { release: async () => (await lease)() }
 }
 
@@ -41,7 +40,7 @@ test('writers overlap and a count waits for all of them', async () => {
   expect(granted).toEqual(['writer 1', 'writer 2'])
 
   await first.release()
-  await setTimeout(50)
+  await setTimeout(10)
   expect(granted).toEqual(['writer 1', 'writer 2'])
 
   await second.release()

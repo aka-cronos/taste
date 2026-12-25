@@ -73,7 +73,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const EMPTY_PROFILE = /Agents propose memories as they curate/u
 
@@ -205,10 +204,22 @@ const texts = () =>
   within(screen.getByRole('list', { name: 'Published memories' }))
     .getAllByRole('paragraph')
     .map(({ textContent }) => textContent)
+function typeDebounced(input: HTMLElement, value: string) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    fireEvent.change(input, { target: { value } })
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 async function pick(name: string) {
   const picker = screen.getByLabelText('Evidence (optional)')
   act(() => picker.focus())
-  fireEvent.change(picker, { target: { value: name } })
+  typeDebounced(picker, name)
   fireEvent.keyDown(picker, { key: 'ArrowDown' })
   await waitFor(() =>
     expect(listGallery).toHaveBeenCalledWith(
@@ -269,7 +280,7 @@ describe('with more matches than one page of the gallery', () => {
     write('Oversized type')
     await pick('Type specimen')
     act(() => picker().focus())
-    fireEvent.change(picker(), { target: { value: 'poster' } })
+    typeDebounced(picker(), 'poster')
     fireEvent.keyDown(picker(), { key: 'ArrowDown' })
     await more()
   }
