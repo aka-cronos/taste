@@ -19,6 +19,25 @@ export const holdResponse = () => {
 }
 
 /**
+ * Keeps every response that matches `pattern` waiting until the returned
+ * function is called, which also removes the route.
+ */
+export async function holdResponses(
+  browser: Browser,
+  pattern: RegExp | string,
+) {
+  const { pending, release } = holdResponse()
+  await browser.route(pattern, async route => {
+    await pending
+    await route.continue()
+  })
+  return async () => {
+    release()
+    await browser.unroute(pattern)
+  }
+}
+
+/**
  * Waits until React has hydrated the first node that matches `selector`.
  * Server-rendered controls are visible before React attaches their handlers,
  * so waiting on a role or an idle network is not enough: an early tap is

@@ -1,5 +1,5 @@
 import type { Images } from '@/lib/items/image-variants'
-import { settleVariants } from '@/lib/items/image-variants'
+import { settleImages } from '@/lib/items/image-variants'
 import { ownerItems } from '@/lib/items/store'
 
 /** Small, so one request stays well within a Worker's limits. */
@@ -23,9 +23,9 @@ interface BackfillOptions {
 }
 
 /**
- * Generates the variants of one batch of images saved without them: before
- * variants existed, or while the Images binding failed. Owner only, and safe
- * to run again: settled images are never picked up twice.
+ * Generates what one batch of images was saved without, variants or a
+ * placeholder: they did not exist yet, or the Images binding failed. Owner
+ * only, and safe to run again: what is settled is never made twice.
  *
  * The session cookie also travels with requests from same-site pages, and a
  * raw route gets none of the CSRF checks server functions have, so `Origin`
@@ -54,8 +54,8 @@ export async function handleVariantBackfill({
   }
   const items = ownerItems({ bucket, db })
   const after = url.searchParams.get('after') ?? ''
-  const pending = await items.withoutVariants({ after, limit: BATCH_SIZE })
-  const failed = await settleVariants({ bucket, images, items }, pending)
+  const pending = await items.pendingImages({ after, limit: BATCH_SIZE })
+  const failed = await settleImages({ bucket, images, items }, pending)
   const result: BackfillResult = {
     failed: [...new Set(failed.map(({ itemId }) => itemId))],
     next: pending.length === BATCH_SIZE ? (pending.at(-1)?.key ?? null) : null,

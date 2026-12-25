@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
+import { ownerItems } from '@/lib/items/store'
 import { createTools } from '@/lib/mcp/tools'
 import { ownerMemories } from '@/lib/memories/store'
 import { createTestD1 } from '@/test/d1'
@@ -286,6 +287,22 @@ describe('MCP item tools', () => {
       ),
       url: `${ORIGIN}/media/items/${item.id}`,
     })
+  })
+
+  it('keeps the placeholders pages need out of its answers', async () => {
+    images = shrinkingImages()
+    const { bytes, contentType } = imageOf('image/png')
+    const { item } = await toolAs(savedSchema, 'save_item', {
+      description: 'Poster',
+      imageBase64: Buffer.from(bytes).toString('base64'),
+      imageContentType: contentType,
+      type: 'image',
+    })
+    const stored = await ownerItems({ bucket, db }).get(item.id)
+    expect(stored?.image).toHaveProperty('placeholder')
+    const answer = await (await callTool('get_item', { id: item.id })).text()
+    expect(answer).toContain(`/media/items/${item.id}`)
+    expect(answer).not.toContain('placeholder')
   })
 
   it('save_item stores every file of a post in media, in order', async () => {

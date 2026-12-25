@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { LibraryIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { CollectionForm } from '@/components/collections/collection-form'
+import { MediaImage } from '@/components/media-image'
 import {
   Empty,
   EmptyDescription,
@@ -25,14 +26,13 @@ function CollectionCard({
         to='/collections/$id'
       >
         {cover ? (
-          <img
+          <MediaImage
             alt=''
-            className='bg-muted block aspect-4/3 w-full object-cover'
-            decoding='async'
-            height={cover.height ?? undefined}
+            boxClassName='aspect-4/3'
+            className='size-full object-cover'
+            image={cover}
             loading='lazy'
             src={cover.previewUrl ?? cover.url}
-            width={cover.width ?? undefined}
           />
         ) : (
           <div

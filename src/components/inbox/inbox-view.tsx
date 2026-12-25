@@ -16,6 +16,7 @@ import {
   useInboxAction,
 } from '@/components/inbox/inbox-actions'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { MediaImage } from '@/components/media-image'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -31,14 +32,13 @@ interface InboxViewProps {
 function Thumbnail({ item }: { item: OwnerItem }) {
   if (item.image) {
     return (
-      <img
+      <MediaImage
         alt=''
-        className='bg-muted size-20 shrink-0 rounded-lg object-cover'
-        decoding='async'
-        height={80}
+        boxClassName='size-20 shrink-0 rounded-lg'
+        className='size-full object-cover'
+        image={item.image}
         loading='lazy'
         src={item.image.previewUrl ?? item.image.url}
-        width={80}
       />
     )
   }

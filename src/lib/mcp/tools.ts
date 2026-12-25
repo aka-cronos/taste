@@ -22,13 +22,17 @@ import { ownerMemories } from '@/lib/memories/store'
 const IMAGE_URLS = new Set(['displayUrl', 'previewUrl', 'url'])
 
 function result(value: unknown, origin: string) {
-  const text = JSON.stringify(value, (key, entry) =>
-    IMAGE_URLS.has(key) &&
-    typeof entry === 'string' &&
-    entry.startsWith('/media/')
+  const text = JSON.stringify(value, (key, entry) => {
+    if (key === 'placeholder') {
+      // Only for pages: to an agent it is a few hundred characters of noise.
+      return
+    }
+    return IMAGE_URLS.has(key) &&
+      typeof entry === 'string' &&
+      entry.startsWith('/media/')
       ? new URL(entry, origin).href
-      : entry,
-  )
+      : entry
+  })
   return { content: [{ text, type: 'text' as const }] }
 }
 

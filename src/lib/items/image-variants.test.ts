@@ -15,6 +15,7 @@ import {
   duringNextPut,
   fakeImages,
   imageOf,
+  mp4Clip,
   pngImage,
   shrinkingImages,
 } from '@/test/items'
@@ -61,6 +62,32 @@ const allKeys = (id: string) => {
 }
 const variantUrl = (id: string, name: 'display' | 'preview') =>
   expect.stringMatching(new RegExp(`^/media/items/${id}/[\\w-]+/${name}$`, 'u'))
+/** What `shrinkingImages` makes of any image at 16 px on its long edge. */
+const PLACEHOLDER = `data:image/webp;base64,${btoa('webp 16x12 1.6')}`
+const PLACEHOLDER_CALL = [
+  { fit: 'scale-down', height: 16, width: 16 },
+  { anim: false, format: 'image/webp', quality: 50 },
+]
+/** The binding, failing only for the output with this width. */
+const failingAt = (width: number) => {
+  const binding = shrinkingImages()
+  const transform = binding.transform.getMockImplementation()
+  binding.transform.mockImplementation((box, output) =>
+    box.width === width || !transform
+      ? Promise.reject(new Error('9422'))
+      : transform(box, output),
+  )
+  return binding
+}
+const failingPlaceholders = () => failingAt(16)
+/** The placeholder column of each file of an item, in order. */
+const storedPlaceholders = (id: string) =>
+  test.sqlite
+    .prepare(
+      'SELECT placeholder FROM item_media WHERE item_id = ? ORDER BY position',
+    )
+    .all(id)
+    .map(row => row.placeholder)
 const failing = () => {
   const binding = shrinkingImages()
   binding.transform.mockRejectedValue(new Error('9422'))
@@ -114,6 +141,7 @@ describe('saving an image', () => {
         displayUrl: variantUrl(item.id, 'display'),
         height: 3000,
         originalBytes: 1000,
+        placeholder: PLACEHOLDER,
         previewUrl: variantUrl(item.id, 'preview'),
         url: `/media/items/${item.id}`,
         width: 4000,
@@ -131,6 +159,7 @@ describe('saving an image', () => {
           { fit: 'scale-down', height: 2048, width: 2048 },
           { anim: true, format: 'image/webp', quality: 80 },
         ],
+        PLACEHOLDER_CALL,
       ])
       expect((await publicItems(test.db).get(item.id))?.image).toEqual(
         item.image,
@@ -138,7 +167,7 @@ describe('saving an image', () => {
     },
   )
 
-  it('gives link covers and agent saves the same variants', async () => {
+  it('gives link covers and agent saves the same variants and placeholder', async () => {
     const page = '<title>T</title><meta property="og:image" content="/c.png">'
     const link = await intakeItem(
       {
@@ -162,6 +191,7 @@ describe('saving an image', () => {
     )
     expect(link.item.status).toBe('inbox')
     expect(keys()).toEqual(allKeys(link.item.id))
+    expect(storedPlaceholders(link.item.id)).toEqual([PLACEHOLDER])
   })
 
   it('keeps only the variants that are smaller than the original', async () => {
@@ -191,14 +221,84 @@ describe('saving an image', () => {
     expect(keys()).toEqual([`items/${item.id}`])
   })
 
-  it('leaves GIFs alone, whatever the dimensions probe does', async () => {
+  it('gives GIFs only a still placeholder, whatever the dimensions probe does', async () => {
     const measured = await intake({ image: imageOf('image/gif') })
-    expect(measured.item.image).toMatchObject({ height: 3000, width: 4000 })
+    expect(measured.item.image).toMatchObject({
+      height: 3000,
+      placeholder: PLACEHOLDER,
+      width: 4000,
+    })
     images.info.mockRejectedValue(new Error('unsupported'))
     const unmeasured = await intake({ image: imageOf('image/gif', 1001) })
     expect(unmeasured.item.image).toMatchObject({ height: null, width: null })
-    expect(images.transform).not.toHaveBeenCalled()
+    expect(images.transform.mock.calls).toEqual([
+      PLACEHOLDER_CALL,
+      PLACEHOLDER_CALL,
+    ])
     expect(test.bucket.objects.size).toBe(2)
+  })
+
+  it.each(['image/png', 'image/gif'] as const)(
+    'keeps what else it made of a %s when the placeholder fails',
+    async type => {
+      const { item } = await intake(
+        { image: imageOf(type) },
+        failingPlaceholders(),
+      )
+      expect(item.image).toMatchObject({ height: 3000, width: 4000 })
+      expect(item.image).not.toHaveProperty('placeholder')
+      expect(test.bucket.objects.size).toBe(type === 'image/gif' ? 1 : 3)
+    },
+  )
+
+  it('gives every image of an item a placeholder, and clips none', async () => {
+    const { item } = await intake({
+      description: 'Three files',
+      media: [
+        imageOf('image/png'),
+        mp4Clip(),
+        imageOf('image/gif'),
+        imageOf('image/jpeg'),
+      ],
+    })
+    expect(storedPlaceholders(item.id)).toEqual([
+      PLACEHOLDER,
+      null,
+      PLACEHOLDER,
+      PLACEHOLDER,
+    ])
+  })
+
+  it('sends the placeholder of the image views show, and no other', async () => {
+    const { item } = await intake({
+      description: 'Three files',
+      media: [mp4Clip(), imageOf('image/png'), imageOf('image/jpeg')],
+    })
+    const reads = [
+      item,
+      await publicItems(test.db).get(item.id),
+      (await publicItems(test.db).list()).items[0],
+      (await test.store.list()).items[0],
+    ]
+    for (const read of reads) {
+      expect(read?.image?.placeholder).toBe(PLACEHOLDER)
+      expect(read?.media).toHaveLength(3)
+      expect(JSON.stringify(read).split(PLACEHOLDER)).toHaveLength(2)
+    }
+  })
+
+  it.each([
+    ['preview', 800],
+    ['display version', 2048],
+  ])('keeps the placeholder when the %s fails', async (_, width) => {
+    const { item } = await intake(
+      { image: imageOf('image/png') },
+      failingAt(width),
+    )
+    expect(item.image).toHaveProperty('placeholder', PLACEHOLDER)
+    expect(item.image).not.toHaveProperty('previewUrl')
+    expect(item.image).not.toHaveProperty('displayUrl')
+    expect(keys()).toEqual([`items/${item.id}`])
   })
 
   it('stores the dimensions a rotated photo is shown with', async () => {
@@ -236,7 +336,7 @@ describe('saving an image', () => {
     const image = imageOf('image/png')
     const [one, two] = await Promise.all([intake({ image }), intake({ image })])
     expect([one.duplicate, two.duplicate].sort()).toEqual([false, true])
-    expect(images.transform).toHaveBeenCalledTimes(2)
+    expect(images.transform).toHaveBeenCalledTimes(3)
     expect(keys()).toEqual(allKeys(one.item.id))
   })
 })
@@ -388,10 +488,10 @@ describe('the backfill', () => {
       previewUrl: expect.any(String),
       width: 4000,
     })
-    expect(images.transform).toHaveBeenCalledTimes(24)
+    expect(images.transform).toHaveBeenCalledTimes(37)
 
     expect(await pass()).toEqual({ failed: [], processed: 0 })
-    expect(images.transform).toHaveBeenCalledTimes(24)
+    expect(images.transform).toHaveBeenCalledTimes(37)
   })
 
   it('fills in the original size of images saved before it was stored', async () => {
@@ -402,6 +502,80 @@ describe('the backfill', () => {
     test.sqlite.exec('UPDATE item_media SET original_bytes = NULL')
     await pass()
     expect((await test.store.get(id))?.image?.originalBytes).toBe(1000)
+  })
+
+  it('gives images settled before placeholders existed only that', async () => {
+    const { item } = await intake({ image: imageOf('image/png') })
+    const clip = await addItem(test.store, {
+      media: [{ ...mp4Clip(), contentHash: 'clip' }],
+      type: 'image',
+    })
+    const files = keys()
+    test.sqlite.exec(
+      'UPDATE item_media SET placeholder = NULL, placeholder_at = NULL',
+    )
+    images.transform.mockClear()
+    expect(await pass()).toEqual({ failed: [], processed: 1 })
+    expect(images.transform.mock.calls).toEqual([PLACEHOLDER_CALL])
+    expect(await test.store.get(item.id)).toEqual(item)
+    expect(keys()).toEqual(files)
+    expect((await test.store.get(clip.id))?.media).toHaveLength(1)
+    expect(await pass()).toEqual({ failed: [], processed: 0 })
+  })
+
+  it('retries only the placeholder when only that failed', async () => {
+    const { item } = await intake(
+      { image: imageOf('image/png') },
+      failingPlaceholders(),
+    )
+    expect(await pass(failingPlaceholders())).toEqual({
+      failed: [item.id],
+      processed: 0,
+    })
+    expect(await pass()).toEqual({ failed: [], processed: 1 })
+    expect(images.transform.mock.calls).toEqual([PLACEHOLDER_CALL])
+    expect((await test.store.get(item.id))?.image).toEqual({
+      ...item.image,
+      placeholder: PLACEHOLDER,
+    })
+  })
+
+  it.each([
+    ['preview', 800],
+    ['display version', 2048],
+  ])(
+    'adds the placeholder when the %s fails, and retries only the variants',
+    async (_, width) => {
+      const { id } = await addItem(test.store, {
+        image: imageOf('image/png'),
+        type: 'image',
+      })
+      expect(await pass(failingAt(width))).toEqual({
+        failed: [id],
+        processed: 0,
+      })
+      expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
+
+      expect(await pass()).toEqual({ failed: [], processed: 1 })
+      expect(images.transform.mock.calls.map(([box]) => box.width)).toEqual([
+        800, 2048,
+      ])
+      expect(keys()).toEqual(allKeys(id))
+      expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
+    },
+  )
+
+  it('retries a GIF whose placeholder fails, keeping its size', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/gif'),
+      type: 'image',
+    })
+    const failed = { failed: [id], processed: 0 }
+    expect(await pass(failingPlaceholders())).toEqual(failed)
+    expect(await pass(failingPlaceholders())).toEqual(failed)
+    expect((await test.store.get(id))?.image).toMatchObject({ width: 4000 })
+    expect(await pass()).toEqual({ failed: [], processed: 1 })
+    expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
   })
 
   it('does not try an image that gains nothing again', async () => {

@@ -124,8 +124,8 @@ describe('saving several files', () => {
       false,
       true,
     ])
-    expect(images.transform).toHaveBeenCalledTimes(4)
-    expect(await test.store.withoutVariants({ limit: 10 })).toEqual([])
+    expect(images.transform).toHaveBeenCalledTimes(6)
+    expect(await test.store.pendingImages({ limit: 10 })).toEqual([])
     expect(test.bucket.objects.size).toBe(7)
   })
 
@@ -462,12 +462,23 @@ describe('the migration and the previous version', () => {
     test.sqlite.exec(
       "INSERT INTO discards (content_hash, discarded_at) VALUES ('old', 1)",
     )
-    migrate('0006', '0007')
+    migrate('0006', '9')
     const a = await test.store.get('a')
     expect(a?.image).toEqual(settled('a'))
     expect(a?.media).toEqual([{ ...settled('a'), kind: 'image' }])
-    expect(await test.store.withoutVariants({ limit: 10 })).toEqual([
-      { itemId: 'b', key: 'items/b' },
+    expect(await test.store.pendingImages({ limit: 10 })).toEqual([
+      {
+        itemId: 'a',
+        key: 'items/a',
+        needsPlaceholder: true,
+        needsVariants: false,
+      },
+      {
+        itemId: 'b',
+        key: 'items/b',
+        needsPlaceholder: true,
+        needsVariants: true,
+      },
     ])
     const find = (hash: string) => ({ contentHashes: [hash], sourceUrl: null })
     expect((await test.store.find(find('a')))?.id).toBe('a')
@@ -478,10 +489,13 @@ describe('the migration and the previous version', () => {
 
   it('keeps up with what the previous version writes afterwards', async () => {
     insertOld('a')
-    expect(await test.store.withoutVariants({ limit: 10 })).toHaveLength(1)
+    expect(await test.store.pendingImages({ limit: 10 })).toHaveLength(1)
     settleOld('a')
     expect((await test.store.get('a'))?.media).toEqual([
       { ...settled('a'), kind: 'image' },
+    ])
+    expect(await test.store.pendingImages({ limit: 10 })).toMatchObject([
+      { needsPlaceholder: true, needsVariants: false },
     ])
     test.sqlite.exec(`INSERT INTO discards (content_hash, discarded_at)
       SELECT content_hash, 1 FROM items; DELETE FROM items`)

@@ -52,6 +52,11 @@ export interface GalleryImage {
   displayUrl?: string
   height: number | null
   originalBytes?: number
+  /**
+   * A tiny blurred version, as a `data:` URI made by this server, to show while
+   * the image loads.
+   */
+  placeholder?: string
   /** For lists: at most 800 px wide. */
   previewUrl?: string
   /** The original. */
@@ -61,8 +66,12 @@ export interface GalleryImage {
 
 export type MediaKind = 'image' | 'video'
 
-/** One of an item's stored files. Videos have no lighter versions. */
-export interface GalleryMedia extends GalleryImage {
+/**
+ * One of an item's stored files. Videos have no lighter versions. Only the
+ * item's `image` carries its placeholder: pages hold it inline, and no view
+ * shows the other files yet.
+ */
+export interface GalleryMedia extends Omit<GalleryImage, 'placeholder'> {
   kind: MediaKind
 }
 

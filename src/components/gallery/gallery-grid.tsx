@@ -23,6 +23,12 @@ const LAYOUTS = [
 ] as const
 
 /**
+ * How many items load their image at once: enough to fill the first screen in
+ * every layout. The rest wait until they come near it.
+ */
+const EAGER_ITEMS = 12
+
+/**
  * The column count for the viewport, or `null` on the server and while
  * hydrating, when only CSS knows the viewport.
  */
@@ -72,8 +78,12 @@ function GalleryColumns({
           // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index.
           key={i}
         >
-          {column.map(item => (
-            <ItemCard item={item} key={item.id} />
+          {column.map((item, row) => (
+            <ItemCard
+              eager={row * count + i < EAGER_ITEMS}
+              item={item}
+              key={item.id}
+            />
           ))}
         </div>
       ))}

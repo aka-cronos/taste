@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { runBackfill, runBackfillBatch } from './support/backfill'
 import { executeLocalSql } from './support/local-sql'
 import {
   ownedInboxWriterTest,
@@ -11,9 +12,6 @@ import {
 import { publishImage } from './support/publish-image'
 
 const LOAD_ORIGINAL_BUTTON = /Load original \(/u
-
-/** Stops a cursor that never ends; far above any local database. */
-const MAX_BACKFILL_BATCHES = 50
 
 async function publishLargePng(
   ui: Parameters<typeof publishImage>[0],
@@ -445,48 +443,14 @@ describe('image variants (#65)', { session: 'owner' }, () => {
       await clearVariantsInDb(app, id)
 
       await app.open(path)
-      const runBackfill = async (after: string) => {
-        const text = await browser.evaluate(
-          async cursor =>
-            await fetch(
-              `/api/image-variants?after=${encodeURIComponent(cursor)}`,
-              { method: 'POST' },
-            ).then(r => r.text()),
-          after,
-        )
-        const parsed: {
-          failed: string[]
-          next: string | null
-          processed: number
-        } = JSON.parse(text)
-        return parsed
-      }
-
-      // The local database may hold other unsettled images, and each request
-      // settles one batch, so follow `next` until every image was tried.
-      const failed: string[] = []
-      let processed = 0
-      let next: string | null = ''
-      for (
-        let batch = 0;
-        next !== null && batch < MAX_BACKFILL_BATCHES;
-        batch += 1
-      ) {
-        // biome-ignore lint/performance/noAwaitInLoops: each batch starts from the cursor the previous one returned
-        const { next: following, ...run } = await runBackfill(next)
-        failed.push(...run.failed)
-        processed += run.processed
-        next = following
-      }
+      const { failed, next, processed } = await runBackfill(browser)
       expect(next).toBeNull()
       expect(failed).toEqual([])
       expect(processed).toBeGreaterThanOrEqual(1)
 
-      // Settled images are never picked up again. A flow in another file may be
-      // between saving an image and settling it, so poll until none is.
       const settled = await bothVariantPaths(app, id)
       await expect
-        .poll(() => runBackfill(''))
+        .poll(() => runBackfillBatch(browser))
         .toEqual({ failed: [], next: null, processed: 0 })
       expect(await bothVariantPaths(app, id)).toEqual(settled)
 

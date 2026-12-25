@@ -235,6 +235,14 @@ describe('image versions', () => {
 })
 
 describe('ItemDetail', () => {
+  it('reserves the size an image will have before it loads', async () => {
+    await renderWithRouter(<ItemDetail item={image} published />)
+    const box = shownImage().parentElement
+    expect(box?.style.getPropertyValue('--image-ratio')).toBe('0.75')
+    expect(box?.style.getPropertyValue('--image-width')).toBe('900px')
+    expect(box?.className).toContain('aspect-(--image-ratio)')
+  })
+
   it('shows an image large with tags and a linked credit', async () => {
     await renderWithRouter(<ItemDetail item={image} published />)
     expect(
@@ -350,6 +358,8 @@ const numbered = (count: number) =>
     id: `image-${i}`,
   }))
 
+const LAYOUT = 'div:has(> [data-gallery-column])'
+
 describe('GalleryGrid columns', () => {
   it.each([
     [2, 360],
@@ -396,6 +406,28 @@ describe('GalleryGrid columns', () => {
     ])
   })
 
+  it('loads the first 12 images at once and the rest as they come near', async () => {
+    const eager = Array.from({ length: 12 }, (_, i) => `Image ${i}`)
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(20),
+      nextCursor: null,
+    })
+    let served: string[][] = []
+    const { container } = await hydrateWithRouter(
+      <GalleryGrid query={galleryQuery({})} />,
+      html => {
+        served = [...html.querySelectorAll(LAYOUT)].map(layout =>
+          [...layout.querySelectorAll('img:not([loading="lazy"])')]
+            .map(img => img.getAttribute('alt') ?? '')
+            .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
+        )
+      },
+    )
+    expect(served).toEqual([eager, eager, eager, eager])
+    expect(container.querySelectorAll('img[loading="lazy"]')).toHaveLength(8)
+    container.remove()
+  })
+
   it('appends the next page round-robin without moving cards on screen', async () => {
     setViewport(1400)
     const items = numbered(8)
@@ -418,8 +450,6 @@ describe('GalleryGrid columns', () => {
     ])
   })
 })
-
-const LAYOUT = 'div:has(> [data-gallery-column])'
 
 it('renders every layout on the server and hydrates the visible one in place', async () => {
   vi.mocked(listGallery).mockResolvedValue({

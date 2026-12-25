@@ -41,10 +41,12 @@ The [Cloudflare Images](https://developers.cloudflare.com/images/) binding
 (`IMAGES`) makes them; `pnpm dev` simulates it offline and free of charge, without
 WebP animation or the exact quality.
 
-Each saved image uses two transformations. Cloudflare's free plan includes 5,000
-unique transformations a month and never charges beyond them: images saved after
-that keep only their original until you
-[generate the missing versions](docs/deployment.md#image-versions-of-existing-items).
+Each saved image uses three transformations: those two versions and the tiny
+blurred placeholder shown while it loads. A GIF uses one, for its placeholder.
+Cloudflare's free plan includes 5,000 unique transformations a month and never
+charges beyond them: images saved after that keep only their original, without a
+placeholder, until you
+[generate what is missing](docs/deployment.md#image-versions-of-existing-items).
 On the Images Paid plan, further ones cost $0.50 per 1,000 (see
 [pricing](https://developers.cloudflare.com/images/pricing/)).
 

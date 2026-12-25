@@ -7,6 +7,7 @@ Each published item can be viewed either in a drawer over the gallery or the inb
 - Masked drawer view from the gallery grid with close action returning to `/`.
 - Standalone item page (`/items/<id>`) with title, image/link/note body, description, credit, tags, and Open Graph / Twitter share metadata for published items.
 - Image items and link covers show the display version when there is one, with a `Load original (<size>)` button that swaps in the original in place; cards, inbox thumbnails and collection covers show the preview. Without versions (seeded SVGs, GIFs, small images) every view shows the original and there is no button.
+- While an image loads, its box already has the final size and shows the blurred placeholder (`[data-placeholder]`), then the image fades in; `Load original` goes back to the placeholder meanwhile. Seeded SVGs have no placeholder and show a grey box, so publish a PNG to see one. Cards, inbox thumbnails and collection covers work the same way.
 - Not-found state (`Item not found` with `Back to the gallery` link) for unknown IDs or inbox items when signed out.
 - Owner editor (`/items/<id>?edit=true` or edit toggle) for updating metadata, tags, status, or deleting an item; inbox items can also be discarded. Leaving with unsaved edits asks first, in the drawer and on the full page.
 - Collections field (owner only), above the editor: picking or removing a collection saves at once, for published and inbox items.

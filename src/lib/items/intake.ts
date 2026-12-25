@@ -6,7 +6,7 @@ import {
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
 import type { Images } from '@/lib/items/image-variants'
-import { settleVariants } from '@/lib/items/image-variants'
+import { settleImages } from '@/lib/items/image-variants'
 import type {
   FileRules,
   IntakeField,
@@ -367,22 +367,22 @@ async function enrichLink(
   }
 }
 
-/** Gives the images of a new item their variants, as far as they work out. */
-async function withVariants(
+/** Gives a new item's images variants and placeholders, as far as it works. */
+async function withSettledImages(
   { bucket, images }: IntakeStorage,
   items: ReturnType<typeof ownerItems>,
   item: SavedItem['item'],
 ) {
   try {
-    const pending = await items.withoutVariants({
+    const pending = await items.pendingImages({
       itemId: item.id,
       limit: MAX_MEDIA,
     })
-    await settleVariants({ bucket, images, items }, pending)
+    await settleImages({ bucket, images, items }, pending)
     return (await items.get(item.id)) ?? item
   } catch (error) {
     // The item is saved; the backfill picks up what is left.
-    console.error('Image variants failed:', item.id, error)
+    console.error('Settling images failed:', item.id, error)
     return item
   }
 }
@@ -391,7 +391,7 @@ async function withVariants(
  * Single Item intake for both the web add form and MCP `save_item`.
  * Owns validation, media acquisition, link metadata, source identity,
  * actor-to-status mapping, discard policy, saving through the Item store and
- * the lighter variants of a new item's images.
+ * the lighter variants and placeholders of a new item's images.
  */
 export async function intakeItem(
   deps: IntakeDeps,
@@ -457,5 +457,8 @@ export async function intakeItem(
   // Only once the item is new for sure: transformations are metered.
   return saved.duplicate || !saved.item.image
     ? saved
-    : { ...saved, item: await withVariants(deps.storage, items, saved.item) }
+    : {
+        ...saved,
+        item: await withSettledImages(deps.storage, items, saved.item),
+      }
 }
