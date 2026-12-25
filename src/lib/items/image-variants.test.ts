@@ -68,17 +68,26 @@ const PLACEHOLDER_CALL = [
   { fit: 'scale-down', height: 16, width: 16 },
   { anim: false, format: 'image/webp', quality: 50 },
 ]
-/** The binding, failing only for placeholders. */
-const failingPlaceholders = () => {
+/** The binding, failing only for the output with this width. */
+const failingAt = (width: number) => {
   const binding = shrinkingImages()
   const transform = binding.transform.getMockImplementation()
   binding.transform.mockImplementation((box, output) =>
-    box.width === 16 || !transform
+    box.width === width || !transform
       ? Promise.reject(new Error('9422'))
       : transform(box, output),
   )
   return binding
 }
+const failingPlaceholders = () => failingAt(16)
+/** The placeholder column of each file of an item, in order. */
+const storedPlaceholders = (id: string) =>
+  test.sqlite
+    .prepare(
+      'SELECT placeholder FROM item_media WHERE item_id = ? ORDER BY position',
+    )
+    .all(id)
+    .map(row => row.placeholder)
 const failing = () => {
   const binding = shrinkingImages()
   binding.transform.mockRejectedValue(new Error('9422'))
@@ -158,7 +167,7 @@ describe('saving an image', () => {
     },
   )
 
-  it('gives link covers and agent saves the same variants', async () => {
+  it('gives link covers and agent saves the same variants and placeholder', async () => {
     const page = '<title>T</title><meta property="og:image" content="/c.png">'
     const link = await intakeItem(
       {
@@ -182,6 +191,7 @@ describe('saving an image', () => {
     )
     expect(link.item.status).toBe('inbox')
     expect(keys()).toEqual(allKeys(link.item.id))
+    expect(storedPlaceholders(link.item.id)).toEqual([PLACEHOLDER])
   })
 
   it('keeps only the variants that are smaller than the original', async () => {
@@ -251,12 +261,26 @@ describe('saving an image', () => {
         imageOf('image/jpeg'),
       ],
     })
-    expect(item.media.map(({ placeholder }) => placeholder)).toEqual([
+    expect(storedPlaceholders(item.id)).toEqual([
       PLACEHOLDER,
-      undefined,
+      null,
       PLACEHOLDER,
       PLACEHOLDER,
     ])
+  })
+
+  it.each([
+    ['preview', 800],
+    ['display version', 2048],
+  ])('keeps the placeholder when the %s fails', async (_, width) => {
+    const { item } = await intake(
+      { image: imageOf('image/png') },
+      failingAt(width),
+    )
+    expect(item.image).toHaveProperty('placeholder', PLACEHOLDER)
+    expect(item.image).not.toHaveProperty('previewUrl')
+    expect(item.image).not.toHaveProperty('displayUrl')
+    expect(keys()).toEqual([`items/${item.id}`])
   })
 
   it('stores the dimensions a rotated photo is shown with', async () => {
@@ -496,6 +520,44 @@ describe('the backfill', () => {
       ...item.image,
       placeholder: PLACEHOLDER,
     })
+  })
+
+  it.each([
+    ['preview', 800],
+    ['display version', 2048],
+  ])(
+    'adds the placeholder when the %s fails, and retries only the variants',
+    async (_, width) => {
+      const { id } = await addItem(test.store, {
+        image: imageOf('image/png'),
+        type: 'image',
+      })
+      expect(await pass(failingAt(width))).toEqual({
+        failed: [id],
+        processed: 0,
+      })
+      expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
+
+      expect(await pass()).toEqual({ failed: [], processed: 1 })
+      expect(images.transform.mock.calls.map(([box]) => box.width)).toEqual([
+        800, 2048,
+      ])
+      expect(keys()).toEqual(allKeys(id))
+      expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
+    },
+  )
+
+  it('retries a GIF whose placeholder fails, keeping its size', async () => {
+    const { id } = await addItem(test.store, {
+      image: imageOf('image/gif'),
+      type: 'image',
+    })
+    const failed = { failed: [id], processed: 0 }
+    expect(await pass(failingPlaceholders())).toEqual(failed)
+    expect(await pass(failingPlaceholders())).toEqual(failed)
+    expect((await test.store.get(id))?.image).toMatchObject({ width: 4000 })
+    expect(await pass()).toEqual({ failed: [], processed: 1 })
+    expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
   })
 
   it('does not try an image that gains nothing again', async () => {

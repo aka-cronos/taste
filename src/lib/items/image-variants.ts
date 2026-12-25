@@ -115,13 +115,24 @@ async function createPlaceholder(
   return uri.length <= MAX_PLACEHOLDER_LENGTH ? uri : null
 }
 
+/** Runs one step for the image at `key`; a failure is logged, not thrown. */
+async function attempt<T>(step: string, key: string, run: () => Promise<T>) {
+  try {
+    return { value: await run() }
+  } catch (error) {
+    console.error(`Image ${step} failed:`, key, error)
+    return null
+  }
+}
+
 /**
  * Gives stored images the variants and the placeholder they miss, reading each
  * original back from R2 one at a time, since an item's files may not fit in
- * memory together. Both are optional and settle apart: what fails stays
- * pending, and the image shows without it. Returns the images that failed.
+ * memory together. The two are tried and settled apart, so neither costs the
+ * other: what fails stays pending, and the image shows without it. Returns the
+ * images with something still pending.
  */
-export async function settleVariants(
+export async function settleImages(
   {
     bucket,
     images,
@@ -135,27 +146,35 @@ export async function settleVariants(
 ): Promise<PendingImage[]> {
   const failed: PendingImage[] = []
   for (const image of pending) {
-    try {
-      // biome-ignore lint/performance/noAwaitInLoops: each image is held in memory with its variants, so take one at a time
-      const object = await bucket.get(image.key)
+    const { key, needsPlaceholder, needsVariants } = image
+    // biome-ignore lint/performance/noAwaitInLoops: each image is held in memory with its variants, so take one at a time
+    const original = await attempt('read', key, async () => {
+      const object = await bucket.get(key)
       if (!object) {
         throw new Error('The original is missing from R2.')
       }
-      const stored = {
+      return {
         bytes: await object.arrayBuffer(),
         contentType: object.httpMetadata?.contentType,
       }
-      // Variants first: they also measure the image, which matters more.
-      if (image.needsVariants) {
-        const variants = await createImageVariants(images, stored)
-        await items.addVariants(image.key, variants)
-      }
-      if (image.needsPlaceholder) {
-        const placeholder = await createPlaceholder(images, stored)
-        await items.addPlaceholder(image.key, placeholder)
-      }
-    } catch (error) {
-      console.error('Image versions failed:', image.key, error)
+    })
+    if (!original) {
+      failed.push(image)
+      continue
+    }
+    const stored = original.value
+    // Variants first: they also measure the image, which matters more.
+    const variants =
+      !needsVariants ||
+      (await attempt('variants', key, async () =>
+        items.addVariants(key, await createImageVariants(images, stored)),
+      ))
+    const placeholder =
+      !needsPlaceholder ||
+      (await attempt('placeholder', key, async () =>
+        items.addPlaceholder(key, await createPlaceholder(images, stored)),
+      ))
+    if (!(variants && placeholder)) {
       failed.push(image)
     }
   }
