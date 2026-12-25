@@ -206,6 +206,67 @@ test(
 )
 
 test(
+  'Editing a pending memory saves its text and evidence without publishing it or changing the inbox counts.',
+  owner,
+  async ({ app, browser, screen, fixtures }) => {
+    const originalEvidence = fixtures.label('Original evidence')
+    const updatedEvidence = fixtures.label('Updated evidence')
+    const originalItem = await fixtures.item('Original evidence')
+    await fixtures.item('Updated evidence')
+    const original = await fixtures.memory(
+      'Original proposal',
+      'inbox',
+      originalItem,
+    )
+    const updated = fixtures.label('Corrected proposal')
+
+    await app.open(memoryTab)
+    const headerCount = await readInboxCount(screen)
+    const views = screen.getByRole('navigation', 'Inbox views')
+    const memoryCount = await views
+      .getByRole('link', pendingTab)
+      .getAttribute('aria-label')
+    const list = screen.getByRole('list', 'Inbox memories')
+    const row = (text: string) =>
+      list.getByRole('listitem').filter({ has: screen.getByText(text) })
+    const field = list.getByRole('textbox', 'Memory')
+
+    await waitForHydration(browser, '[aria-label="Inbox memories"] button')
+    await row(original).getByRole('button', 'Edit', { exact: true }).tap()
+    await expect(field).toHaveValue(original)
+    await field.fill(updated)
+    await list.getByRole('button', `Remove ${originalEvidence}`).tap()
+    await list
+      .getByRole('combobox', 'Evidence (optional)')
+      .fill(updatedEvidence)
+    await screen.getByRole('option', updatedEvidence, { exact: true }).tap()
+    await list.getByRole('button', 'Save memory').tap()
+    await field.waitFor({ state: 'hidden' })
+
+    await app.open(memoryTab)
+    const corrected = row(updated)
+    await expect(corrected.getByRole('link', updatedEvidence)).toBeVisible()
+    await expect(corrected.getByRole('link', originalEvidence)).toHaveCount(0)
+    await expect(row(original)).toHaveCount(0)
+    await expect(inboxLinkWithCount(screen, headerCount)).toBeVisible()
+    await expect(views.getByRole('link', pendingTab)).toHaveAccessibleName(
+      memoryCount ?? '',
+    )
+
+    await waitForHydration(browser, '[aria-label="Inbox memories"] button')
+    await corrected.getByRole('button', 'Publish', { exact: true }).tap()
+    await expect(corrected).toHaveCount(0)
+    await app.open('/settings')
+    const published = screen.getByRole('list', 'Published memories')
+    const entry = published
+      .getByRole('listitem')
+      .filter({ has: screen.getByText(updated) })
+    await expect(entry.getByRole('link', updatedEvidence)).toBeVisible()
+    await expect(published.getByText(original)).toHaveCount(0)
+  },
+)
+
+test(
   'Settings has a Taste profile section where the owner adds, edits and deletes memories; manual memories are published immediately.',
   owner,
   async ({ app, browser, screen, fixtures }) => {
