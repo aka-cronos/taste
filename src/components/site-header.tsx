@@ -1,17 +1,16 @@
 import { Link } from '@tanstack/react-router'
-import { InboxIcon, LibraryIcon, LogInIcon } from 'lucide-react'
+import { BrainIcon, InboxIcon, LibraryIcon, LogInIcon } from 'lucide-react'
 import { useState } from 'react'
 import { SettingsLink } from '@/components/settings/settings-link'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { Owner } from '@/lib/auth/owner'
-import { itemCountLabel } from '@/lib/items/model'
 
 interface SiteHeaderProps {
   /** Message from a rejected sign-in, shown under the header. */
   authError?: string | null
-  /** Items waiting in the owner's inbox. */
+  /** Items and memories waiting in the owner's inbox. */
   inboxCount?: number
   /** A sign-out is still finishing, so signing in has to wait. */
   isSigningOut?: boolean
@@ -39,7 +38,7 @@ export function SiteHeader({
 
   return (
     <header className='border-b'>
-      <div className='mx-auto flex h-14 max-w-6xl items-center gap-2 px-4'>
+      <div className='mx-auto flex h-14 max-w-6xl items-center gap-1 px-4 sm:gap-2'>
         <Link
           className='font-heading mr-auto text-lg font-semibold tracking-tight'
           to='/'
@@ -49,12 +48,13 @@ export function SiteHeader({
         {owner ? (
           <>
             <Link
-              aria-label={`Inbox, ${itemCountLabel(inboxCount)}`}
+              aria-label={`Inbox, ${inboxCount} waiting`}
               className={buttonVariants({ variant: 'ghost' })}
               to='/inbox'
             >
               <InboxIcon />
-              Inbox
+              {/* The narrowest phones only have room for the icon and count. */}
+              <span className='hidden min-[22.5rem]:inline'>Inbox</span>
               {inboxCount > 0 ? (
                 <Badge aria-hidden className='tabular-nums'>
                   {inboxCount}
@@ -69,8 +69,15 @@ export function SiteHeader({
               {/* Phones only have room for the icon. */}
               <span className='sr-only sm:not-sr-only'>Collections</span>
             </Link>
+            <Link
+              className={buttonVariants({ variant: 'ghost' })}
+              to='/memories'
+            >
+              <BrainIcon />
+              <span className='sr-only sm:not-sr-only'>Memories</span>
+            </Link>
             <SettingsLink />
-            <span className='text-muted-foreground hidden text-sm sm:inline'>
+            <span className='text-muted-foreground hidden text-sm md:inline'>
               {owner.name || owner.email}
             </span>
           </>

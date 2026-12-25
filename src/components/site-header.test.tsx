@@ -43,34 +43,28 @@ describe('SiteHeader', () => {
     await renderWithRouter(
       <SiteHeader inboxCount={3} onSignIn={noop} owner={owner} />,
     )
-    const inbox = screen.getByRole('link', { name: 'Inbox, 3 items' })
+    const inbox = screen.getByRole('link', { name: 'Inbox, 3 waiting' })
     expect(inbox.getAttribute('href')).toBe('/inbox')
     expect(inbox.textContent).toBe('Inbox3')
   })
 
-  it('counts a single inbox item in the singular', async () => {
-    await renderWithRouter(
-      <SiteHeader inboxCount={1} onSignIn={noop} owner={owner} />,
-    )
-    expect(screen.getByRole('link', { name: 'Inbox, 1 item' })).toBeTruthy()
-  })
-
-  it('links only the owner to the collections', async () => {
+  it.each([
+    ['Collections', '/collections'],
+    ['Memories', '/memories'],
+  ])('links only the owner to %s', async (name, href) => {
     const { unmount } = await renderWithRouter(
       <SiteHeader onSignIn={noop} owner={null} />,
     )
-    expect(screen.queryByRole('link', { name: 'Collections' })).toBeNull()
+    expect(screen.queryByRole('link', { name })).toBeNull()
     unmount()
     await renderWithRouter(<SiteHeader onSignIn={noop} owner={owner} />)
-    expect(
-      screen.getByRole('link', { name: 'Collections' }).getAttribute('href'),
-    ).toBe('/collections')
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href)
   })
 
   it('hides the badge when the inbox is empty', async () => {
     await renderWithRouter(<SiteHeader onSignIn={noop} owner={owner} />)
     expect(
-      screen.getByRole('link', { name: 'Inbox, 0 items' }).textContent,
+      screen.getByRole('link', { name: 'Inbox, 0 waiting' }).textContent,
     ).toBe('Inbox')
   })
 

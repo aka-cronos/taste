@@ -15,8 +15,9 @@ import { sha256Hex } from '@/lib/sha256'
 
 /**
  * How stores read items from D1: the columns, the gallery filters and the
- * pages. The Item store and the Collection store build their lists on it;
- * each decides which items its caller may reach.
+ * pages. The Item store and the Collection store build their lists on it, and
+ * the Memory store reads evidence items with it; each decides which items its
+ * caller may reach.
  */
 
 const tagNamesSchema = z.array(z.string())

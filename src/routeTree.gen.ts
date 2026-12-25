@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as MemoriesRouteImport } from './routes/memories'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TestLoginRouteImport } from './routes/test-login'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
@@ -20,6 +21,7 @@ import { Route as ApiImageVariantsRouteImport } from './routes/api/image-variant
 import { Route as CollectionsIndexRouteImport } from './routes/collections/index'
 import { Route as CollectionsIdRouteImport } from './routes/collections/$id'
 import { Route as InboxDiscardedRouteImport } from './routes/inbox_.discarded'
+import { Route as InboxMemoriesRouteImport } from './routes/inbox_.memories'
 import { Route as ItemsIdRouteImport } from './routes/items/$id'
 import { Route as McpAuthorizeRouteImport } from './routes/mcp_.authorize'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
@@ -38,6 +40,11 @@ const InboxRoute = InboxRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MemoriesRoute = MemoriesRouteImport.update({
+  id: '/memories',
+  path: '/memories',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -80,6 +87,11 @@ const InboxDiscardedRoute = InboxDiscardedRouteImport.update({
   path: '/inbox/discarded',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InboxMemoriesRoute = InboxMemoriesRouteImport.update({
+  id: '/inbox_/memories',
+  path: '/inbox/memories',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ItemsIdRoute = ItemsIdRouteImport.update({
   id: '/items/$id',
   path: '/items/$id',
@@ -105,6 +117,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -112,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
+  '/inbox/memories': typeof InboxMemoriesRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
@@ -122,6 +136,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -129,6 +144,7 @@ export interface FileRoutesByTo {
   '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox/discarded': typeof InboxDiscardedRoute
+  '/inbox/memories': typeof InboxMemoriesRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
@@ -140,6 +156,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/inbox': typeof InboxRoute
   '/mcp': typeof McpRoute
+  '/memories': typeof MemoriesRoute
   '/settings': typeof SettingsRoute
   '/test-login': typeof TestLoginRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
@@ -147,6 +164,7 @@ export interface FileRoutesById {
   '/api/image-variants': typeof ApiImageVariantsRoute
   '/collections/$id': typeof CollectionsIdRoute
   '/inbox_/discarded': typeof InboxDiscardedRoute
+  '/inbox_/memories': typeof InboxMemoriesRoute
   '/items/$id': typeof ItemsIdRoute
   '/mcp_/authorize': typeof McpAuthorizeRoute
   '/media/$': typeof MediaSplatRoute
@@ -159,6 +177,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -166,6 +185,7 @@ export interface FileRouteTypes {
     | '/api/image-variants'
     | '/collections/$id'
     | '/inbox/discarded'
+    | '/inbox/memories'
     | '/items/$id'
     | '/mcp/authorize'
     | '/media/$'
@@ -176,6 +196,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -183,6 +204,7 @@ export interface FileRouteTypes {
     | '/api/image-variants'
     | '/collections/$id'
     | '/inbox/discarded'
+    | '/inbox/memories'
     | '/items/$id'
     | '/mcp/authorize'
     | '/media/$'
@@ -193,6 +215,7 @@ export interface FileRouteTypes {
     | '/'
     | '/inbox'
     | '/mcp'
+    | '/memories'
     | '/settings'
     | '/test-login'
     | '/.well-known/$'
@@ -200,6 +223,7 @@ export interface FileRouteTypes {
     | '/api/image-variants'
     | '/collections/$id'
     | '/inbox_/discarded'
+    | '/inbox_/memories'
     | '/items/$id'
     | '/mcp_/authorize'
     | '/media/$'
@@ -211,6 +235,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   InboxRoute: typeof InboxRoute
   McpRoute: typeof McpRoute
+  MemoriesRoute: typeof MemoriesRoute
   SettingsRoute: typeof SettingsRoute
   TestLoginRoute: typeof TestLoginRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
@@ -218,6 +243,7 @@ export interface RootRouteChildren {
   ApiImageVariantsRoute: typeof ApiImageVariantsRoute
   CollectionsIdRoute: typeof CollectionsIdRoute
   InboxDiscardedRoute: typeof InboxDiscardedRoute
+  InboxMemoriesRoute: typeof InboxMemoriesRoute
   ItemsIdRoute: typeof ItemsIdRoute
   McpAuthorizeRoute: typeof McpAuthorizeRoute
   MediaSplatRoute: typeof MediaSplatRoute
@@ -246,6 +272,13 @@ declare module '@tanstack/react-router' {
       path: '/mcp'
       fullPath: '/mcp'
       preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/memories': {
+      id: '/memories'
+      path: '/memories'
+      fullPath: '/memories'
+      preLoaderRoute: typeof MemoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -304,6 +337,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InboxDiscardedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/inbox_/memories': {
+      id: '/inbox_/memories'
+      path: '/inbox/memories'
+      fullPath: '/inbox/memories'
+      preLoaderRoute: typeof InboxMemoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/items/$id': {
       id: '/items/$id'
       path: '/items/$id'
@@ -339,6 +379,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   InboxRoute: InboxRoute,
   McpRoute: McpRoute,
+  MemoriesRoute: MemoriesRoute,
   SettingsRoute: SettingsRoute,
   TestLoginRoute: TestLoginRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
@@ -346,6 +387,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiImageVariantsRoute: ApiImageVariantsRoute,
   CollectionsIdRoute: CollectionsIdRoute,
   InboxDiscardedRoute: InboxDiscardedRoute,
+  InboxMemoriesRoute: InboxMemoriesRoute,
   ItemsIdRoute: ItemsIdRoute,
   McpAuthorizeRoute: McpAuthorizeRoute,
   MediaSplatRoute: MediaSplatRoute,

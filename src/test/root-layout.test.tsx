@@ -36,7 +36,12 @@ vi.mock('@/lib/request-origin', () => ({
 }))
 
 const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
-const bootstrap = { contactUrl: 'https://example.com', inboxCount: 2, owner }
+const bootstrap = {
+  contactUrl: 'https://example.com',
+  inboxCount: 2,
+  inboxMemoryCount: 0,
+  owner,
+}
 const clients: QueryClient[] = []
 
 afterEach(() => {
@@ -110,6 +115,7 @@ it('owns sign-out pending through refresh, prevents duplicate clicks, and resets
   expect(client.getQueryData(bootstrapKey)).toEqual({
     ...bootstrap,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
@@ -154,6 +160,7 @@ it('preserves the session on sign-out failure and allows a successful retry', as
   vi.mocked(getBootstrap).mockResolvedValue({
     ...bootstrap,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
@@ -183,6 +190,7 @@ it('clears private data after accepted sign-out even when bootstrap refresh fail
   expect(client.getQueryData(bootstrapKey)).toEqual({
     ...bootstrap,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(

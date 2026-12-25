@@ -41,12 +41,15 @@ export function editorValues(item: OwnerItem): ItemEditorData {
   }
 }
 
+/** The most inbox entries one action takes. */
+export const INBOX_SELECTION_MAX = 100
+
 /** Inbox items to publish or discard at once. */
 export const inboxSelectionSchema = z.object({
   ids: z
     .array(itemIdSchema.shape.id)
     .min(1)
-    .max(100)
+    .max(INBOX_SELECTION_MAX)
     .transform(ids => [...new Set(ids)]),
 })
 export type InboxSelection = z.infer<typeof inboxSelectionSchema>

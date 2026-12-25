@@ -26,5 +26,5 @@ An MCP client connects to `<origin>/mcp`, discovers OAuth endpoints, registers d
 
 - The consent button stays disabled until the page hydrates; a click before that would drop the authorization request.
 - Each `save_item` run adds a row to the local inbox; `pnpm db:seed` leaves non-seed rows in place.
-- Memories have no screen until #79: check a `save_memory` result in the local `memories` table, and publish one there with SQL to see it in `get_taste_profile`.
+- A `save_memory` result waits in `/inbox/memories`; publish it there to see it in `get_taste_profile`.
 - `/mcp` calls `ensureAuthSchema()` on first request; the auth tables are created automatically in local D1 without a separate migration.

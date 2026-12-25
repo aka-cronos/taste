@@ -144,6 +144,21 @@ export function itemLabel(item: GalleryItem) {
   )
 }
 
+/** What a view needs to show an item as a thumbnail with a name. */
+export interface ItemSummary
+  extends Pick<GalleryItem, 'id' | 'image' | 'type'> {
+  label: string
+}
+
+export function itemSummary(item: GalleryItem): ItemSummary {
+  return {
+    id: item.id,
+    image: item.image,
+    label: itemLabel(item),
+    type: item.type,
+  }
+}
+
 /** How many items, as the interface says it: "1 item", "2 items". */
 export function itemCountLabel(count: number) {
   return count === 1 ? '1 item' : `${count} items`

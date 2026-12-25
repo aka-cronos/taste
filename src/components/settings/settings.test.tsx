@@ -176,6 +176,12 @@ describe('Settings', () => {
     expect(screen.getByRole('list', { name: 'Connected agents' })).toBeTruthy()
     expect(screen.getByLabelText('MCP URL')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
+    // Memories have their own page.
+    expect(
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map(({ textContent }) => textContent),
+    ).toEqual(['Account', 'Agents', 'Feedback'])
   })
 
   it.each(['/settings', '/?settings=true'])(

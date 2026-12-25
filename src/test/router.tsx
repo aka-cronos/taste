@@ -34,7 +34,9 @@ function createTestRouter(ui: ReactNode) {
     }),
     createRoute({ getParentRoute: () => rootRoute, path: '/items/$id' }),
     createRoute({ getParentRoute: () => rootRoute, path: '/collections' }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/memories' }),
     createRoute({ getParentRoute: () => rootRoute, path: '/inbox' }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/inbox/memories' }),
     createRoute({ getParentRoute: () => rootRoute, path: '/inbox/discarded' }),
   ])
   const router = createRouter({
@@ -67,6 +69,7 @@ export function stubBootstrap(data: Partial<Bootstrap>) {
   vi.mocked(getBootstrap).mockResolvedValue({
     contactUrl: null,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
     ...data,
   })

@@ -20,7 +20,8 @@ interface ReviewLayoutProps {
 }
 
 /**
- * The frame every inbox tab shares. Title and tabs sit on one row, the status
+ * The frame every inbox tab shares. Title and tabs sit on one row, or on two on
+ * phones, where they don't fit; the status
  * and description in fixed slots below, so switching tabs only changes the
  * content.
  */
@@ -34,8 +35,8 @@ export function ReviewLayout({
   return (
     <main className='mx-auto w-full max-w-4xl px-4 py-6'>
       <header className='mb-4 flex flex-col gap-1'>
-        <div className='flex items-center justify-between gap-3'>
-          <h1 className='font-heading truncate text-2xl font-semibold tracking-tight'>
+        <div className='flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3'>
+          <h1 className='font-heading text-2xl font-semibold tracking-tight'>
             {title}
           </h1>
           <InboxNav current={current} />

@@ -102,7 +102,12 @@ it('separates owner editor data from public detail data', async () => {
 it('cancels private and bootstrap requests on sign-out, including late results', async () => {
   const client = createQueryClient()
   const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
-  client.setQueryData(bootstrapKey, { contactUrl: null, inboxCount: 1, owner })
+  client.setQueryData(bootstrapKey, {
+    contactUrl: null,
+    inboxCount: 1,
+    inboxMemoryCount: 0,
+    owner,
+  })
   let complete: (value: string) => void = () => undefined
   const pending = client
     .fetchQuery({
@@ -121,6 +126,7 @@ it('cancels private and bootstrap requests on sign-out, including late results',
   ).toBeUndefined()
   expect(client.getQueryData(bootstrapKey)).toMatchObject({
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
 })
@@ -135,6 +141,7 @@ it('clears private data and notifies guarded routes after detected session loss'
   vi.mocked(getBootstrap).mockResolvedValue({
     contactUrl: null,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   await client.fetchQuery(bootstrapQuery())
@@ -196,6 +203,7 @@ it('clears the owner UI and cache when an independently authorized read returns 
   }))
   client.setQueryData(bootstrapKey, {
     inboxCount: 2,
+    inboxMemoryCount: 0,
     owner: { email: 'owner@example.com' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'item', 'a'], 'private')
@@ -210,6 +218,7 @@ it('clears the owner UI and cache when an independently authorized read returns 
   ).rejects.toBe(error)
   expect(client.getQueryData(bootstrapKey)).toMatchObject({
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(

@@ -7,6 +7,7 @@ import {
   discardMemories,
   editMemory,
   listMemories,
+  listMemoryEvidence,
   publishMemories,
 } from '@/lib/memories/server'
 import { ownerMemories } from '@/lib/memories/store'
@@ -37,6 +38,7 @@ beforeEach(() => {
 describe('without an owner session', () => {
   it.each([
     ['list', listMemories],
+    ['list evidence', listMemoryEvidence],
     ['create', createMemory],
     ['edit', editMemory],
     ['publish', publishMemories],
@@ -53,12 +55,20 @@ describe('without an owner session', () => {
 })
 
 describe('the owner', () => {
+  /** Adds a memory that must be accepted. */
+  async function add(text: string) {
+    const memory = await createMemory({ data: { text } })
+    if ('fieldErrors' in memory) {
+      throw new Error('The memory was not saved.')
+    }
+    return memory
+  }
   const published = () => listMemories({ data: { status: 'published' } })
 
   it('writes a memory, published at once, and edits its text and evidence', async () => {
     const items = ownerItems({ bucket: storage.bucket, db: storage.db })
     const item = await addItem(items)
-    const { id } = await createMemory({ data: { text: ' Warm palettes ' } })
+    const { id } = await add(' Warm palettes ')
     expect(await published()).toMatchObject([
       { evidence: [], id, origin: 'manual', text: 'Warm palettes' },
     ])
@@ -85,6 +95,56 @@ describe('the owner', () => {
       editMemory({ data: { id: 'x', text: 'Warm' } }),
     ).rejects.toThrow('evidence')
     expect(await published()).toEqual([])
+  })
+
+  it('says which field a memory cannot be saved with, and saves nothing', async () => {
+    const { id } = await add('Warm palettes')
+    const other = await add('Big type')
+    const duplicate = {
+      fieldErrors: { text: 'This memory is already in the taste profile.' },
+    }
+    expect(await createMemory({ data: { text: 'warm  PALETTES' } })).toEqual(
+      duplicate,
+    )
+    expect(
+      await editMemory({
+        data: { evidence: [], id: other.id, text: 'Warm palettes' },
+      }),
+    ).toEqual(duplicate)
+    expect(
+      await editMemory({ data: { evidence: ['gone'], id, text: 'Warm' } }),
+    ).toEqual({
+      fieldErrors: { evidence: 'These evidence items do not exist: gone.' },
+    })
+    expect(
+      await editMemory({ data: { evidence: [], id: 'gone', text: 'Bold' } }),
+    ).toEqual({ fieldErrors: { text: 'This memory no longer exists.' } })
+    expect((await published()).map(({ text }) => text).sort()).toEqual([
+      'Big type',
+      'Warm palettes',
+    ])
+  })
+
+  it('reads each evidence item of the memories with a status once', async () => {
+    const items = ownerItems({ bucket: storage.bucket, db: storage.db })
+    const shared = await addItem(items, { title: 'Shared' })
+    const pending = await addItem(items, { status: 'inbox', title: 'Pending' })
+    const other = await addItem(items, { title: 'Other' })
+    const memories = ownerMemories(storage.db)
+    await memories.save(
+      { evidence: [shared.id, pending.id], text: 'A' },
+      'agent',
+    )
+    await memories.save({ evidence: [shared.id], text: 'B' }, 'agent')
+    await memories.save({ evidence: [other.id], text: 'C' }, 'manual')
+    const evidence = await listMemoryEvidence({ data: { status: 'inbox' } })
+    expect(evidence).toHaveLength(2)
+    expect(evidence).toEqual(
+      expect.arrayContaining([
+        { id: shared.id, image: null, label: 'Shared', type: shared.type },
+        { id: pending.id, image: null, label: 'Pending', type: pending.type },
+      ]),
+    )
   })
 
   it('publishes, discards and deletes several at once', async () => {

@@ -9,7 +9,7 @@ Project-specific facts for verifying Taste. Follow the verify playbook for the p
 
 ## Surface
 
-- **Primary**: Web app (TanStack Start on Cloudflare Workers) — public gallery (`/`), item pages (`/items/$id`), owner inbox (`/inbox`, `/inbox/discarded`), private collections (`/collections`, `/collections/$id`), settings (`/settings`), and MCP OAuth consent (`/mcp/authorize`).
+- **Primary**: Web app (TanStack Start on Cloudflare Workers) — public gallery (`/`), item pages (`/items/$id`), owner inbox (`/inbox`, `/inbox/memories`, `/inbox/discarded`), private collections (`/collections`, `/collections/$id`), published memories (`/memories`), settings (`/settings`), and MCP OAuth consent (`/mcp/authorize`).
 - **Secondary**: Private MCP server (`/mcp`) with OAuth 2.1 discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`) and health endpoint (`/api/health`).
 - **Isolation**: Each worktree has its own local D1 database and R2 bucket under `.wrangler/state/` and can run on its own port (`3000`–`3009`). Local auth follows the request's loopback origin, so cookie POSTs and MCP consent work on `127.0.0.1:<port>`; Google sign-in itself only completes on `http://localhost:3000`–`3009`.
 
@@ -68,7 +68,7 @@ It checks that the recorded PID is alive (when `.e2e/app.pid` exists), `HEAD` ma
 - **Hydration**: a server-rendered control looks ready before React handles its taps. After `app.open` or a reload, call `waitForHydration` with a selector for the control the test is about to use (any node in the same inbox row will do), or `waitForEditForm` before filling the item edit form, both from `tests/support/hydration.ts`. `networkidle` does not prove hydration.
 - **Notes**: tests that publish a note through the add dialog call `publishNote` from `tests/support/publish-note.ts` and push the path it returns to `ownedPaths`; they never repeat the dialog steps.
 - **Images**: the same rule with `publishImage` from `tests/support/publish-image.ts`, which draws a PNG at a given size or uploads exact bytes. Use a label unique to the run: saving the bytes of an existing item creates no new item.
-- **Inbox count**: the count is global to the database every worker shares. A test that moves items into or out of the inbox (UI or MCP `save_item`) builds on `inboxWriterTest`, and a test that asserts the header count builds on `inboxCountTest`, both from `tests/support/inbox.ts`; `inboxCountTest` waits until it has the inbox to itself. Run one `e2e run` per database at a time: the lock covers a single run.
+- **Inbox count**: the count covers items and memories, and is global to the database every worker shares. A test that moves items into or out of the inbox or memories (UI, MCP `save_item` or `save_memory`) builds on `inboxWriterTest`, and a test that asserts the header count builds on `inboxCountTest`, both from `tests/support/inbox.ts`; `inboxCountTest` waits until it has the inbox to itself. Run one `e2e run` per database at a time: the lock covers a single run.
 - **Local SQL**: tests that need rows or columns the app cannot create await `executeLocalSql(app, sql)` from `tests/support/local-sql.ts`. It goes through the running dev server, the database's only writer during a run: a second process writing the file (`wrangler d1 execute`, `pnpm db:seed`) makes writes fail with `SQLITE_BUSY`, so seed and migrate between runs.
 - **MCP server**: endpoint is `http://127.0.0.1:<port>/mcp`. Unauthenticated requests return `401` with a `WWW-Authenticate` header pointing to `/.well-known/oauth-protected-resource`. Authenticated MCP tool calls (`search_items`, `get_item`, `list_tags`, `save_item`, `update_item`) require an OAuth access token. `tests/support/mcp.ts` gets one through the real flow with the `owner` session (`mcpAccessToken`) and calls tools with `callTool`; see `tests/93-test-login.e2e.ts`.
 - **Feature map**: see [features/README.md](features/README.md) for routes, user journeys, and gotchas.
@@ -86,7 +86,7 @@ Production URL is in `.agents/process.json` (`https://taste.akacronos.com`); the
 - `GET /api/health` returns `{"d1":true,"ok":true,"r2":true}`.
 - `/` renders the public gallery, search input, type filter, tags filter, theme toggle, and item drawer.
 - `/items/<id>` renders a published item with its metadata and share tags; unknown IDs render `Item not found`.
-- `/inbox`, `/inbox/discarded`, `/collections` and `/settings` render `Page not found` when signed out.
+- `/inbox`, `/inbox/memories`, `/inbox/discarded`, `/collections`, `/memories` and `/settings` render `Page not found` when signed out.
 - `POST /mcp` without a bearer token returns `401` with `WWW-Authenticate`.
 
 ## Cleanup

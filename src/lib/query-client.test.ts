@@ -13,6 +13,7 @@ function setup() {
   client.setQueryData(bootstrapKey, {
     contactUrl: 'https://example.com',
     inboxCount: 2,
+    inboxMemoryCount: 0,
     owner: { email: 'owner@example.com', image: null, name: 'Owner' },
   })
   client.setQueryData(['owner', 'owner@example.com', 'inbox'], 'private')
@@ -32,6 +33,7 @@ it('ends the session once when a mutation returns 401 and preserves public data'
   expect(client.getQueryData(bootstrapKey)).toEqual({
     contactUrl: 'https://example.com',
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(
@@ -51,6 +53,7 @@ it('leaves the session and fresh data alone after a non-401 mutation failure', a
   await expect(mutation.mutate()).rejects.toThrow('Offline')
   expect(client.getQueryData(bootstrapKey)).toMatchObject({
     inboxCount: 2,
+    inboxMemoryCount: 0,
     owner: { email: 'owner@example.com' },
   })
   expect(client.getQueryState(['public', 'gallery'])?.isInvalidated).toBe(false)
@@ -98,12 +101,14 @@ it('preserves the new owners authoritative bootstrap when replacing an owner', a
   vi.mocked(getBootstrap).mockResolvedValueOnce({
     contactUrl: 'https://example.com',
     inboxCount: 2,
+    inboxMemoryCount: 0,
     owner: { email: 'owner@example.com', image: null, name: 'First' },
   })
   await client.fetchQuery({ ...bootstrapQuery(), staleTime: 0 })
   const next = {
     contactUrl: 'https://example.com',
     inboxCount: 7,
+    inboxMemoryCount: 0,
     owner: { email: 'next@example.com', image: null, name: 'Next' },
   }
   vi.mocked(getBootstrap).mockResolvedValueOnce(next)
@@ -145,6 +150,7 @@ it.each([
   expect(client.getQueryData(bootstrapKey)).toEqual({
     contactUrl: null,
     inboxCount: 0,
+    inboxMemoryCount: 0,
     owner: null,
   })
   expect(client.getQueryCache().findAll({ queryKey: ['owner'] })).toHaveLength(

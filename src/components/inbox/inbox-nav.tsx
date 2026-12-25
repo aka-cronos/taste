@@ -1,29 +1,53 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
+import { bootstrapQuery } from '@/lib/queries'
 
-export type InboxSection = 'inbox' | 'discarded'
+export type InboxSection = 'inbox' | 'memories' | 'discarded'
 
-/** Switches between the inbox and what the owner discarded from it. */
+/**
+ * Switches between the items to review, the memories to review and what the
+ * owner discarded. The header counts items and memories together, so the tab
+ * says how many of them are memories.
+ */
 export function InboxNav({ current }: { current: InboxSection }) {
-  const link = (active: boolean) =>
-    buttonVariants({ size: 'sm', variant: active ? 'secondary' : 'ghost' })
+  const { inboxMemoryCount } = useSuspenseQuery(bootstrapQuery()).data
+  const link = (section: InboxSection) => ({
+    'aria-current': current === section ? ('page' as const) : undefined,
+    className: buttonVariants({
+      size: 'sm',
+      variant: current === section ? 'secondary' : 'ghost',
+    }),
+  })
   return (
     <nav aria-label='Inbox views' className='flex shrink-0 gap-1'>
       <Link
-        // Without exact matching, the router marks this link current on
-        // /inbox/discarded too.
+        // Without exact matching, the router marks this link current on the
+        // other tabs too.
         activeOptions={{ exact: true }}
-        aria-current={current === 'inbox' ? 'page' : undefined}
-        className={link(current === 'inbox')}
+        {...link('inbox')}
         to='/inbox'
       >
         Inbox
       </Link>
       <Link
-        aria-current={current === 'discarded' ? 'page' : undefined}
-        className={link(current === 'discarded')}
-        to='/inbox/discarded'
+        aria-label={
+          inboxMemoryCount > 0
+            ? `Memories, ${inboxMemoryCount} waiting`
+            : undefined
+        }
+        {...link('memories')}
+        to='/inbox/memories'
       >
+        Memories
+        {inboxMemoryCount > 0 ? (
+          <Badge aria-hidden className='tabular-nums'>
+            {inboxMemoryCount}
+          </Badge>
+        ) : null}
+      </Link>
+      <Link {...link('discarded')} to='/inbox/discarded'>
         Discarded
       </Link>
     </nav>

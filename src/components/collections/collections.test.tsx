@@ -117,6 +117,7 @@ function signIn(signedIn: boolean) {
   vi.mocked(getBootstrap).mockResolvedValue({
     contactUrl: null,
     inboxCount: 1,
+    inboxMemoryCount: 0,
     owner: signedIn ? owner : null,
   })
 }

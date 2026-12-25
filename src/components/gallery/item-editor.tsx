@@ -9,6 +9,7 @@ import {
 import type { InboxAction } from '@/components/inbox/inbox-actions'
 import {
   InboxRemovalDialog,
+  itemReview,
   useInboxAction,
 } from '@/components/inbox/inbox-actions'
 import {
@@ -67,6 +68,7 @@ function DiscardItem({
       setConfirming(false)
       await onDiscarded()
     },
+    subject: itemReview,
   })
   return (
     <>
@@ -89,6 +91,7 @@ function DiscardItem({
         }}
         onConfirm={() => run('discard', [id])}
         open={confirming}
+        subject={itemReview}
       />
     </>
   )
@@ -137,7 +140,11 @@ export function ItemEditor({
       await onEditingEnd?.()
     },
   })
-  const publish = useInboxAction({ mutationKey, onDone: onActed })
+  const publish = useInboxAction({
+    mutationKey,
+    onDone: onActed,
+    subject: itemReview,
+  })
   const moveToInbox = useMutation({
     mutationKey,
     mutationFn: () =>
@@ -149,7 +156,11 @@ export function ItemEditor({
     setConfirmDelete(false)
     await onActed('delete')
   }
-  const removeFromInbox = useInboxAction({ mutationKey, onDone: onRemoved })
+  const removeFromInbox = useInboxAction({
+    mutationKey,
+    onDone: onRemoved,
+    subject: itemReview,
+  })
   const removePublished = useMutation({
     mutationKey,
     mutationFn: async () => {
