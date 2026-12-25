@@ -3,7 +3,8 @@ import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
-import { clientEntry, holdResponse } from './support/hydration'
+import { runBackfill, runBackfillBatch } from './support/backfill'
+import { clientEntry, holdResponses } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
 import { callTool, mcpAccessToken, toolData } from './support/mcp'
 import { file } from './support/media-file'
@@ -54,18 +55,6 @@ async function assertPlaceholders(
 }
 
 const syntheticImage = { height: 1600, width: 2400 }
-
-async function holdResponses(browser: Browser, pattern: RegExp | string) {
-  const { pending, release } = holdResponse()
-  await browser.route(pattern, async route => {
-    await pending
-    await route.continue()
-  })
-  return async () => {
-    release()
-    await browser.unroute(pattern)
-  }
-}
 
 function imageState(browser: Browser, selector: string) {
   return browser.evaluate(query => {
@@ -451,40 +440,8 @@ describe('Image placeholders', { session: 'owner' }, () => {
         app,
         `UPDATE item_media SET placeholder = NULL, placeholder_at = NULL WHERE item_id = '${id}';`,
       )
-      const runBatch = async (cursor: string) =>
-        z
-          .object({
-            failed: z.array(z.string()),
-            next: z.string().nullable(),
-            processed: z.number(),
-          })
-          .parse(
-            JSON.parse(
-              await browser.evaluate(async position => {
-                const response = await fetch(
-                  `/api/image-variants?after=${encodeURIComponent(position)}`,
-                  { method: 'POST' },
-                )
-                if (!response.ok) {
-                  throw new Error(`Backfill returned HTTP ${response.status}`)
-                }
-                return await response.text()
-              }, cursor),
-            ),
-          )
-      let next: string | null = ''
-      let processed = 0
-      for (
-        let batchIndex = 0;
-        next !== null && batchIndex < 50;
-        batchIndex += 1
-      ) {
-        // biome-ignore lint/performance/noAwaitInLoops: the endpoint returns each successive cursor
-        const batch = await runBatch(next)
-        expect(batch.failed).toEqual([])
-        processed += batch.processed
-        ;({ next } = batch)
-      }
+      const { failed, next, processed } = await runBackfill(browser)
+      expect(failed).toEqual([])
       expect(next).toBeNull()
       const after = await storedMedia(app, id)
       expect(processed).toBeGreaterThanOrEqual(1)
@@ -492,7 +449,7 @@ describe('Image placeholders', { session: 'owner' }, () => {
       expect(after[0]?.preview_key).toBe(before[0]?.preview_key)
       expect(after[0]?.display_key).toBe(before[0]?.display_key)
       await expect
-        .poll(() => runBatch(''))
+        .poll(() => runBackfillBatch(browser))
         .toEqual({ failed: [], next: null, processed: 0 })
       expect(await storedMedia(app, id)).toEqual(after)
       await app.open(path)
