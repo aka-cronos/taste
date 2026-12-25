@@ -81,16 +81,6 @@ export function createAuthOptions(env: AuthEnv, request?: Request) {
 }
 
 /**
- * Whether auth must be built per request so OAuth, the MCP resource and the
- * trusted origin follow the request: on Previews and in local development.
- */
-export function bindsAuthToRequest(env: AuthEnv) {
-  return (
-    Boolean(env.OAUTH_PROXY_URL?.trim()) || isLocalAuthURL(env.BETTER_AUTH_URL)
-  )
-}
-
-/**
  * The request's own origin when it is served on a loopback host and port, so
  * any local port can sign in; any other host gets `fallback`.
  */
@@ -102,6 +92,9 @@ function loopbackOrigin(request: Request, fallback: string) {
 function baseAuthOptions(env: AuthEnv) {
   return {
     advanced: {
+      // Better Auth checks the schema once per instance, and auth is built per
+      // request. `ensureAuthSchema` already checks it, once per isolate.
+      database: { validateSchema: false },
       ipAddress: {
         // Cloudflare sets `cf-connecting-ip` and clients cannot forge it there.
         // Locally any client can, so no header is trusted and requests share
@@ -208,6 +201,9 @@ function mcpPlugins(env: AuthEnv) {
       loginPage: '/mcp/authorize',
       rateLimit: { register: { max: 5, window: 60 } },
       resource: mcpResource(env),
+      // Auth is built per request; without this each one would query D1 to
+      // check that the resource row exists.
+      resourceSeedScope: 'process',
       scopes: [
         'openid',
         'profile',

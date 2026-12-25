@@ -1,22 +1,17 @@
 import { env } from 'cloudflare:workers'
 import { betterAuth } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
-import { bindsAuthToRequest, createAuthOptions } from '@/lib/auth/options'
+import { createAuthOptions } from '@/lib/auth/options'
 import { createSchemaGate } from '@/lib/auth/schema-gate'
 
-let instance: ReturnType<typeof createAuth> | undefined
-
-function createAuth(request?: Request) {
-  return betterAuth(createAuthOptions(env, request))
-}
-
-/** Preview and local requests bind OAuth and MCP to their validated origin. */
+/**
+ * Better Auth for one request. Never keep it for another: it starts its setup
+ * when built and holds pending promises, which on Workers die with the request
+ * that created them. With `request`, Previews and local development bind OAuth
+ * and MCP to its validated origin.
+ */
 export function getAuth(request?: Request) {
-  if (request && bindsAuthToRequest(env)) {
-    return createAuth(request)
-  }
-  instance ??= createAuth()
-  return instance
+  return betterAuth(createAuthOptions(env, request))
 }
 
 /**

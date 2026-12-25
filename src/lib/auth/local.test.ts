@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
-import { bindsAuthToRequest, createAuthOptions } from '@/lib/auth/options'
+import { createAuthOptions } from '@/lib/auth/options'
 import { cookieHeader, createTestAuth } from '@/test/auth'
 import { createTestD1 } from '@/test/d1'
 import { redirectSchema } from '@/test/oauth'
@@ -84,27 +84,8 @@ describe('local sign-in origin', () => {
         BETTER_AUTH_URL: authURL,
       })
       expect(options.baseURL).toBe(authURL)
-      expect(
-        bindsAuthToRequest({
-          ...localEnv,
-          BETTER_AUTH_URL: authURL,
-          DB: createTestD1().db,
-        }),
-      ).toBe(false)
     },
   )
-
-  it('builds auth per request for a loopback BETTER_AUTH_URL', () => {
-    for (const authURL of [AUTH_URL, 'http://127.0.0.1:3005']) {
-      expect(
-        bindsAuthToRequest({
-          ...localEnv,
-          BETTER_AUTH_URL: authURL,
-          DB: createTestD1().db,
-        }),
-      ).toBe(true)
-    }
-  })
 
   it.each(['http://localhost:3001', `http://127.0.0.1:${RANDOM_PORT}`])(
     'accepts a cookie POST from its own origin %s',
