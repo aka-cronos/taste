@@ -349,6 +349,17 @@ function TagsField({
   )
 }
 
+/**
+ * The picker's last option while more items match. It loads them instead of
+ * being picked: as an option, the arrow keys and Enter reach it as a tap does.
+ */
+const SHOW_MORE: ItemSummary = {
+  id: 'show-more',
+  image: null,
+  label: 'Show more',
+  type: 'note',
+}
+
 /** Picks up to `max` items from what the caller finds for `query`. */
 function ItemsField({
   description,
@@ -356,6 +367,7 @@ function ItemsField({
   empty,
   label,
   max,
+  more,
   onQueryChange,
   options,
   query,
@@ -366,6 +378,8 @@ function ItemsField({
   empty: ReactNode
   label: string
   max: number
+  /** How to load the matches after `options`, when there are any. */
+  more?: { failed: boolean; load: () => void; loading: boolean }
   onQueryChange: (query: string) => void
   options: ItemSummary[]
   query: string
@@ -382,11 +396,19 @@ function ItemsField({
         filter={null}
         inputValue={query}
         isItemEqualToValue={(a: ItemSummary, b: ItemSummary) => a.id === b.id}
-        items={options}
+        items={more ? [...options, SHOW_MORE] : options}
         itemToStringLabel={(item: ItemSummary) => item.label}
         multiple
         onInputValueChange={onQueryChange}
-        onValueChange={next => {
+        onValueChange={(next, details) => {
+          if (next.includes(SHOW_MORE)) {
+            // Keeps the picks, the search and the open list.
+            details.cancel()
+            if (!more?.loading) {
+              more?.load()
+            }
+            return
+          }
           control.change(next)
           onQueryChange('')
         }}
@@ -414,17 +436,28 @@ function ItemsField({
         <ComboboxContent anchor={anchor}>
           <ComboboxEmpty>{empty}</ComboboxEmpty>
           <ComboboxList>
-            {(item: ItemSummary) => (
-              <ComboboxItem
-                disabled={value.length >= max && !isPicked(item)}
-                key={item.id}
-                value={item}
-              >
-                <ItemThumbnail className='size-8' item={item} />
-                <span className='truncate'>{item.label}</span>
-              </ComboboxItem>
-            )}
+            {(item: ItemSummary) =>
+              item === SHOW_MORE ? (
+                <ComboboxItem key={item.id} value={item}>
+                  {more?.loading ? 'Loading…' : item.label}
+                </ComboboxItem>
+              ) : (
+                <ComboboxItem
+                  disabled={value.length >= max && !isPicked(item)}
+                  key={item.id}
+                  value={item}
+                >
+                  <ItemThumbnail className='size-8' item={item} />
+                  <span className='truncate'>{item.label}</span>
+                </ComboboxItem>
+              )
+            }
           </ComboboxList>
+          {more?.failed ? (
+            <p className='text-destructive px-2 py-1.5 text-xs' role='alert'>
+              Could not load more items. Try again.
+            </p>
+          ) : null}
         </ComboboxContent>
       </Combobox>
     </Frame>

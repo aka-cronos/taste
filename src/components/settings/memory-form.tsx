@@ -40,12 +40,30 @@ type MemoryFormValues = z.input<typeof memoryFormSchema>
 /** What the picker offers: gallery items that match, newest first. */
 function useItemSearch() {
   const [query, setQuery] = useState('')
-  const { data, status } = useInfiniteQuery({
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchNextPageError,
+    isFetchingNextPage,
+    isPlaceholderData,
+    status,
+  } = useInfiniteQuery({
     ...galleryQuery({ q: useDebounced(query, SEARCH_DELAY) }),
     placeholderData: keepPreviousData,
   })
   return {
     empty: PICKER_EMPTY[status],
+    // The previous search's results stay up while a new one loads, but only
+    // the new one can load more.
+    more:
+      hasNextPage && !isPlaceholderData
+        ? {
+            failed: isFetchNextPageError,
+            load: fetchNextPage,
+            loading: isFetchingNextPage,
+          }
+        : undefined,
     onQueryChange: setQuery,
     options: data
       ? data.pages.flatMap(page => page.items.map(itemSummary))

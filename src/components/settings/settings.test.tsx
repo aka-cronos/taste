@@ -17,6 +17,7 @@ import {
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { authClient } from '@/lib/auth/client'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
@@ -492,6 +493,114 @@ describe('Taste profile', () => {
     })
     expect(await texts()).toEqual(['Oversized type', WARM])
     expect(toast.success).toHaveBeenCalledWith('Added to your taste profile.')
+  })
+
+  describe('with more matches than one page of the gallery', () => {
+    const inputSchema = z.object({
+      cursor: z.string().optional(),
+      q: z.string().optional(),
+    })
+    const nextPageRequests = () =>
+      vi
+        .mocked(listGallery)
+        .mock.calls.map(([options]) => inputSchema.parse(options?.data))
+        .filter(({ cursor }) => cursor)
+    const picker = () =>
+      screen.getByLabelText<HTMLInputElement>('Evidence (optional)')
+    const more = () => screen.findByRole('option', { name: 'Show more' })
+
+    beforeEach(() => {
+      vi.mocked(listGallery).mockImplementation(options => {
+        const { cursor, q } = inputSchema.parse(options?.data)
+        if (q !== 'poster') {
+          return Promise.resolve({
+            items: [item('type', 'Type specimen')],
+            nextCursor: null,
+          })
+        }
+        return Promise.resolve(
+          cursor
+            ? { items: [item('old', 'Old poster')], nextCursor: null }
+            : { items: [item('poster', 'Poster')], nextCursor: 'page-2' },
+        )
+      })
+    })
+
+    async function search() {
+      await openApp('/settings')
+      fireEvent.click(
+        (await section()).getByRole('button', { name: 'Add memory' }),
+      )
+      write('Oversized type')
+      await pick('Type specimen')
+      act(() => picker().focus())
+      fireEvent.change(picker(), { target: { value: 'poster' } })
+      fireEvent.keyDown(picker(), { key: 'ArrowDown' })
+      await more()
+    }
+
+    it('reaches the next page by keyboard, keeping the search and the picks', async () => {
+      await search()
+      // The first option is highlighted when the list opens.
+      fireEvent.keyDown(picker(), { key: 'ArrowDown' })
+      await waitFor(async () =>
+        expect(picker().getAttribute('aria-activedescendant')).toBe(
+          (await more()).id,
+        ),
+      )
+      fireEvent.keyDown(picker(), { key: 'Enter' })
+
+      const old = await screen.findByRole('option', { name: 'Old poster' })
+      expect(screen.getByRole('option', { name: 'Poster' })).toBeTruthy()
+      expect(screen.queryByRole('option', { name: 'Show more' })).toBeNull()
+      expect(picker().value).toBe('poster')
+      // The open list hides the picks from assistive technology.
+      expect(
+        screen.getByRole('button', {
+          hidden: true,
+          name: 'Remove Type specimen',
+        }),
+      ).toBeTruthy()
+      // The first new item takes the place, and the highlight, of the button.
+      expect(picker().getAttribute('aria-activedescendant')).toBe(old.id)
+
+      fireEvent.keyDown(picker(), { key: 'Enter' })
+      await screen.findByRole('button', { name: 'Remove Old poster' })
+      fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
+      await waitFor(() =>
+        expect(createMemory).toHaveBeenCalledExactlyOnceWith({
+          data: { evidence: ['type', 'old'], text: 'Oversized type' },
+        }),
+      )
+    })
+
+    it('asks for a page once while it loads, and again after it fails', async () => {
+      await search()
+      let fail: (() => void) | undefined
+      vi.mocked(listGallery).mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = () => reject(new Error('Offline'))
+          }),
+      )
+      fireEvent.click(await more())
+      fireEvent.click(await screen.findByRole('option', { name: 'Loading…' }))
+      expect(nextPageRequests()).toEqual([{ cursor: 'page-2', q: 'poster' }])
+
+      act(() => fail?.())
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        'Could not load more items. Try again.',
+      )
+      expect(screen.getByRole('option', { name: 'Poster' })).toBeTruthy()
+      expect(picker().value).toBe('poster')
+
+      fireEvent.click(await more())
+      expect(
+        await screen.findByRole('option', { name: 'Old poster' }),
+      ).toBeTruthy()
+      expect(nextPageRequests()).toHaveLength(2)
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
   })
 
   it('edits text and evidence in place', async () => {
