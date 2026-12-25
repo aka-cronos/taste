@@ -20,16 +20,54 @@ import { itemCountLabel } from '@/lib/items/model'
 export type InboxRemoval = 'discard' | 'delete'
 export type InboxAction = 'publish' | InboxRemoval
 
-const handlers = {
-  delete: deleteInbox,
-  discard: discardInbox,
-  publish: publishInbox,
+/** What the inbox holds for review: how to act on it and what to call it. */
+export interface ReviewSubject {
+  /** "1 item", "2 items". */
+  countLabel: (count: number) => string
+  /** Each acts on the ids it can and returns how many it changed. */
+  handlers: Record<
+    InboxAction,
+    (options: { data: { ids: string[] } }) => Promise<number>
+  >
+  /** Where publishing puts it. */
+  publishedTo: string
+  /** What each removal does to one or to several. */
+  removals: Record<InboxRemoval, (one: boolean) => string>
 }
 
-const DONE: Record<InboxAction, (items: string) => string> = {
-  delete: items => `Deleted ${items}.`,
-  discard: items => `Discarded ${items}.`,
-  publish: items => `Published ${items} to your gallery.`,
+export const itemReview: ReviewSubject = {
+  countLabel: itemCountLabel,
+  handlers: {
+    delete: deleteInbox,
+    discard: discardInbox,
+    publish: publishInbox,
+  },
+  publishedTo: 'your gallery',
+  removals: {
+    delete: one =>
+      one
+        ? 'Permanently deletes the item and its image. Taste does not remember it, so agents may save it again.'
+        : 'Permanently deletes the items and their images. Taste does not remember them, so agents may save them again.',
+    discard: one =>
+      `${
+        one
+          ? "Deletes the item and its image. Taste remembers the source so agents won't save it again."
+          : "Deletes the items and their images. Taste remembers their sources so agents won't save them again."
+      } You can undo that in Discarded.`,
+  },
+}
+
+function doneMessage(
+  { countLabel, publishedTo }: ReviewSubject,
+  action: InboxAction,
+  count: number,
+) {
+  const changed = countLabel(count)
+  return {
+    delete: `Deleted ${changed}.`,
+    discard: `Discarded ${changed}.`,
+    publish: `Published ${changed} to ${publishedTo}.`,
+  }[action]
 }
 
 const FAILED: Record<InboxAction, string> = {
@@ -39,16 +77,18 @@ const FAILED: Record<InboxAction, string> = {
 }
 
 /**
- * Publishes, discards or deletes inbox items, and reports how many the server
+ * Publishes, discards or deletes what waits in the inbox, and reports how many the server
  * changed. One action runs at a time per `mutationKey`. `onDone` runs before
  * the app's data is refreshed, so it can leave an item that is now gone.
  */
 export function useInboxAction({
   mutationKey,
   onDone,
+  subject = itemReview,
 }: {
   mutationKey: readonly unknown[]
   onDone: (action: InboxAction, ids: string[]) => unknown
+  subject?: ReviewSubject
 }) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
@@ -60,8 +100,8 @@ export function useInboxAction({
       action: InboxAction
       ids: string[]
     }) => {
-      const changedCount = await handlers[action]({ data: { ids } })
-      toast.success(DONE[action](itemCountLabel(changedCount)))
+      const changedCount = await subject.handlers[action]({ data: { ids } })
+      toast.success(doneMessage(subject, action, changedCount))
       await onDone(action, ids)
     },
   })
@@ -77,34 +117,15 @@ export function useInboxAction({
   }
 }
 
-/** What each removal does, for its confirmation dialog. */
-function removalCopy(action: InboxRemoval, count: number) {
-  const one = count === 1
-  if (action === 'discard') {
-    return {
-      busy: 'Discarding…',
-      confirm: 'Discard',
-      description: `${
-        one
-          ? "Deletes the item and its image. Taste remembers the source so agents won't save it again."
-          : "Deletes the items and their images. Taste remembers their sources so agents won't save them again."
-      } You can undo that in Discarded.`,
-      title: `Discard ${itemCountLabel(count)}?`,
-    }
-  }
-  return {
-    busy: 'Deleting…',
-    confirm: 'Delete permanently',
-    description: `${
-      one
-        ? 'Permanently deletes the item and its image.'
-        : 'Permanently deletes the items and their images.'
-    } Taste does not remember ${one ? 'it' : 'them'}, so agents may save ${one ? 'it' : 'them'} again.`,
-    title: `Delete ${itemCountLabel(count)}?`,
-  }
+const REMOVAL_LABELS: Record<
+  InboxRemoval,
+  { busy: string; confirm: string; verb: string }
+> = {
+  delete: { busy: 'Deleting…', confirm: 'Delete permanently', verb: 'Delete' },
+  discard: { busy: 'Discarding…', confirm: 'Discard', verb: 'Discard' },
 }
 
-/** Asks before discarding or deleting `count` inbox items. */
+/** Asks before discarding or deleting `count` of what waits in the inbox. */
 export function InboxRemovalDialog({
   action,
   busy,
@@ -113,6 +134,7 @@ export function InboxRemovalDialog({
   onCancel,
   onConfirm,
   open,
+  subject = itemReview,
 }: {
   action: InboxRemoval
   /** The removal is running: the dialog stays open until it settles. */
@@ -122,8 +144,9 @@ export function InboxRemovalDialog({
   onCancel: () => void
   onConfirm: () => void
   open: boolean
+  subject?: ReviewSubject
 }) {
-  const copy = removalCopy(action, count)
+  const labels = REMOVAL_LABELS[action]
   return (
     <AlertDialog
       onOpenChange={next => {
@@ -135,8 +158,12 @@ export function InboxRemovalDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
-          <AlertDialogDescription>{copy.description}</AlertDialogDescription>
+          <AlertDialogTitle>
+            {`${labels.verb} ${subject.countLabel(count)}?`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {subject.removals[action](count === 1)}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         {error ? <p role='alert'>{error}</p> : null}
         <AlertDialogFooter>
@@ -146,7 +173,7 @@ export function InboxRemovalDialog({
             onClick={onConfirm}
             variant='destructive'
           >
-            {busy ? copy.busy : copy.confirm}
+            {busy ? labels.busy : labels.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ParsedLocation } from '@tanstack/react-router'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useHydrated, useNavigate, useSearch } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { Owner } from '@/lib/auth/owner'
 import { itemQuery } from '@/lib/queries'
@@ -48,6 +48,18 @@ export function itemPanelLink(id: string) {
     ...panelLocation({ item: id }),
     mask: { params: { id }, to: '/items/$id', unmaskOnReload: true },
   } as const
+}
+
+/**
+ * `itemPanelLink` for links the server renders outside the gallery. The browser
+ * follows a click before hydration, and only the unmasked URL opens the drawer.
+ */
+export function useItemPanelLink() {
+  const hydrated = useHydrated()
+  return (id: string) => {
+    const { mask, ...link } = itemPanelLink(id)
+    return { ...link, mask: hydrated ? mask : undefined }
+  }
 }
 
 /** How to leave an item that was just acted on, for `openItem` and `close`. */

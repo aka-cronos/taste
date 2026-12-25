@@ -1,0 +1,231 @@
+import { BotIcon, UserIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useState } from 'react'
+import type {
+  InboxRemoval,
+  ReviewSubject,
+} from '@/components/inbox/inbox-actions'
+import {
+  InboxRemovalDialog,
+  useInboxAction,
+} from '@/components/inbox/inbox-actions'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import type { ItemOrigin } from '@/lib/items/model'
+
+/** Who put an entry in the inbox. */
+export function OriginBadge({
+  agentLabel,
+  origin,
+}: {
+  /** What an agent did, such as "Saved by an agent". */
+  agentLabel: string
+  origin: ItemOrigin
+}) {
+  return origin === 'agent' ? (
+    <Badge variant='secondary'>
+      <BotIcon aria-hidden data-icon='inline-start' />
+      {agentLabel}
+    </Badge>
+  ) : (
+    <Badge variant='outline'>
+      <UserIcon aria-hidden data-icon='inline-start' />
+      Added by you
+    </Badge>
+  )
+}
+
+/** The entries a `ReviewList` has checked. */
+export function useReviewSelection() {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  return {
+    deselect: (ids: readonly string[]) =>
+      setSelected(
+        current => new Set([...current].filter(id => !ids.includes(id))),
+      ),
+    select: (ids: readonly string[]) => setSelected(new Set(ids)),
+    selected,
+    toggle: (id: string, checked: boolean) =>
+      setSelected(
+        current =>
+          new Set(
+            checked
+              ? [...current, id]
+              : [...current].filter(other => other !== id),
+          ),
+      ),
+  }
+}
+
+/**
+ * What waits in one inbox tab, with Publish, Discard and Delete for each entry
+ * and for the checked ones. Removals ask first.
+ */
+export function ReviewList<Entry extends { id: string }>({
+  count,
+  entries,
+  extraAction,
+  label,
+  labelOf,
+  mutationKey,
+  renderEntry,
+  selection: { deselect, select, selected, toggle },
+  subject,
+  thumbnail,
+}: {
+  /** How many wait in total, which can exceed those listed. */
+  count: number
+  entries: readonly Entry[]
+  /** One more action for an entry, next to Publish. */
+  extraAction?: (entry: Entry) => ReactNode
+  /** Names the list. */
+  label: string
+  /** Names an entry. */
+  labelOf: (entry: Entry) => string
+  /** One action runs at a time per key. */
+  mutationKey: readonly unknown[]
+  renderEntry: (entry: Entry) => ReactNode
+  selection: ReturnType<typeof useReviewSelection>
+  subject: ReviewSubject
+  thumbnail?: (entry: Entry) => ReactNode
+}) {
+  const [confirming, setConfirming] = useState<{
+    action: InboxRemoval
+    ids: string[]
+  } | null>(null)
+  const { busy, error, reset, run } = useInboxAction({
+    mutationKey,
+    onDone: (_action, ids) => {
+      setConfirming(null)
+      deselect(ids)
+    },
+    subject,
+  })
+  // Drop selections for entries that are gone after a refresh.
+  const selectedIds = entries
+    .filter(entry => selected.has(entry.id))
+    .map(entry => entry.id)
+  const allSelected =
+    entries.length > 0 && selectedIds.length === entries.length
+  const noneSelected = selectedIds.length === 0
+
+  return (
+    <>
+      <div className='bg-background/95 sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 border-b py-2 backdrop-blur'>
+        <label className='mr-auto flex items-center gap-2 text-sm'>
+          <Checkbox
+            checked={allSelected}
+            disabled={busy}
+            indeterminate={!(noneSelected || allSelected)}
+            onCheckedChange={checked =>
+              select(checked ? entries.map(entry => entry.id) : [])
+            }
+          />
+          {noneSelected ? 'Select all' : `${selectedIds.length} selected`}
+        </label>
+        <Button
+          disabled={busy || noneSelected}
+          onClick={() => run('publish', selectedIds)}
+          size='sm'
+        >
+          Publish selected
+        </Button>
+        <Button
+          disabled={busy || noneSelected}
+          onClick={() => setConfirming({ action: 'discard', ids: selectedIds })}
+          size='sm'
+          variant='destructive'
+        >
+          Discard selected
+        </Button>
+        <Button
+          disabled={busy || noneSelected}
+          onClick={() => setConfirming({ action: 'delete', ids: selectedIds })}
+          size='sm'
+          variant='outline'
+        >
+          Delete selected
+        </Button>
+      </div>
+
+      {error && !confirming ? (
+        <p className='text-destructive mb-3 text-sm' role='alert'>
+          {error}
+        </p>
+      ) : null}
+
+      <ul aria-label={label} className='flex flex-col gap-3'>
+        {entries.map(entry => (
+          <li
+            className='bg-card text-card-foreground flex gap-3 rounded-xl border p-3'
+            key={entry.id}
+          >
+            <Checkbox
+              aria-label={`Select ${labelOf(entry)}`}
+              checked={selected.has(entry.id)}
+              className='mt-1'
+              disabled={busy}
+              onCheckedChange={checked => toggle(entry.id, checked)}
+            />
+            {thumbnail?.(entry)}
+            <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
+              {renderEntry(entry)}
+              <div className='mt-1 flex flex-wrap gap-2'>
+                <Button
+                  disabled={busy}
+                  onClick={() => run('publish', [entry.id])}
+                  size='sm'
+                >
+                  Publish
+                </Button>
+                {extraAction?.(entry)}
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirming({ action: 'discard', ids: [entry.id] })
+                  }
+                  size='sm'
+                  variant='ghost'
+                >
+                  Discard
+                </Button>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirming({ action: 'delete', ids: [entry.id] })
+                  }
+                  size='sm'
+                  variant='ghost'
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {count > entries.length ? (
+        <p className='text-muted-foreground py-6 text-center text-sm'>
+          Showing the newest {entries.length} of {count}. Publish or discard
+          these to see the rest.
+        </p>
+      ) : null}
+
+      <InboxRemovalDialog
+        action={confirming?.action ?? 'discard'}
+        busy={busy}
+        count={confirming?.ids.length ?? 0}
+        error={error}
+        onCancel={() => {
+          setConfirming(null)
+          reset()
+        }}
+        onConfirm={() => confirming && run(confirming.action, confirming.ids)}
+        open={confirming !== null}
+        subject={subject}
+      />
+    </>
+  )
+}
