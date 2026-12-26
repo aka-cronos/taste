@@ -22,6 +22,9 @@ beforeEach(() => {
   ;({ show } = stubPlayback())
 })
 
+const reduceMotion = (reducedMotion: boolean) =>
+  act(() => setViewport(DESKTOP_WIDTH, { reducedMotion }))
+
 const render = (controls = false) =>
   renderWithRouter(
     <MediaClip clip={clip} controls={controls} label='Walkthrough' />,
@@ -99,6 +102,53 @@ it('stays on its first frame with reduced motion', async () => {
   show(theClip())
   expect(theClip().paused).toBe(true)
   expect(theClip().preload).toBe('metadata')
+})
+
+it('goes back to its first frame when reduced motion turns on, and plays again when it turns off', async () => {
+  await render()
+  show(theClip())
+  theClip().currentTime = 1
+  reduceMotion(true)
+  show(theClip())
+  expect(theClip().paused).toBe(true)
+  expect(theClip().currentTime).toBeLessThan(0.01)
+  reduceMotion(false)
+  show(theClip())
+  expect(theClip().paused).toBe(false)
+})
+
+it('goes back to its first frame out of view too', async () => {
+  await render()
+  show(theClip())
+  theClip().currentTime = 1
+  show(theClip(), false)
+  reduceMotion(true)
+  expect(theClip().currentTime).toBeLessThan(0.01)
+})
+
+it('lets the viewer play it with reduced motion', async () => {
+  await render(true)
+  show(theClip())
+  reduceMotion(true)
+  await theClip().play()
+  theClip().currentTime = 1
+  fireEvent(document, new Event('visibilitychange'))
+  show(theClip())
+  expect(theClip().paused).toBe(false)
+  expect(theClip().currentTime).toBe(1)
+})
+
+it('leaves a clip the viewer paused where it is when reduced motion changes', async () => {
+  await render(true)
+  show(theClip())
+  theClip().currentTime = 1
+  theClip().pause()
+  reduceMotion(true)
+  show(theClip())
+  reduceMotion(false)
+  show(theClip())
+  expect(theClip().paused).toBe(true)
+  expect(theClip().currentTime).toBe(1)
 })
 
 it('shows its first frame where the browser refuses to play it', async () => {

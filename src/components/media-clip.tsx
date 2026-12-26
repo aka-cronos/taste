@@ -1,20 +1,25 @@
 import { cn } from 'cn'
 import { useEffect, useRef } from 'react'
 import { MediaBox } from '@/components/media-image'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import type { ItemFile } from '@/lib/items/model'
 import { whenIdle } from '@/lib/when-idle'
 
 /** How much of a clip must show for it to play. */
 const IN_VIEW = 0.1
 
+/** In seconds. Safari shows no frame of a paused clip without a start time. */
+const FIRST_FRAME = 0.001
+
 /**
- * Plays `video` while it is in view and pauses it when it leaves. With `still`,
- * or where the browser won't let it play, it only shows its first frame.
- * Someone who pauses it with its controls keeps it paused. Returns a function
- * that stops all this.
+ * Plays `video` while it is in view and pauses it when it leaves. With reduced
+ * motion, or where the browser won't let it play, it only shows its first
+ * frame; turning reduced motion on takes it back there. Someone who pauses it
+ * with its controls keeps it paused, and can play it with reduced motion.
+ * Returns a function that stops all this.
  */
-function playInView(video: HTMLVideoElement, still: boolean) {
+function playInView(video: HTMLVideoElement) {
+  // Followed here and not in React: a change must not forget who paused it.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   let inView = false
   let pausing = false
   let stopped = false
@@ -35,17 +40,29 @@ function playInView(video: HTMLVideoElement, still: boolean) {
     }
   }
 
+  function pause() {
+    if (!video.paused) {
+      pausing = true
+      video.pause()
+    }
+  }
+
   function update() {
     if (!inView) {
-      if (!video.paused) {
-        pausing = true
-        video.pause()
-      }
-    } else if (still) {
+      pause()
+    } else if (reducedMotion.matches) {
       showFirstFrame()
     } else if (!stopped && video.paused) {
       play()
     }
+  }
+
+  function onMotionChange() {
+    if (reducedMotion.matches && !stopped) {
+      pause()
+      video.currentTime = FIRST_FRAME
+    }
+    update()
   }
 
   function onPause() {
@@ -69,11 +86,13 @@ function playInView(video: HTMLVideoElement, still: boolean) {
   video.addEventListener('pause', onPause)
   video.addEventListener('play', onPlay)
   document.addEventListener('visibilitychange', update)
+  reducedMotion.addEventListener('change', onMotionChange)
   return () => {
     observer.disconnect()
     video.removeEventListener('pause', onPause)
     video.removeEventListener('play', onPlay)
     document.removeEventListener('visibilitychange', update)
+    reducedMotion.removeEventListener('change', onMotionChange)
   }
 }
 
@@ -101,20 +120,18 @@ export function MediaClip({
   label?: string
 }) {
   const video = useRef<HTMLVideoElement>(null)
-  // Still until the browser says otherwise.
-  const still = useMediaQuery('(prefers-reduced-motion: reduce)', true)
   useEffect(() => {
     let stop: () => void = () => undefined
     const cancel = whenIdle(() => {
       if (video.current) {
-        stop = playInView(video.current, still)
+        stop = playInView(video.current)
       }
     })
     return () => {
       cancel()
       stop()
     }
-  }, [still])
+  }, [])
   return (
     <MediaBox className={boxClassName} file={clip}>
       <video
@@ -127,8 +144,7 @@ export function MediaClip({
         playsInline
         preload='none'
         ref={video}
-        // Safari shows no frame of a paused clip without a start time.
-        src={`${clip.url}#t=0.001`}
+        src={`${clip.url}#t=${FIRST_FRAME}`}
         width={clip.width ?? undefined}
       />
     </MediaBox>
