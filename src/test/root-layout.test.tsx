@@ -237,3 +237,34 @@ it('does not abort the bootstrap fetch started by the post-sign-out route reload
   )
   expect(client.getQueryData(bootstrapKey)).toMatchObject({ owner: null })
 })
+
+it('starts the Google flow from Sign in and holds the button meanwhile', async () => {
+  const router = createAppRouter({
+    root: { component: Route.options.component },
+    routes: { '/': {} },
+  })
+  const client = router.options.context.queryClient
+  clients.push(client)
+  vi.mocked(getBootstrap).mockResolvedValue({ ...bootstrap, owner: null })
+  await client.fetchQuery(bootstrapQuery())
+  let finish!: () => void
+  vi.mocked(authClient.signIn.social).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () => resolve({ data: null, error: null })
+      }),
+  )
+  await renderRouter(router)
+  const button = screen.getByRole('button', { name: 'Sign in' })
+  fireEvent.click(button)
+  await waitFor(() =>
+    expect(authClient.signIn.social).toHaveBeenCalledExactlyOnceWith({
+      callbackURL: '/',
+      errorCallbackURL: '/',
+      provider: 'google',
+    }),
+  )
+  expect(button.hasAttribute('disabled')).toBe(true)
+  await act(() => finish())
+  expect(button.hasAttribute('disabled')).toBe(false)
+})
