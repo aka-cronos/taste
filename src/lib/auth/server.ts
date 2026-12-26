@@ -1,8 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { createAuthOptions } from '@/lib/auth/options'
-import { createSchemaGate } from '@/lib/auth/schema-gate'
+import { createSchemaGate, migrateAuthSchema } from '@/lib/auth/schema-gate'
 
 /**
  * Better Auth for one request. Never keep it for another: it starts its setup
@@ -19,7 +18,6 @@ export function getAuth(request?: Request) {
  * per isolate; the schema check is a couple of batched PRAGMA queries when
  * nothing changed.
  */
-export const ensureAuthSchema = createSchemaGate(async () => {
-  const { runMigrations } = await getMigrations(createAuthOptions(env))
-  await runMigrations()
-})
+export const ensureAuthSchema = createSchemaGate(() =>
+  migrateAuthSchema(createAuthOptions(env)),
+)

@@ -62,4 +62,26 @@ describe('requests that share an isolate', () => {
     expect(mcp).toBe(401)
     expect(pages).toEqual(pages.map(() => HEALTHY))
   }, 30_000)
+
+  // The first visitor's page view needs no auth, so it leaves the isolate warm
+  // and the auth tables still missing.
+  it.each([
+    ['before any other request', false],
+    ['after a page view without a session', true],
+  ])(
+    'creates the auth tables of a new database for concurrent requests %s',
+    async (_when, warm) => {
+      await using complete = await startColdIsolate()
+      await using isolate = await startColdIsolate({ newDatabase: true })
+      if (warm) {
+        expect(await isolate.status('/')).toBe(200)
+      }
+      const pages = await Promise.all(
+        Array.from({ length: 5 }, () => answers(isolate)),
+      )
+      expect(pages).toEqual(pages.map(() => HEALTHY))
+      expect(await isolate.schema()).toEqual(await complete.schema())
+    },
+    30_000,
+  )
 })

@@ -35,9 +35,10 @@ export async function setup() {
 
 /**
  * The built app in a new workerd isolate that has served no request. As in
- * production, auth has a public origin and the database has all its tables.
+ * production, auth has a public origin and the database has all its tables. With
+ * `newDatabase`, it only has the repo's own, as right after a first deploy.
  */
-export async function startColdIsolate() {
+export async function startColdIsolate({ newDatabase = false } = {}) {
   const server = createTestHarness({
     root: ROOT,
     workers: [
@@ -52,8 +53,10 @@ export async function startColdIsolate() {
   const worker = server.getWorker<{ DB: D1Database }>('taste')
   await worker.applyD1Migrations('DB')
   const { DB } = await worker.getEnv()
-  const auth = await getMigrations(createAuthOptions({ ...AUTH_ENV, DB }))
-  await auth.runMigrations()
+  const authOptions = createAuthOptions({ ...AUTH_ENV, DB })
+  if (!newDatabase) {
+    await (await getMigrations(authOptions)).runMigrations()
+  }
 
   const status = async (
     path: string,
@@ -75,6 +78,13 @@ export async function startColdIsolate() {
         headers: { ...headers, [CANCEL_HEADER]: String(turns) },
       })
       return response.text()
+    },
+    /** The names of the database's tables and indexes. */
+    schema: async () => {
+      const { results } = await DB.prepare(
+        "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
+      ).all<{ name: string }>()
+      return results.map(({ name }) => name)
     },
     /** The HTML of a page, as a visitor without cookies gets it. */
     html: async (path: string) => (await server.fetch(path)).text(),
