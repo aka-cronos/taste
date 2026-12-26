@@ -402,9 +402,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
   }
 
   /**
-   * Deletes the files a failed or superseded write stored, except those a row
-   * points at: a write that committed after all keeps them. Never throws, so
-   * the write's own error is the one that surfaces.
+   * Deletes the files a write replaced, or stored and did not record, except
+   * those a row points at: a write that committed after all keeps its own.
+   * Never throws, so the write's own error is the one that surfaces.
    */
   async function deleteUnusedFiles(keys: string[]) {
     if (keys.length === 0) {
@@ -633,9 +633,11 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
     /**
      * Stores the variants of the image at `key` and settles them, so the
-     * backfill skips it from then on. When another call settled them first,
-     * its variants stay. Files that end up unrecorded, because of that, a
-     * deleted item or a failure in R2 or D1, are deleted again.
+     * backfill skips it from then on. The variants it had, if any, stay until
+     * the new ones are recorded, and are then deleted. When another call
+     * settled them first, its variants stay. Files that end up unrecorded,
+     * because of that, a deleted item or a failure in R2 or D1, are deleted
+     * again.
      */
     async addVariants(
       key: string,
@@ -646,6 +648,14 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
         { bytes: preview, name: keys.preview },
         { bytes: display, name: keys.display },
       ].flatMap(({ bytes, name }) => (bytes ? [{ bytes, name }] : []))
+      const replaced = await db
+        .prepare(`SELECT preview_key, display_key FROM item_media
+          WHERE file_key = ?1 AND variants_at IS NULL`)
+        .bind(key)
+        .first<Pick<FileKeysRow, 'display_key' | 'preview_key'>>()
+      const old = [replaced?.preview_key, replaced?.display_key].filter(
+        name => typeof name === 'string',
+      )
       let recorded = false
       try {
         // Every put settles before the cleanup, so none lands after it.
@@ -677,10 +687,11 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           .all()
         recorded = results.length > 0
       } finally {
-        if (!recorded) {
-          // A rejected put may still have stored its file, so all keys go.
-          await deleteUnusedFiles(files.map(({ name }) => name))
-        }
+        // A rejected put may still have stored its file, and a failed update
+        // may have committed, so then both sets are checked.
+        await deleteUnusedFiles(
+          recorded ? old : [...old, ...files.map(({ name }) => name)],
+        )
       }
     },
 

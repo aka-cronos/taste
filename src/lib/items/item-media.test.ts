@@ -445,7 +445,8 @@ describe('migration 0006', () => {
         itemId: 'a',
         key: 'items/a',
         needsPlaceholder: true,
-        needsVariants: false,
+        // Settled then, and asked for again by migration 0009.
+        needsVariants: true,
       },
       {
         itemId: 'b',

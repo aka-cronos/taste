@@ -50,7 +50,7 @@ async function firstLoadScripts() {
 
 beforeAll(async () => {
   await using isolate = await startColdIsolate()
-  html = await isolate.html('/')
+  html = (await isolate.fetch('/')).body
   scripts = await firstLoadScripts()
 }, 30_000)
 

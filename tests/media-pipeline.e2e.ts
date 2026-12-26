@@ -241,7 +241,7 @@ describe('Image variants, placeholders, and backfill', {
       )
       expect(stats.previewType).toBe('image/webp')
       expect(stats.displayType).toBe('image/webp')
-      expect(stats.previewDims.width).toBeLessThanOrEqual(800)
+      expect(stats.previewDims.width).toBeLessThanOrEqual(600)
       expect(stats.displayDims.width).toBeLessThanOrEqual(2048)
       expect(stats.previewBytes).toBeLessThan(stats.originalBytes)
       expect(stats.displayBytes).toBeLessThan(stats.originalBytes)

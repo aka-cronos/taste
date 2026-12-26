@@ -8,6 +8,7 @@ import { handleVariantBackfill } from '@/lib/items/image-variants-backfill'
 import { intakeItem } from '@/lib/items/intake'
 import { serveMedia } from '@/lib/items/media'
 import { publicItems } from '@/lib/items/store'
+import { migrationsAround } from '@/test/d1'
 import {
   addItem,
   createTestStore,
@@ -151,7 +152,7 @@ describe('saving an image', () => {
       expect(test.bucket.types.get(preview)).toBe('image/webp')
       expect(images.transform.mock.calls).toEqual([
         [
-          { fit: 'scale-down', width: 800 },
+          { fit: 'scale-down', width: 600 },
           { anim: true, format: 'image/webp', quality: 80 },
         ],
         [
@@ -196,7 +197,7 @@ describe('saving an image', () => {
   it('keeps only the variants that are smaller than the original', async () => {
     images = fakeImages({
       height: 3000,
-      outputBytes: width => (width === 800 ? 999 : 1000),
+      outputBytes: width => (width === 600 ? 999 : 1000),
       width: 4000,
     })
     const { item } = await intake({ image: imageOf('image/png') })
@@ -287,7 +288,7 @@ describe('saving an image', () => {
   })
 
   it.each([
-    ['preview', 800],
+    ['preview', 600],
     ['display version', 2048],
   ])('keeps the placeholder when the %s fails', async (_, width) => {
     const { item } = await intake(
@@ -540,7 +541,7 @@ describe('the backfill', () => {
   })
 
   it.each([
-    ['preview', 800],
+    ['preview', 600],
     ['display version', 2048],
   ])(
     'adds the placeholder when the %s fails, and retries only the variants',
@@ -557,12 +558,105 @@ describe('the backfill', () => {
 
       expect(await pass()).toEqual({ failed: [], processed: 1 })
       expect(images.transform.mock.calls.map(([box]) => box.width)).toEqual([
-        800, 2048,
+        600, 2048,
       ])
       expect(keys()).toEqual(allKeys(id))
       expect(storedPlaceholders(id)).toEqual([PLACEHOLDER])
     },
   )
+
+  describe('after the migration that shrinks previews', () => {
+    /** An item settled by the previous version, and what it looked like. */
+    const migrated = async () => {
+      const { before, from } = migrationsAround('0009')
+      test = createTestStore(before)
+      const { item } = await intake({ image: imageOf('image/png') })
+      const files = keys()
+      test.sqlite.exec(from)
+      images.transform.mockClear()
+      return { files, item }
+    }
+
+    it('keeps the item as it was until its versions are remade once', async () => {
+      const { files, item } = await migrated()
+      expect(await test.store.get(item.id)).toEqual(item)
+
+      expect(await pass()).toEqual({ failed: [], processed: 1 })
+      expect(images.transform.mock.calls.map(([box]) => box.width)).toEqual([
+        600, 2048,
+      ])
+      expect(keys()).toEqual(allKeys(item.id))
+      expect(keys().filter(key => files.includes(key))).toEqual([
+        `items/${item.id}`,
+      ])
+      expect((await test.store.get(item.id))?.image).toEqual({
+        ...item.image,
+        displayUrl: variantUrl(item.id, 'display'),
+        previewUrl: variantUrl(item.id, 'preview'),
+      })
+
+      expect(await pass()).toEqual({ failed: [], processed: 0 })
+    })
+
+    it('leaves GIFs, clips and images without a preview settled', async () => {
+      const { before, from } = migrationsAround('0009')
+      test = createTestStore(before)
+      await intake({ image: imageOf('image/gif') })
+      await intake({ image: pngImage() }, fakeImages())
+      await addItem(test.store, {
+        media: [{ ...mp4Clip(), contentHash: 'clip' }],
+        type: 'image',
+      })
+      test.sqlite.exec(from)
+      expect(await pass()).toEqual({ failed: [], processed: 0 })
+    })
+
+    it.each<[string, () => Images]>([
+      ['the binding fails', failing],
+      [
+        'R2 rejects a file',
+        () => {
+          failDisplayPut()
+          return images
+        },
+      ],
+      [
+        'D1 rejects the write',
+        () => {
+          failVariantUpdate({ commits: false })
+          return images
+        },
+      ],
+    ])('keeps the old versions when %s', async (_, breakIt) => {
+      const { files, item } = await migrated()
+      expect(await pass(breakIt())).toEqual({ failed: [item.id], processed: 0 })
+      expect(await test.store.get(item.id)).toEqual(item)
+      expect(keys()).toEqual(files)
+    })
+
+    it('removes the old versions when D1 fails after recording the new', async () => {
+      const { files, item } = await migrated()
+      failVariantUpdate({ commits: true })
+      await pass()
+      expect(keys()).toEqual(allKeys(item.id))
+      expect(keys()).not.toEqual(files)
+    })
+
+    it('leaves only the recorded versions when two runs overlap', async () => {
+      const { files, item } = await migrated()
+      await Promise.all([pass(), pass()])
+      expect(allKeys(item.id)).toHaveLength(3)
+      expect(keys()).toEqual(allKeys(item.id))
+      expect(keys()).not.toEqual(files)
+    })
+
+    it('leaves no files behind when the item is deleted meanwhile', async () => {
+      const { item } = await migrated()
+      duringNextPut(test.bucket, () => test.store.remove([item.id]))
+      await pass()
+      expect(keys()).toEqual([])
+    })
+  })
 
   it('retries a GIF whose placeholder fails, keeping its size', async () => {
     const { id } = await addItem(test.store, {
