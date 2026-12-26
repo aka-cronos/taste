@@ -21,6 +21,7 @@ it.each([
   'https://youtube.com/watch?v=kPr2ZfWJlbE',
   'https://m.youtube.com/watch?v=kPr2ZfWJlbE',
   'https://youtu.be/kPr2ZfWJlbE?si=share',
+  'https://www.youtube.com/shorts/kPr2ZfWJlbE',
 ])(
   'gets title and validated thumbnail through oEmbed for %s',
   async sourceUrl => {
