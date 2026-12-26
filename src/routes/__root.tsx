@@ -1,3 +1,4 @@
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import type { QueryClient } from '@tanstack/react-query'
 import { useIsMutating, useSuspenseQuery } from '@tanstack/react-query'
 import {
@@ -31,6 +32,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     component: RootLayout,
     head: () => ({
       links: [
+        {
+          as: 'font',
+          // Fonts load without credentials; a preload that differs is wasted.
+          crossOrigin: 'anonymous',
+          href: geistLatin,
+          rel: 'preload',
+          type: 'font/woff2',
+        },
         { href: appCss, rel: 'stylesheet' },
       ],
       meta: [
