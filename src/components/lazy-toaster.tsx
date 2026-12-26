@@ -17,6 +17,7 @@ const Toaster = lazyPanel(async () => {
     import('sonner'),
   ])
   ;({ toast } = sonner)
+  dropLeftovers(toast)
   return ui.Toaster
 })
 
@@ -28,44 +29,55 @@ const latest = sharedValue<{ message: string } | null>(null)
 /** Counts sign-ins and sign-outs: a message belongs to who caused it. */
 let session = 0
 
-/** Drops every message still waiting for the toaster. */
-async function endSession() {
+/** Whether sonner may still hold toasts of an owner who signed out. */
+let leftovers = false
+
+function dropLeftovers(from: typeof sonnerToast) {
+  if (leftovers) {
+    leftovers = false
+    from.dismiss()
+  }
+}
+
+/** Drops what the last session had to say, seen or not. */
+async function changeSession(ownerLeft: boolean) {
   session += 1
   latest.set(null)
-  if (toast) {
+  if (!ownerLeft) {
     return
   }
+  leftovers = true
   try {
-    // Sonner also keeps the toasts of code that calls it directly.
-    const sonner = await import('sonner')
-    if (!toast) {
-      sonner.toast.dismiss()
-    }
+    // Sonner also keeps the toasts of code that calls it directly. If the
+    // toaster loads during this import, it drops them before it shows any.
+    dropLeftovers(toast ?? (await import('sonner')).toast)
   } catch {
     // Without its code, nothing waits in it.
+    leftovers = false
   }
 }
 
 /**
- * Shows the toasts. Any that come before its code wait for it. Pass `needed`
- * where toasts report what an action did: without the toaster nobody would
- * learn it, so a page that can't load it says so.
+ * Shows the toasts. Any that come before its code wait for it. While the owner
+ * is `signedIn`, toasts report what an action did: without the toaster nobody
+ * would learn it, so a page that can't load it says so. A change of `signedIn`
+ * is a sign-in or a sign-out, and drops the messages from before it.
  */
-export function LazyToaster({ needed = false }: { needed?: boolean }) {
+export function LazyToaster({ signedIn = false }: { signedIn?: boolean }) {
   const current = latest.use()
-  useEffect(() => {
-    // A message may have needed it already, and then the panel sees no change.
-    if (needed) {
-      Toaster.preload()
-    }
-    return () => {
-      endSession()
-    }
-  }, [needed])
+  useEffect(
+    () => () => {
+      changeSession(signedIn)
+    },
+    [signedIn],
+  )
   return (
     <Toaster
       failure={current ? `${current.message} ${LOAD_FAILURE}` : LOAD_FAILURE}
-      needed={needed || current !== null}
+      // A new one can't show a toast that the last one was about to, and tries
+      // a failed load again.
+      key={String(signedIn)}
+      needed={signedIn || current !== null}
     />
   )
 }

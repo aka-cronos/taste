@@ -105,7 +105,7 @@ function RootLayout() {
       <Outlet />
       {owner ? <LazySettingsDrawer needed={settingsOpen} /> : null}
       <SiteFooter contactUrl={contactUrl} />
-      <LazyToaster needed={owner !== null} />
+      <LazyToaster signedIn={owner !== null} />
       <ReloadNotices />
     </>
   )

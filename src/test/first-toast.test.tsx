@@ -1,8 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react'
+import { toast as sonnerToast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyText } from '@/components/copy-text'
 import { LazyToaster } from '@/components/lazy-toaster'
-import { stubClipboard } from '@/test/dom'
+import { deferred, stubClipboard } from '@/test/dom'
 
 const TOASTER = '@/components/ui/sonner'
 const LOAD_FAILURE = 'Part of this page could not load.'
@@ -17,6 +18,8 @@ it('shows a toast that comes before the toaster has loaded', async () => {
 
 describe('when the toaster cannot load', () => {
   afterEach(() => {
+    // Sonner is one module for every test, and replays what it still holds.
+    sonnerToast.dismiss()
     vi.useRealTimers()
     vi.doUnmock(TOASTER)
     vi.resetModules()
@@ -35,6 +38,18 @@ describe('when the toaster cannot load', () => {
     vi.doUnmock(TOASTER)
   }
 
+  /** The next download stays on its way until this is called. */
+  function hold(onArrival: () => void = () => undefined) {
+    const { promise, resolve } = deferred()
+    vi.doMock(TOASTER, async () => {
+      await promise
+      const ui = await vi.importActual(TOASTER)
+      onArrival()
+      return ui
+    })
+    return resolve
+  }
+
   /** The page of a visitor, or of the owner, with the toaster blocked. */
   async function setup(owner = false) {
     block()
@@ -49,9 +64,9 @@ describe('when the toaster cannot load', () => {
     )
     const { copyText: copy } = await import('@/components/copy-text')
     const { toast } = await import('sonner')
-    const ui = (needed: boolean) => (
+    const ui = (signedIn: boolean) => (
       <>
-        <Lazy needed={needed} />
+        <Lazy signedIn={signedIn} />
         <Notices />
       </>
     )
@@ -59,6 +74,8 @@ describe('when the toaster cannot load', () => {
     const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
     await settle()
     return {
+      /** Signs in or out without waiting for what follows from it. */
+      change: (signedIn: boolean) => act(() => rerender(ui(signedIn))),
       copy: (what: string) =>
         act(() => copy('https://taste.example/items/one', what)),
       goIdle: () => act(() => vi.advanceTimersByTimeAsync(300)),
@@ -189,6 +206,51 @@ describe('when the toaster cannot load', () => {
     expect(screen.getByText('Link copied.')).toBeTruthy()
     expect(screen.queryByText('Item updated.')).toBeNull()
   })
+
+  // The steps that are left between the toaster's arrival and its first toast.
+  it.each([0, 1, 2, 4, 8, 12, 16, 32])(
+    'keeps the owner’s toasts from a visitor when it arrives %i steps before they sign out',
+    async steps => {
+      const { change, goIdle, showToast, toast } = await setup(true)
+      toast.success('Item updated.')
+      const { promise: left, resolve } = deferred()
+      const arrive = hold(async () => {
+        for (let step = 0; step < steps; step += 1) {
+          // biome-ignore lint/performance/noAwaitInLoops: counts microtasks
+          await Promise.resolve()
+        }
+        change(false)
+        showToast('success', 'Link copied.')
+        resolve()
+      })
+      await goIdle()
+      arrive()
+      await left
+      await vi.waitFor(() => screen.getByText('Link copied.'))
+      expect(screen.queryByText('Item updated.')).toBeNull()
+    },
+  )
+
+  it.each([
+    ['a visitor', false],
+    ['another session', true],
+  ])(
+    'shows the toasts of an owner who signs in after %s',
+    async (_case, owner) => {
+      const { change, goIdle, signOut, toast } = await setup(owner)
+      const arrive = hold()
+      await goIdle()
+      if (owner) {
+        toast.success('Item updated.')
+        await signOut()
+      }
+      change(true)
+      toast.success('Collection created.')
+      arrive()
+      await vi.waitFor(() => screen.getByText('Collection created.'))
+      expect(screen.queryByText('Item updated.')).toBeNull()
+    },
+  )
 
   it('tries again on sign-in, also with a message on screen', async () => {
     const { copy, goIdle, signIn } = await setup()
