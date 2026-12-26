@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
-import { useEffect, useSyncExternalStore } from 'react'
-import { Button } from '@/components/ui/button'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { ReloadNotice } from '@/components/reload-notice'
 
 /** The longest a busy page holds back its panels once it has loaded. */
 const IDLE_TIMEOUT = 2000
@@ -32,36 +32,18 @@ function whenIdle(task: () => void) {
   }
 }
 
-function LoadFailed() {
-  return (
-    <div
-      className='bg-popover text-popover-foreground fixed inset-x-4 bottom-4 z-50 mx-auto flex w-fit items-center gap-3 rounded-lg border p-3 text-sm shadow-lg'
-      role='alert'
-    >
-      Could not open this.
-      {/* A reload also gets past code that a new deploy has replaced. */}
-      <Button
-        onClick={() => window.location.reload()}
-        size='sm'
-        variant='outline'
-      >
-        Reload
-      </Button>
-    </div>
-  )
-}
-
 /**
  * A panel over the page whose code stays out of the first load. It arrives when
  * the page goes idle, or before that on `preload()` or while `needed`. From
  * then on the panel stays mounted, so it opens and closes as if it had always
- * been there.
+ * been there. When its code cannot load while `needed`, `failure` says so.
  *
  * The server and hydration render nothing, as closed panels do. The server must
  * not even start the import: its promise would outlive the request (#205).
  */
 export function lazyPanel<Props extends object>(
   load: () => Promise<ComponentType<Props>>,
+  failure = 'Could not open this.',
 ) {
   const initial: { failed: boolean; Panel?: ComponentType<Props> } = {
     failed: false,
@@ -78,6 +60,9 @@ export function lazyPanel<Props extends object>(
   }
 
   async function loadPanel() {
+    if (state.failed) {
+      setState(initial)
+    }
     try {
       setState({ failed: false, Panel: await load() })
     } catch {
@@ -114,16 +99,22 @@ export function lazyPanel<Props extends object>(
       () => state,
       () => initial,
     )
+    // A failure from before the panel was needed is not news: that load is
+    // about to be tried again.
+    const [asked, setAsked] = useState(false)
     useEffect(() => whenIdle(preload), [])
     useEffect(() => {
       if (needed) {
         preload()
       }
+      setAsked(Boolean(needed))
     }, [needed])
     if (Panel) {
       return <Panel {...props} />
     }
-    return failed && needed ? <LoadFailed /> : null
+    return failed && needed && asked ? (
+      <ReloadNotice>{failure}</ReloadNotice>
+    ) : null
   }
   return Object.assign(LazyPanel, { preload })
 }

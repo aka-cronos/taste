@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { Profiler, useState } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -120,4 +120,38 @@ it('says so when a needed panel cannot load, and tries again', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
   await act(async () => rerender(<LazyPanel label='Panel' needed />))
   expect(panel()).toBe('Panel 0')
+})
+
+it('stays quiet while it retries after a failure', async () => {
+  let settle: { reject: (error: Error) => void } | undefined
+  const LazyPanel = lazyPanel(
+    () =>
+      new Promise<typeof Panel>((_resolve, reject) => {
+        settle = { reject }
+      }),
+  )
+  const fail = () => act(async () => settle?.reject(new Error('Offline')))
+  // Every commit counts, also one that an effect replaces right away.
+  const alerts: boolean[] = []
+  const watch = () => alerts.push(screen.queryByRole('alert') !== null)
+  const ui = (needed: boolean) => (
+    <Profiler id='panel' onRender={watch}>
+      <LazyPanel label='Panel' needed={needed} />
+    </Profiler>
+  )
+  const { rerender } = render(ui(false))
+  LazyPanel.preload()
+  await fail()
+  rerender(ui(true))
+  expect(alerts).not.toContain(true)
+  await fail()
+  expect(screen.getByRole('alert')).toBeTruthy()
+  // Closing and opening it again starts over.
+  rerender(ui(false))
+  alerts.length = 0
+  rerender(ui(true))
+  expect(alerts).not.toContain(true)
+  expect(screen.queryByRole('alert')).toBeNull()
+  await fail()
+  expect(screen.getByRole('alert')).toBeTruthy()
 })
