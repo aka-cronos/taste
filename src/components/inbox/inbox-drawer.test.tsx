@@ -243,7 +243,8 @@ it('counts the files of an item and previews them all from its thumbnail', async
   const dialog = await drawer('Alpha')
   const files = within(dialog).getByRole('region', { name: 'Files' })
   expect(files.querySelectorAll('[data-slot="carousel-item"]')).toHaveLength(2)
-  expect(files.querySelector('video')?.controls).toBe(true)
+  expect(files.querySelector('video')?.controls).toBe(false)
+  expect(within(files).getByRole('button', { name: 'Pause Alpha' })).toBeTruthy()
   expect(
     within(dialog).getByRole('button', { name: 'Publish item' }),
   ).toBeTruthy()

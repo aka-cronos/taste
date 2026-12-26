@@ -15,7 +15,10 @@ const clip: ItemFile = {
   width: 960,
 }
 const theClip = () =>
-  elementOf(HTMLVideoElement, screen.getByLabelText('Walkthrough'))
+  elementOf(HTMLVideoElement, document.querySelector('video'))
+const toggle = (action: 'Pause' | 'Play') =>
+  screen.getByRole('button', { name: `${action} Walkthrough` })
+const playIcon = () => document.querySelector('svg')
 
 let show: ReturnType<typeof stubPlayback>['show']
 beforeEach(() => {
@@ -25,10 +28,8 @@ beforeEach(() => {
 const reduceMotion = (reducedMotion: boolean) =>
   act(() => setViewport(DESKTOP_WIDTH, { reducedMotion }))
 
-const render = (controls = false) =>
-  renderWithRouter(
-    <MediaClip clip={clip} controls={controls} label='Walkthrough' />,
-  )
+const render = () =>
+  renderWithRouter(<MediaClip clip={clip} label='Walkthrough' />)
 
 it('asks for nothing in the HTML, where a hidden layout may repeat it', () => {
   const html = document.createElement('div')
@@ -72,14 +73,66 @@ it('plays muted while it is in view only', async () => {
   expect(theClip().paused).toBe(false)
 })
 
-it('stays paused once the viewer pauses it, until they play it again', async () => {
-  await render(true)
+it('has nothing over it while it plays, and a play icon once paused', async () => {
+  await render()
+  expect(playIcon()).toBeNull()
   show(theClip())
-  theClip().pause()
+  expect(theClip().controls).toBe(false)
+  expect(playIcon()).toBeNull()
+  fireEvent.click(toggle('Pause'))
+  expect(theClip().paused).toBe(true)
+  expect(playIcon()?.getAttribute('aria-hidden')).toBe('true')
+  // The mark of videos on other sites means something else.
+  expect(document.querySelector('[data-play-mark]')).toBeNull()
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
+  expect(toggle('Pause')).toBeTruthy()
+})
+
+it('shows no play icon when it pauses out of view', async () => {
+  await render()
+  show(theClip())
+  show(theClip(), false)
+  expect(theClip().paused).toBe(true)
+  expect(playIcon()).toBeNull()
+})
+
+it('is no control where what is around it names it', async () => {
+  await renderWithRouter(<MediaClip clip={clip} />)
+  setViewport(DESKTOP_WIDTH, { reducedMotion: true })
+  show(theClip())
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(playIcon()).toBeNull()
+})
+
+it('does not start once the viewer pauses it before it loads', async () => {
+  await render()
+  fireEvent.click(toggle('Pause'))
+  show(theClip())
+  expect(theClip().paused).toBe(true)
+  expect(theClip().preload).toBe('metadata')
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+})
+
+it('offers to play again when something else pauses it', async () => {
+  await render()
+  show(theClip())
+  act(() => theClip().pause())
+  expect(playIcon()).toBeTruthy()
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+})
+
+it('stays paused once the viewer pauses it, until they play it again', async () => {
+  await render()
+  show(theClip())
+  fireEvent.click(toggle('Pause'))
   show(theClip(), false)
   show(theClip())
   expect(theClip().paused).toBe(true)
-  await theClip().play()
+  fireEvent.click(toggle('Play'))
   show(theClip(), false)
   show(theClip())
   expect(theClip().paused).toBe(false)
@@ -102,6 +155,7 @@ it('stays on its first frame with reduced motion', async () => {
   show(theClip())
   expect(theClip().paused).toBe(true)
   expect(theClip().preload).toBe('metadata')
+  expect(toggle('Play').contains(playIcon())).toBe(true)
 })
 
 it('goes back to its first frame when reduced motion turns on, and plays again when it turns off', async () => {
@@ -112,9 +166,11 @@ it('goes back to its first frame when reduced motion turns on, and plays again w
   show(theClip())
   expect(theClip().paused).toBe(true)
   expect(theClip().currentTime).toBeLessThan(0.01)
+  expect(playIcon()).toBeTruthy()
   reduceMotion(false)
   show(theClip())
   expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
 })
 
 it('goes back to its first frame out of view too', async () => {
@@ -127,22 +183,23 @@ it('goes back to its first frame out of view too', async () => {
 })
 
 it('lets the viewer play it with reduced motion', async () => {
-  await render(true)
+  await render()
   show(theClip())
   reduceMotion(true)
-  await theClip().play()
+  fireEvent.click(toggle('Play'))
   theClip().currentTime = 1
   fireEvent(document, new Event('visibilitychange'))
   show(theClip())
   expect(theClip().paused).toBe(false)
   expect(theClip().currentTime).toBe(1)
+  expect(playIcon()).toBeNull()
 })
 
 it('leaves a clip the viewer paused where it is when reduced motion changes', async () => {
-  await render(true)
+  await render()
   show(theClip())
   theClip().currentTime = 1
-  theClip().pause()
+  fireEvent.click(toggle('Pause'))
   reduceMotion(true)
   show(theClip())
   reduceMotion(false)
@@ -151,12 +208,16 @@ it('leaves a clip the viewer paused where it is when reduced motion changes', as
   expect(theClip().currentTime).toBe(1)
 })
 
-it('shows its first frame where the browser refuses to play it', async () => {
-  vi.mocked(window.HTMLMediaElement.prototype.play).mockRejectedValue(
+it('shows its first frame where the browser refuses to play it, until a tap', async () => {
+  vi.mocked(window.HTMLMediaElement.prototype.play).mockRejectedValueOnce(
     new DOMException('Low power mode', 'NotAllowedError'),
   )
   await render()
   show(theClip())
   await act(() => Promise.resolve())
   expect(theClip().preload).toBe('metadata')
+  expect(playIcon()).toBeTruthy()
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
 })
