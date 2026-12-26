@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { videoLink } from '@/lib/items/video-link'
+import { itemVideoLink, videoLink } from '@/lib/items/video-link'
 
 const youtube = {
   site: 'YouTube',
@@ -13,7 +13,7 @@ it.each([
   'https://www.youtube.com/shorts/kPr2ZfWJlbE',
   'https://youtube.com/live/kPr2ZfWJlbE?feature=share',
 ])('recognizes the YouTube video at %s', url => {
-  expect(videoLink(url)).toEqual(youtube)
+  expect(videoLink(new URL(url))).toEqual(youtube)
 })
 
 it.each([
@@ -27,12 +27,10 @@ it.each([
     'https://player.vimeo.com/video/76979871?h=ab12cd34',
   ],
 ])('recognizes the Vimeo video at %s', (source, url) => {
-  expect(videoLink(source)).toEqual({ site: 'Vimeo', url })
+  expect(videoLink(new URL(source))).toEqual({ site: 'Vimeo', url })
 })
 
 it.each([
-  null,
-  'not a url',
   'https://www.youtube.com/@channel',
   'https://www.youtube.com/shorts/',
   'https://www.youtube.com/playlist?list=PL1',
@@ -40,5 +38,9 @@ it.each([
   'https://notyoutube.com/watch?v=kPr2ZfWJlbE',
   'https://example.com/watch?v=kPr2ZfWJlbE',
 ])('finds no video at %s', url => {
-  expect(videoLink(url)).toBeNull()
+  expect(videoLink(new URL(url))).toBeNull()
+})
+
+it('finds no video in a link item without a source', () => {
+  expect(itemVideoLink({ sourceUrl: null, type: 'link' })).toBeNull()
 })

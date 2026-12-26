@@ -39,12 +39,8 @@ function vimeoVideoUrl({ hostname, pathname, searchParams }: URL) {
   return video.href
 }
 
-/** The YouTube or Vimeo video `source` is the page of, or null. */
-export function videoLink(source: string | null): VideoLink | null {
-  const url = source ? URL.parse(source) : null
-  if (!url) {
-    return null
-  }
+/** The YouTube or Vimeo video `url` is the page of, or null. */
+export function videoLink(url: URL): VideoLink | null {
   const id = youtubeVideoId(url)
   if (id && YOUTUBE_VIDEO_ID.test(id)) {
     return { site: 'YouTube', url: `https://www.youtube.com/watch?v=${id}` }
@@ -58,5 +54,5 @@ export function itemVideoLink({
   sourceUrl,
   type,
 }: Pick<GalleryItem, 'sourceUrl' | 'type'>) {
-  return type === 'link' ? videoLink(sourceUrl) : null
+  return type === 'link' && sourceUrl ? videoLink(new URL(sourceUrl)) : null
 }

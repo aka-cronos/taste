@@ -55,7 +55,7 @@ interface OembedMedia {
 
 /** The URL of the video `source` is the page of, when it is on `site`. */
 function videoUrlOn(site: VideoLink['site'], source: URL) {
-  const video = videoLink(source.href)
+  const video = videoLink(source)
   return video?.site === site ? video.url : null
 }
 
