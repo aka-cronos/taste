@@ -68,8 +68,8 @@ is turned away and no user is created for it.
    `GOOGLE_CLIENT_SECRET`. Locally they go in `.dev.vars`; in production, add
    them as secrets with `pnpm exec wrangler secret put <NAME>`.
 
-The auth tables are created in D1 automatically by the Worker on its first
-request after a deploy, so there is no migration to run for them.
+The Worker creates and updates the auth tables in D1 on the first request that
+needs auth after a deploy, so there is no migration to run for them.
 
 ## Deploy
 

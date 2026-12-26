@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { buildWorker, startColdIsolate } from '@/test/isolate/start'
+import { describe, expect, it } from 'vitest'
+import { startColdIsolate } from '@/test/isolate/start'
 
 /*
  * Runs the production build in workerd, the only place where a promise dies
@@ -14,18 +14,24 @@ const HEALTHY = {
   '/settings': 404,
 }
 
+/**
+ * Nobody signed it, so it opens nothing. Requests without a session cookie skip
+ * auth setup, and this makes a page run it.
+ */
+const COOKIE = { cookie: '__Secure-better-auth.session_token=forged.unsigned' }
+
 type Isolate = Awaited<ReturnType<typeof startColdIsolate>>
 
 async function answers(isolate: Isolate) {
+  const withCookie = isolate.status('/', { headers: COOKIE })
   const entries = await Promise.all(
     Object.keys(HEALTHY).map(
       async path => [path, await isolate.status(path)] as const,
     ),
   )
+  expect(await withCookie).toBe(200)
   return Object.fromEntries(entries)
 }
-
-beforeAll(buildWorker, 60_000)
 
 describe('requests that share an isolate', () => {
   it('answers pages after a request that ends before auth setup finishes', async () => {
@@ -42,7 +48,7 @@ describe('requests that share an isolate', () => {
     { timeout: 30_000 },
     async (turns, { expect: check }) => {
       await using isolate = await startColdIsolate()
-      check(await isolate.cancel('/', turns)).toBe('canceled')
+      check(await isolate.cancel('/', turns, COOKIE)).toBe('canceled')
       check(await answers(isolate)).toEqual(HEALTHY)
     },
   )
@@ -56,6 +62,28 @@ describe('requests that share an isolate', () => {
     expect(mcp).toBe(401)
     expect(pages).toEqual(pages.map(() => HEALTHY))
   }, 30_000)
+
+  // The first visitor's page view needs no auth, so it leaves the isolate warm
+  // and the auth tables still missing.
+  it.each([
+    ['before any other request', false],
+    ['after a page view without a session', true],
+  ])(
+    'creates the auth tables of a new database for concurrent requests %s',
+    async (_when, warm) => {
+      await using complete = await startColdIsolate()
+      await using isolate = await startColdIsolate({ newDatabase: true })
+      if (warm) {
+        expect(await isolate.status('/')).toBe(200)
+      }
+      const pages = await Promise.all(
+        Array.from({ length: 5 }, () => answers(isolate)),
+      )
+      expect(pages).toEqual(pages.map(() => HEALTHY))
+      expect(await isolate.schema()).toEqual(await complete.schema())
+    },
+    30_000,
+  )
 })
 
 const HASHED_ASSET = /\/assets\/[^"]+\.js/u

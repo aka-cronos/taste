@@ -1,4 +1,5 @@
 import { CopyIcon } from 'lucide-react'
+import { copyText } from '@/components/copy-text'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import {
   InputGroup,
@@ -6,7 +7,6 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { copyText } from '@/lib/copy-text'
 import { getRequestOrigin } from '@/lib/request-origin'
 
 function Command({ children }: { children: string }) {

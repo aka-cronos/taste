@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { BrainIcon, InboxIcon, LibraryIcon, LogInIcon } from 'lucide-react'
 import { useState } from 'react'
+import { ReloadButton } from '@/components/reload-notice'
 import { SettingsLink } from '@/components/settings/settings-link'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +15,7 @@ interface SiteHeaderProps {
   inboxCount?: number
   /** A sign-out is still finishing, so signing in has to wait. */
   isSigningOut?: boolean
+  /** Starts the sign-in. When it rejects, the header says so. */
   onSignIn: () => Promise<unknown>
   owner: Owner | null
 }
@@ -26,11 +28,16 @@ export function SiteHeader({
   owner,
 }: SiteHeaderProps) {
   const [isSigningIn, setIsSigningIn] = useState(false)
+  const [signInFailed, setSignInFailed] = useState(false)
+  const error = signInFailed ? 'Could not start the sign-in.' : authError
 
   const signIn = async () => {
     setIsSigningIn(true)
+    setSignInFailed(false)
     try {
       await onSignIn()
+    } catch {
+      setSignInFailed(true)
     } finally {
       setIsSigningIn(false)
     }
@@ -93,13 +100,14 @@ export function SiteHeader({
         )}
         <ThemeToggle />
       </div>
-      {authError ? (
-        <p
-          className='bg-destructive/10 text-destructive px-4 py-2 text-center text-sm'
+      {error ? (
+        <div
+          className='bg-destructive/10 text-destructive flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-2 text-center text-sm'
           role='alert'
         >
-          {authError}
-        </p>
+          <p>{error}</p>
+          {signInFailed ? <ReloadButton /> : null}
+        </div>
       ) : null}
     </header>
   )

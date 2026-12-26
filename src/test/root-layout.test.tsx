@@ -5,6 +5,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ import { bootstrapKey } from '@/lib/query-client'
 import { Route } from '@/routes/__root'
 import { createAppRouter, renderRouter } from '@/test/router'
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('sonner', () => ({ Toaster: () => null, toast: { error: vi.fn() } }))
 
 vi.mock('@/lib/auth/client', () => ({
   authClient: { signOut: vi.fn(), signIn: { social: vi.fn() } },
@@ -236,4 +237,62 @@ it('does not abort the bootstrap fetch started by the post-sign-out route reload
     0,
   )
   expect(client.getQueryData(bootstrapKey)).toMatchObject({ owner: null })
+})
+
+async function setupVisitor() {
+  const router = createAppRouter({
+    root: { component: Route.options.component },
+    routes: { '/': {} },
+  })
+  const client = router.options.context.queryClient
+  clients.push(client)
+  vi.mocked(getBootstrap).mockResolvedValue({ ...bootstrap, owner: null })
+  await client.fetchQuery(bootstrapQuery())
+  await renderRouter(router)
+  return screen.getByRole('button', { name: 'Sign in' })
+}
+
+it('starts the Google flow from Sign in and holds the button meanwhile', async () => {
+  let finish!: () => void
+  vi.mocked(authClient.signIn.social).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () => resolve({ data: null, error: null })
+      }),
+  )
+  const button = await setupVisitor()
+  fireEvent.click(button)
+  await waitFor(() =>
+    expect(authClient.signIn.social).toHaveBeenCalledExactlyOnceWith({
+      callbackURL: '/',
+      errorCallbackURL: '/',
+      provider: 'google',
+    }),
+  )
+  expect(button.hasAttribute('disabled')).toBe(true)
+  await act(() => finish())
+  expect(button.hasAttribute('disabled')).toBe(false)
+})
+
+it('offers a reload when the sign-in code cannot load, and clears it on a retry', async () => {
+  vi.doMock('@/lib/auth/client', () => {
+    throw new Error('Offline')
+  })
+  vi.resetModules()
+  const button = await setupVisitor()
+  fireEvent.click(button)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Could not start the sign-in.')
+  expect(within(alert).getByRole('button', { name: 'Reload' })).toBeTruthy()
+  expect(button.hasAttribute('disabled')).toBe(false)
+
+  vi.doMock('@/lib/auth/client', () => ({ authClient }))
+  vi.resetModules()
+  vi.mocked(authClient.signIn.social).mockResolvedValueOnce({
+    data: null,
+    error: null,
+  })
+  fireEvent.click(button)
+  await waitFor(() => expect(authClient.signIn.social).toHaveBeenCalledOnce())
+  expect(screen.queryByRole('alert')).toBeNull()
 })

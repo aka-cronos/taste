@@ -39,13 +39,17 @@ const clients = new Map<string, McpClient>()
 const lastAccess = new Map<string, { scope: string; token: string }>()
 
 /**
- * Clears rate-limit buckets and stale E2E OAuth clients from earlier runs on
- * different ephemeral ports, then pre-registers each shared MCP client role
- * once so parallel workers reuse them without hitting the registration limit
- * (#163).
+ * Makes sure the auth tables exist, clears rate-limit buckets and stale E2E
+ * OAuth clients from earlier runs on different ephemeral ports, then
+ * pre-registers each shared MCP client role once so parallel workers reuse
+ * them without hitting the registration limit (#163).
  */
 export async function prepareMcpClients(app: WebApp, roles: readonly string[]) {
   const redirectUris = JSON.stringify([`${app.baseUrl}${CALLBACK_PATH}`])
+  // The app creates the auth tables on the first request that needs auth, so
+  // on a new database they do not exist until this one is answered.
+  const session = await fetch(`${app.baseUrl}/api/auth/get-session`)
+  expect(session.status).toBe(200)
   await executeLocalSql(app, 'DELETE FROM rateLimit;')
   await executeLocalSql(
     app,

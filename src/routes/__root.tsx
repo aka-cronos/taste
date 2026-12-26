@@ -1,3 +1,4 @@
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import type { QueryClient } from '@tanstack/react-query'
 import { useIsMutating, useSuspenseQuery } from '@tanstack/react-query'
 import {
@@ -8,12 +9,15 @@ import {
   useLocation,
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { SettingsDrawer } from '@/components/settings/settings-drawer'
-import { settingsSearchSchema } from '@/components/settings/settings-panel'
+import { lazyPanel } from '@/components/lazy-panel'
+import { LazyToaster } from '@/components/lazy-toaster'
+import { ReloadNotices } from '@/components/reload-notice'
+import {
+  settingsSearchSchema,
+  useSettingsPanel,
+} from '@/components/settings/settings-panel'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
-import { Toaster } from '@/components/ui/sonner'
-import { authClient } from '@/lib/auth/client'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { bootstrapQuery } from '@/lib/queries'
 import { signOutMutationKey } from '@/lib/query-client'
@@ -28,7 +32,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     },
     component: RootLayout,
     head: () => ({
-      links: [{ href: appCss, rel: 'stylesheet' }],
+      links: [
+        {
+          as: 'font',
+          // Fonts load without credentials; a preload that differs is wasted.
+          crossOrigin: 'anonymous',
+          href: geistLatin,
+          rel: 'preload',
+          type: 'font/woff2',
+        },
+        { href: appCss, rel: 'stylesheet' },
+      ],
       meta: [
         { charSet: 'utf-8' },
         { content: 'width=device-width, initial-scale=1', name: 'viewport' },
@@ -51,11 +65,27 @@ function authErrorMessage(error: unknown) {
     : 'Sign-in failed. Please try again.'
 }
 
+const LazySettingsDrawer = lazyPanel(
+  async () =>
+    (await import('@/components/settings/settings-drawer')).SettingsDrawer,
+)
+
+/** Only the owner signs in, so the auth client loads when they ask to. */
+async function signIn() {
+  const { authClient } = await import('@/lib/auth/client')
+  return authClient.signIn.social({
+    callbackURL: '/',
+    errorCallbackURL: '/',
+    provider: 'google',
+  })
+}
+
 function RootLayout() {
   const isSigningOut = useIsMutating({ mutationKey: signOutMutationKey }) > 0
   const {
     data: { owner, inboxCount, contactUrl },
   } = useSuspenseQuery(bootstrapQuery())
+  const { open: settingsOpen } = useSettingsPanel()
   const authError = useLocation({
     select: location =>
       authErrorMessage(
@@ -69,18 +99,14 @@ function RootLayout() {
         authError={owner ? null : authError}
         inboxCount={inboxCount}
         isSigningOut={isSigningOut}
-        onSignIn={() =>
-          authClient.signIn.social({
-            callbackURL: '/',
-            errorCallbackURL: '/',
-            provider: 'google',
-          })
-        }
+        onSignIn={signIn}
         owner={owner}
       />
       <Outlet />
-      <SettingsDrawer />
+      {owner ? <LazySettingsDrawer needed={settingsOpen} /> : null}
       <SiteFooter contactUrl={contactUrl} />
+      <LazyToaster signedIn={owner !== null} />
+      <ReloadNotices />
     </>
   )
 }
@@ -95,7 +121,6 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
       </head>
       <body>
         {children}
-        <Toaster />
         <Scripts />
       </body>
     </html>

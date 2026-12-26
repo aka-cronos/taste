@@ -8,14 +8,17 @@ import { createAuthOptions } from '@/lib/auth/options'
 import { TEST_AUTH_ENV } from '@/test/auth'
 import { CANCEL_HEADER } from '@/test/isolate/cancel-header'
 
-const ROOT = join(import.meta.dirname, '../../..')
+export const ROOT = join(import.meta.dirname, '../../..')
 const AUTH_ENV = {
   ...TEST_AUTH_ENV,
   BETTER_AUTH_URL: 'https://taste.example.com',
 }
 
-/** Builds the Worker into `dist/`, as `pnpm build` does for a deploy. */
-export async function buildWorker() {
+/**
+ * Global setup: builds the Worker into `dist/` once for every test file, as
+ * `pnpm build` does for a deploy.
+ */
+export async function setup() {
   if (
     process.env.ISOLATE_USE_EXISTING_DIST === '1' &&
     existsSync(join(ROOT, 'dist/server/wrangler.json'))
@@ -32,9 +35,10 @@ export async function buildWorker() {
 
 /**
  * The built app in a new workerd isolate that has served no request. As in
- * production, auth has a public origin and the database has all its tables.
+ * production, auth has a public origin and the database has all its tables. With
+ * `newDatabase`, it only has the repo's own, as right after a first deploy.
  */
-export async function startColdIsolate() {
+export async function startColdIsolate({ newDatabase = false } = {}) {
   const server = createTestHarness({
     root: ROOT,
     workers: [
@@ -49,10 +53,15 @@ export async function startColdIsolate() {
   const worker = server.getWorker<{ BUCKET: R2Bucket; DB: D1Database }>('taste')
   await worker.applyD1Migrations('DB')
   const { DB } = await worker.getEnv()
-  const auth = await getMigrations(createAuthOptions({ ...AUTH_ENV, DB }))
-  await auth.runMigrations()
+  const authOptions = createAuthOptions({ ...AUTH_ENV, DB })
+  if (!newDatabase) {
+    await (await getMigrations(authOptions)).runMigrations()
+  }
 
-  const status = async (path: string, init?: { method: string }) => {
+  const status = async (
+    path: string,
+    init?: { headers?: Record<string, string>; method?: string },
+  ) => {
     const response = await server.fetch(path, init)
     await response.arrayBuffer()
     return response.status
@@ -60,11 +69,22 @@ export async function startColdIsolate() {
   return {
     [Symbol.asyncDispose]: () => server.close(),
     /** Starts a request and cancels it after some event-loop turns. */
-    cancel: async (path: string, turns: number) => {
+    cancel: async (
+      path: string,
+      turns: number,
+      headers: Record<string, string>,
+    ) => {
       const response = await server.fetch(path, {
-        headers: { [CANCEL_HEADER]: String(turns) },
+        headers: { ...headers, [CANCEL_HEADER]: String(turns) },
       })
       return response.text()
+    },
+    /** The names of the database's tables and indexes. */
+    schema: async () => {
+      const { results } = await DB.prepare(
+        "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
+      ).all<{ name: string }>()
+      return results.map(({ name }) => name)
     },
     /** A complete answer, for tests that look past its status. */
     fetch: async (path: string, init?: { headers: Record<string, string> }) => {

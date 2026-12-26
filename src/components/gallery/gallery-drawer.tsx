@@ -78,7 +78,9 @@ export function GalleryDrawer({
             </DrawerClose>
           </DrawerHeader>
           <div
-            className='min-h-0 flex-1 overflow-y-auto overscroll-contain p-4'
+            // Room to scroll the last controls clear of the notices, which show
+            // over the drawer.
+            className='min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 in-[body:has([data-slot=reload-notices])]:pb-40'
             // Without an id the router restores scroll by DOM position, so new
             // content would get the offset of what it replaced.
             data-scroll-restoration-id={contentKey && `drawer-${contentKey}`}

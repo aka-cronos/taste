@@ -6,6 +6,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/test/isolate/isolate.test.ts'],
+    globalSetup: ['src/test/isolate/start.ts'],
+    include: ['src/test/isolate/*.test.ts'],
   },
 })
