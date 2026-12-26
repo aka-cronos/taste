@@ -191,33 +191,81 @@ describe('over a preview that is already on screen', () => {
     expect(blurred()).not.toBeNull()
   })
 
-  it.each([
+  describe.each([
     ['no size', { height: null, width: null }],
     ['only a width', { height: null, width: 900 }],
-  ])('lets the preview size the box of an image with %s', (_, size) => {
-    browserHasPreview()
-    render(
+  ])('of an image with %s', (_, size) => {
+    const unsized = (src = '/media/a/display') => (
       <MediaImage
         alt='Poster'
-        image={{ url: '/media/a', ...size }}
+        className='h-auto max-h-[80svh] w-auto max-w-full'
+        image={{ placeholder: PLACEHOLDER, url: '/media/a', ...size }}
         preview={PREVIEW}
-        src='/media/a/display'
-      />,
+        src={src}
+      />
     )
-    expect(previewShows()).toBe(true)
-    // In the flow, in the cell that the image takes too.
-    expect(theImage().parentElement?.classList.contains('grid')).toBe(true)
-    for (const img of [thePreview(), theImage()]) {
-      expect(img?.classList.contains('absolute')).toBe(false)
-      expect(img?.classList.contains('row-start-1')).toBe(true)
-      expect(img?.classList.contains('col-start-1')).toBe(true)
-    }
-    // Out of the flow once it fails: its alt text must not size the box.
-    fireEvent.error(theImage())
-    expect(previewShows()).toBe(true)
-    expect(theImage().classList.contains('absolute')).toBe(true)
-    fireEvent.load(theImage())
-    expect(isHidden()).toBe(false)
+    /** The images in the flow, which give the box its size. */
+    const sizing = () =>
+      [...document.querySelectorAll('img')]
+        .filter(img => !img.classList.contains('absolute'))
+        .map(img => img.getAttribute('src'))
+    const fillsTheBox = () =>
+      ['absolute', 'inset-0', 'size-full', 'object-contain'].every(name =>
+        theImage().classList.contains(name),
+      ) &&
+      // Its own size would win over the box's.
+      !['h-auto', 'relative', 'w-auto'].some(name =>
+        theImage().classList.contains(name),
+      )
+
+    it('keeps the size the preview gave the box when the image loads', () => {
+      browserHasPreview()
+      const { rerender } = render(unsized())
+      expect(previewShows()).toBe(true)
+      expect(sizing()).toEqual([PREVIEW])
+      expect(fillsTheBox()).toBe(true)
+      fireEvent.load(theImage())
+      expect(isHidden()).toBe(false)
+      expect(sizing()).toEqual([PREVIEW])
+      expect(fillsTheBox()).toBe(true)
+      // The original replaces the display version in the same box.
+      rerender(unsized('/media/a'))
+      expect(sizing()).toEqual([PREVIEW])
+      fireEvent.load(theImage())
+      expect(isHidden()).toBe(false)
+      expect(sizing()).toEqual([PREVIEW])
+    })
+
+    it('keeps the preview and its size when the image fails', () => {
+      browserHasPreview()
+      render(unsized())
+      fireEvent.error(theImage())
+      expect(isHidden()).toBe(true)
+      expect(previewShows()).toBe(true)
+      expect(sizing()).toEqual([PREVIEW])
+    })
+
+    it('lets the image size the box when the preview fails', () => {
+      browserImages(src => (src === PREVIEW ? 'failed' : 'loading'))
+      render(unsized())
+      expect(blurred()).not.toBeNull()
+      fireEvent.load(theImage())
+      expect(isHidden()).toBe(false)
+      expect(sizing()).toEqual(['/media/a/display'])
+    })
+
+    it('drops a preview that is slower than the image', () => {
+      browserHasImage(false)
+      const { rerender } = render(unsized())
+      fireEvent.load(theImage())
+      expect(thePreview()).toBeNull()
+      expect(sizing()).toEqual(['/media/a/display'])
+      // It holds the box open again while another version loads.
+      browserHasPreview()
+      rerender(unsized('/media/a'))
+      expect(previewShows()).toBe(true)
+      expect(sizing()).toEqual([PREVIEW])
+    })
   })
 
   it('shows the placeholder while the preview itself loads', () => {

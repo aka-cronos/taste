@@ -75,12 +75,8 @@ function imageLook(
   state: ReturnType<typeof useImageState>['state'],
   previewed: boolean,
 ) {
-  if (state === 'loading') {
+  if (state === 'loading' || (state === 'failed' && previewed)) {
     return 'opacity-0'
-  }
-  if (state === 'failed' && previewed) {
-    // Out of the flow, so its alt text can't widen a box the preview sizes.
-    return 'absolute opacity-0'
   }
   return (
     state &&
@@ -92,9 +88,6 @@ function imageLook(
     )
   )
 }
-
-/** Puts images in one grid cell, all as wide as the widest. */
-const STACKED = 'relative col-start-1 row-start-1 min-w-full'
 
 /**
  * One of an item's images. While it loads, its box shows the blurred
@@ -125,8 +118,8 @@ export function MediaImage({
   boxClassName?: string
   image: GalleryImage
   /**
-   * A lighter version that the browser likely has already. It fills the box, or
-   * gives it a size when the size of `image` is not stored.
+   * A lighter version that the browser likely has already. When the size of
+   * `image` is not stored, the box takes the preview's and keeps it.
    */
   preview?: string
   /** The version of `image` to show. */
@@ -135,16 +128,19 @@ export function MediaImage({
   const { height, placeholder, width } = image
   const main = useImageState(src)
   const under = useImageState(preview)
-  const hasPreview = preview !== undefined && preview !== src
+  // An image that loads before its preview has no use for it. Showing it later
+  // would resize a box without a stored size.
+  const hasPreview =
+    preview !== undefined &&
+    preview !== src &&
+    (main.state !== 'ready' || under.state === 'ready')
   const previewed = hasPreview && under.state === 'ready'
-  // Without a stored size, only the images give the box one. They share a grid
-  // cell, so the preview holds it open until the image is there.
-  const stacked = hasPreview && !(height && width)
+  // Without a stored size, one image in the flow gives the box its size. A
+  // preview that shows keeps that role, and the image fills the box it made:
+  // the two can differ in size, so changing roles would shift the layout.
+  const previewSizes = previewed && !(height && width)
   return (
-    <MediaBox
-      className={cn(stacked && 'grid grid-cols-1', boxClassName)}
-      file={image}
-    >
+    <MediaBox className={boxClassName} file={image}>
       {placeholder && !previewed ? (
         <div
           aria-hidden
@@ -158,7 +154,7 @@ export function MediaImage({
         <img
           alt=''
           className={cn(
-            stacked ? STACKED : 'absolute inset-0',
+            previewSizes ? 'relative block' : 'absolute inset-0',
             className,
             previewed || 'opacity-0',
           )}
@@ -173,9 +169,9 @@ export function MediaImage({
         alt={alt}
         className={cn(
           'relative block',
-          stacked && STACKED,
           imageLook(main.state, previewed),
           className,
+          previewSizes && 'absolute inset-0 size-full object-contain',
         )}
         decoding='async'
         fetchPriority={fetchPriority}
