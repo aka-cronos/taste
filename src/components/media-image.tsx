@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { useCallback, useState } from 'react'
 import type { GalleryImage } from '@/lib/items/model'
 
@@ -12,15 +12,40 @@ declare module 'react' {
 }
 
 /**
+ * The grey box around a file. When the size of the file is stored, the box has
+ * it in `--image-ratio` and `--image-width`, for views that size the box
+ * themselves.
+ */
+export function MediaBox({
+  children,
+  className,
+  file: { height, placeholder, width },
+}: {
+  children: ReactNode
+  className?: string
+  file: GalleryImage
+}) {
+  return (
+    <div
+      className={cn('bg-muted relative overflow-hidden', className)}
+      style={{
+        '--image-placeholder': placeholder && `url("${placeholder}")`,
+        '--image-ratio': height && width ? width / height : undefined,
+        '--image-width': width ? `${width}px` : undefined,
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
  * One of an item's images. While it loads, its box shows the blurred
  * placeholder, or plain grey when there is none; then the image fades in.
  *
  * The server can't tell whether the image has loaded, so it leaves it
  * uncovered: one that loads before hydration shows at once. In the browser, one
  * still loading hides, to fade in when it is ready.
- *
- * When the size of the image is stored, the box has it in `--image-ratio` and
- * `--image-width`, for views that size the box themselves.
  */
 export function MediaImage({
   alt,
@@ -59,14 +84,7 @@ export function MediaImage({
   )
   const ready = checked?.src === src ? checked.ready : null
   return (
-    <div
-      className={cn('bg-muted relative overflow-hidden', boxClassName)}
-      style={{
-        '--image-placeholder': placeholder && `url("${placeholder}")`,
-        '--image-ratio': height && width ? width / height : undefined,
-        '--image-width': width ? `${width}px` : undefined,
-      }}
-    >
+    <MediaBox className={boxClassName} file={image}>
       {placeholder ? (
         <div
           aria-hidden
@@ -102,6 +120,6 @@ export function MediaImage({
         src={src}
         width={width ?? undefined}
       />
-    </div>
+    </MediaBox>
   )
 }

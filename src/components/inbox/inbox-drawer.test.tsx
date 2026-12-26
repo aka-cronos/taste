@@ -30,8 +30,11 @@ import type { OwnerItem } from '@/lib/items/model'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { stubCarouselLayout } from '@/test/carousel'
 import { elementOf } from '@/test/dom'
+import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
+import { stubPlayback } from '@/test/playback'
 import {
   createAppRouter,
   hydrateRouter,
@@ -64,6 +67,8 @@ vi.mock('@/lib/request-origin', () => ({
 const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const DISCARD_COPY =
   /Taste remembers the source so agents won't save it again\. You can undo that in Discarded\./u
+
+const PREVIEW = /^Preview \d+ files$/u
 
 /** The stored items, in inbox order. */
 let stored: OwnerItem[]
@@ -196,14 +201,15 @@ it('shows the preview in the list and the display version in the drawer', async 
   stored = [
     {
       ...saved('a', 'Alpha'),
-      image: {
+      ...filesOf({
         displayUrl: '/media/k/a/display',
         height: 1200,
+        kind: 'image',
         originalBytes: 4_200_000,
         previewUrl: '/media/k/a/preview',
         url: '/media/k/a',
         width: 900,
-      },
+      }),
       type: 'image',
     },
   ]
@@ -218,6 +224,27 @@ it('shows the preview in the list and the display version in the drawer', async 
     dialog.getByRole('button', { name: 'Load original (4.2 MB)' }),
   )
   expect(image.getAttribute('src')).toBe('/media/k/a')
+})
+
+it('counts the files of an item and previews them all from its thumbnail', async () => {
+  stubPlayback()
+  stubCarouselLayout()
+  const file = { height: 90, width: 120 }
+  const clip = { ...file, kind: 'video' as const, url: '/media/k/clip' }
+  const image = { ...file, kind: 'image' as const, url: '/media/k/image' }
+  stored = [
+    { ...saved('a', 'Alpha'), ...filesOf(clip, image), type: 'image' },
+    { ...saved('b', 'Beta'), ...filesOf(image), type: 'image' },
+  ]
+  await openInbox()
+  const preview = screen.getByRole('link', { name: PREVIEW })
+  expect(within(preview).getByText('1/2')).toBeTruthy()
+  fireEvent.click(preview)
+  const dialog = await drawer('Alpha')
+  const files = within(dialog).getByRole('region', { name: 'Files' })
+  expect(files.querySelectorAll('[data-slot="carousel-item"]')).toHaveLength(2)
+  expect(files.querySelector('video')?.controls).toBe(true)
+  expect(within(dialog).getByRole('button', { name: 'Publish item' })).toBeTruthy()
 })
 
 it('opens the drawer from a click before hydration, then masks the link', async () => {

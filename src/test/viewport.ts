@@ -5,10 +5,14 @@ export const DESKTOP_WIDTH = 1280
 
 /**
  * Makes `matchMedia`, which jsdom lacks, answer `min-width` queries in `rem`
- * as a viewport `width` px wide, and `(pointer: coarse)` as a touch device
- * when `coarse`. Listeners are never called.
+ * as a viewport `width` px wide, `(pointer: coarse)` as a touch device when
+ * `coarse`, and `(prefers-reduced-motion: reduce)` as `reducedMotion` says.
+ * Listeners are never called.
  */
-export function setViewport(width: number, { coarse = false } = {}) {
+export function setViewport(
+  width: number,
+  { coarse = false, reducedMotion = false } = {},
+) {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     value: (query: string) => {
@@ -17,7 +21,8 @@ export function setViewport(width: number, { coarse = false } = {}) {
         addEventListener: () => undefined,
         matches: rem
           ? width >= Number(rem) * 16
-          : coarse && query === '(pointer: coarse)',
+          : (coarse && query === '(pointer: coarse)') ||
+            (reducedMotion && query === '(prefers-reduced-motion: reduce)'),
         media: query,
         removeEventListener: () => undefined,
       }

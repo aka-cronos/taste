@@ -67,12 +67,30 @@ export interface GalleryImage {
 export type MediaKind = 'image' | 'video'
 
 /**
- * One of an item's stored files. Videos have no lighter versions. Only the
- * item's `image` carries its placeholder: pages hold it inline, and no view
- * shows the other files yet.
+ * One of an item's stored files. Videos have no lighter versions. Pages hold
+ * placeholders inline, so only the item's `image` carries one; `itemFiles`
+ * puts it back.
  */
 export interface GalleryMedia extends Omit<GalleryImage, 'placeholder'> {
   kind: MediaKind
+}
+
+/** One of an item's files, ready to show. */
+export interface ItemFile extends GalleryImage {
+  kind: MediaKind
+}
+
+/**
+ * Every file of an item, in order: the first one is its cover, which can be a
+ * video even when the item has an `image`.
+ */
+export function itemFiles({
+  image,
+  media,
+}: Pick<GalleryItem, 'image' | 'media'>): ItemFile[] {
+  return media.map(file =>
+    file.url === image?.url ? { ...file, ...image } : file,
+  )
 }
 
 /** Images saved before their type was recorded have none. */

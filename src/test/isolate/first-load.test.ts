@@ -20,6 +20,7 @@ const HREF = /href="(?<href>[^"]+)"/u
 const LEFT_OUT = {
   'add form': 'Publish item',
   'auth client': 'better-auth.message',
+  carousel: 'Previous slide',
   'item drawer': 'This item is no longer available.',
   'item editor': 'Item permanently deleted.',
   Settings: 'Signed in as',
