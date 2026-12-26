@@ -24,7 +24,7 @@ describe('Gallery lazy panels', () => {
       })
     })
     try {
-      await app.open('/')
+      await app.open(`/?q=${encodeURIComponent(title)}`)
       await waitForHydration(browser, `a[href="/items/${id}"]`)
       await screen.getByRole('link', title, { exact: true }).tap()
       const item = screen.getByRole('dialog', title)
@@ -46,7 +46,7 @@ describe('Gallery lazy panels', () => {
     await seedItems(app, [{ at: 1, id, note: 'Synthetic reference', title }])
     try {
       await browser.route(drawerModule, route => route.abort())
-      await app.open('/')
+      await app.open(`/?q=${encodeURIComponent(title)}`)
       await waitForHydration(browser, `a[href="/items/${id}"]`)
       await screen.getByRole('link', title, { exact: true }).tap()
 
