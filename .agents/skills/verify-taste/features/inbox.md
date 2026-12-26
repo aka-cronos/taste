@@ -20,8 +20,8 @@ Sign in as the owner and click `Inbox` in the top header, then switch between `I
 
 - **Preconditions**: Local DB seeded with `pnpm db:seed` (`seed-10` and `seed-11` are inbox items).
 - Signed out: navigate to `/inbox`, `/inbox/memories` and `/inbox/discarded` → each renders `Page not found` with a `Back to the gallery` link, and none exposes inbox items or memories.
-- Signed in as owner (`{ session: 'owner' }`, see `tests/93-test-login.e2e.ts`): open `/inbox` → shows the `Inbox views` navigation and, after `pnpm db:seed`, `Inbox image` and `Inbox note`.
-- Pending memories: `pnpm db:seed` creates none; propose them with the MCP tool `save_memory`, as `tests/78-taste-memories-mcp.e2e.ts` does.
+- Signed in as owner (`{ session: 'owner' }`, saved by `tests/auth.setup.e2e.ts`): open `/inbox` → shows the `Inbox views` navigation and, after `pnpm db:seed`, `Inbox image` and `Inbox note`.
+- Pending memories: `pnpm db:seed` creates none; propose them with the MCP tool `save_memory`, as `tests/memories.e2e.ts` does.
 
 ## Gotchas
 
