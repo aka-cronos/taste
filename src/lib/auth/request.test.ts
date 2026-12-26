@@ -1,10 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ownerFromHeaders } from '@/lib/auth/request'
+import { getAuth } from '@/lib/auth/server'
 import type { TestAuth } from '@/test/auth'
 import { cookieHeader, createTestAuth, TEST_OWNER } from '@/test/auth'
 
 const worker = vi.hoisted(() => ({ env: {} }))
 vi.mock('cloudflare:workers', () => worker)
+
+const NAME = 'better-auth.session_token'
 
 let auth: TestAuth
 
@@ -18,6 +21,13 @@ const withCookie = (cookie: string) => new Headers({ cookie })
 async function signedInCookie() {
   return cookieHeader(await auth.signInWithGoogle())
 }
+
+/** Leaves out the signed session cache, which outlives the row for minutes. */
+const tokenOnly = (cookie: string) =>
+  cookie
+    .split('; ')
+    .filter(part => part.includes(NAME))
+    .join('; ')
 
 // First, while this file's isolate has not checked the auth tables yet.
 it('resolves to no owner without a session cookie, leaving auth alone', async () => {
@@ -41,6 +51,37 @@ it('recognises the owner behind a valid session cookie', async () => {
   expect(owner).toEqual({ email: TEST_OWNER, image: null, name: 'Someone' })
 })
 
+// A browser can send both: a leftover cookie for another path or prefix.
+it.each([
+  [
+    'a repeated one that is empty',
+    'http://localhost:3000',
+    (c: string) => `${c}; ${NAME}=`,
+  ],
+  [
+    'an empty secure one',
+    'http://localhost:3000',
+    (c: string) => `__Secure-${NAME}=; ${c}`,
+  ],
+  [
+    'a repeated secure one that is empty',
+    'https://taste.example',
+    (c: string) => `${c}; __Secure-${NAME}=`,
+  ],
+])(
+  'recognises the owner when a valid cookie comes with %s',
+  async (_case, origin, add) => {
+    auth = await createTestAuth({
+      env: { BETTER_AUTH_URL: origin },
+    })
+    worker.env = auth.env
+    const headers = withCookie(add(tokenOnly(await signedInCookie())))
+    const session = await getAuth().api.getSession({ headers })
+    expect(session?.user.email).toBe(TEST_OWNER)
+    expect(await ownerFromHeaders(headers)).toMatchObject({ email: TEST_OWNER })
+  },
+)
+
 it('resolves to no owner for a cookie nobody signed', async () => {
   const forged = 'better-auth.session_token=forged.signature'
   expect(await ownerFromHeaders(withCookie(forged))).toBeNull()
@@ -49,10 +90,5 @@ it('resolves to no owner for a cookie nobody signed', async () => {
 it('resolves to no owner once the session has expired', async () => {
   const cookie = await signedInCookie()
   auth.sqlite.prepare("UPDATE session SET expiresAt = '2020-01-01'").run()
-  // Only the token: the signed session cache outlives the row for minutes.
-  const token = cookie
-    .split('; ')
-    .filter(part => part.includes('session_token'))
-    .join('; ')
-  expect(await ownerFromHeaders(withCookie(token))).toBeNull()
+  expect(await ownerFromHeaders(withCookie(tokenOnly(cookie)))).toBeNull()
 })
