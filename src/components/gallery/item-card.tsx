@@ -1,11 +1,19 @@
 import { Link } from '@tanstack/react-router'
-import { LinkIcon } from 'lucide-react'
+import { LinkIcon, PlayIcon } from 'lucide-react'
 import { itemPanelLink } from '@/components/gallery/item-panel'
+import { MediaCount, PlayMark } from '@/components/gallery/media-marks'
 import { ShareButton } from '@/components/gallery/share-button'
+import { MediaClip } from '@/components/media-clip'
 import { MediaImage } from '@/components/media-image'
 import { Badge } from '@/components/ui/badge'
-import type { GalleryImage, GalleryItem } from '@/lib/items/model'
-import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
+import type { GalleryItem } from '@/lib/items/model'
+import {
+  creditRepeatsSource,
+  hostnameOf,
+  itemFiles,
+  itemLabel,
+} from '@/lib/items/model'
+import { itemVideoLink } from '@/lib/items/video-link'
 
 interface BodyProps {
   /** The card is likely on screen from the start, so its image can't wait. */
@@ -15,56 +23,57 @@ interface BodyProps {
   item: GalleryItem
 }
 
-function CardImage({
+/** The size of a cover on a card: whole, unless it is taller than 2:3. */
+const COVER =
+  // The stored ratio, not the preview's: rounding makes them differ.
+  'aspect-(--image-ratio) h-auto max-h-[150cqw] w-full object-cover object-center'
+
+/** The first of an item's files. A video on another site gets a play mark. */
+function CardCover({
   alt,
   eager,
   fetchPriority,
-  image,
-}: Pick<BodyProps, 'eager' | 'fetchPriority'> & {
-  alt: string
-  image: GalleryImage
-}) {
+  item,
+}: BodyProps & { alt: string }) {
+  const [cover] = itemFiles(item)
+  if (!cover) {
+    return null
+  }
   return (
-    <MediaImage
-      alt={alt}
-      boxClassName='@container'
-      // The stored ratio, not the preview's: rounding makes them differ.
-      className='aspect-(--image-ratio) h-auto max-h-[150cqw] w-full object-cover object-center'
-      fetchPriority={fetchPriority}
-      image={image}
-      loading={eager ? 'eager' : 'lazy'}
-      src={image.previewUrl ?? image.url}
-    />
+    <div className='relative'>
+      {cover.kind === 'video' ? (
+        // The card's link already names it.
+        <MediaClip boxClassName='@container' className={COVER} clip={cover} />
+      ) : (
+        <>
+          <MediaImage
+            alt={alt}
+            boxClassName='@container'
+            className={COVER}
+            fetchPriority={fetchPriority}
+            image={cover}
+            loading={eager ? 'eager' : 'lazy'}
+            src={cover.previewUrl ?? cover.url}
+          />
+          {itemVideoLink(item) ? <PlayMark /> : null}
+        </>
+      )}
+      <MediaCount className='right-2 bottom-2' count={item.media.length} />
+    </div>
   )
 }
 
-function ImageBody({ eager, fetchPriority, item }: BodyProps) {
-  return item.image ? (
-    <CardImage
-      alt={itemLabel(item)}
-      eager={eager}
-      fetchPriority={fetchPriority}
-      image={item.image}
-    />
-  ) : (
-    // Every file is a video, which cards can't show yet (#77).
-    <p className='p-3 leading-snug font-medium wrap-anywhere'>
-      {itemLabel(item)}
-    </p>
-  )
+function ImageBody(props: BodyProps) {
+  return <CardCover alt={itemLabel(props.item)} {...props} />
 }
 
-function LinkBody({ eager, fetchPriority, item }: BodyProps) {
+function LinkBody(props: BodyProps) {
+  const { item } = props
+  // Without a cover to mark, the source says it is a video.
+  const SourceIcon = itemVideoLink(item) ? PlayIcon : LinkIcon
   return (
     <>
-      {item.image ? (
-        <CardImage
-          alt=''
-          eager={eager}
-          fetchPriority={fetchPriority}
-          image={item.image}
-        />
-      ) : null}
+      <CardCover alt='' {...props} />
       <div className='flex flex-col gap-1.5 p-3'>
         <p className='leading-snug font-medium wrap-anywhere'>
           {itemLabel(item)}
@@ -76,7 +85,7 @@ function LinkBody({ eager, fetchPriority, item }: BodyProps) {
         ) : null}
         {item.sourceUrl ? (
           <p className='text-muted-foreground flex items-center gap-1 text-xs'>
-            <LinkIcon aria-hidden className='size-3 shrink-0' />
+            <SourceIcon aria-hidden className='size-3 shrink-0' />
             <span className='truncate'>{hostnameOf(item.sourceUrl)}</span>
           </p>
         ) : null}

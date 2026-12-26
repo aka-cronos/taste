@@ -7,6 +7,7 @@ import { ItemDetail } from '@/components/gallery/item-detail'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery } from '@/lib/items/server'
 import { galleryQuery } from '@/lib/queries'
+import { filesOf } from '@/test/item-files'
 import { hydrateWithRouter, renderWithRouter } from '@/test/router'
 import { setViewport } from '@/test/viewport'
 
@@ -46,7 +47,12 @@ const image: GalleryItem = {
   credit: { label: 'Ana', url: 'https://ana.example/' },
   description: 'Orange disc poster',
   id: 'img',
-  image: { height: 1200, url: '/media/k/img.png', width: 900 },
+  ...filesOf({
+    height: 1200,
+    kind: 'image',
+    url: '/media/k/img.png',
+    width: 900,
+  }),
   sourceUrl: 'https://x.example/ana/1',
   tags: ['poster', 'warm'],
   type: 'image',
@@ -57,7 +63,12 @@ const link: GalleryItem = {
   credit: { label: 'blog.example', url: 'https://blog.example/grids' },
   description: 'Why grids keep coming back.',
   id: 'lnk',
-  image: { height: 630, url: '/media/k/cover.png', width: 1200 },
+  ...filesOf({
+    height: 630,
+    kind: 'image',
+    url: '/media/k/cover.png',
+    width: 1200,
+  }),
   sourceUrl: 'https://blog.example/grids',
   title: 'The return of the grid',
   type: 'link',
@@ -81,12 +92,6 @@ describe('ItemCard', () => {
     expect(img.getAttribute('src')).toBe('/media/k/img.png')
     expect(img.getAttribute('width')).toBe('900')
     expect(screen.getByText('Ana')).toBeTruthy()
-  })
-
-  it('names an image item whose files are all videos', async () => {
-    await renderWithRouter(<ItemCard item={{ ...image, image: null }} />)
-    const card = screen.getByRole('link', { name: 'Orange disc poster' })
-    expect(within(card).getByText('Orange disc poster')).toBeTruthy()
   })
 
   it('renders a link card with cover, title and hostname, once', async () => {
@@ -136,12 +141,22 @@ describe('ItemCard', () => {
       ...image,
       description: 'Tall book spine',
       id: 'tall-img',
-      image: { height: null, url: '/media/k/tall.png', width: null },
+      ...filesOf({
+        height: null,
+        kind: 'image',
+        url: '/media/k/tall.png',
+        width: null,
+      }),
     }
     const unsizedLink: GalleryItem = {
       ...link,
       id: 'tall-lnk',
-      image: { height: null, url: '/media/k/tall-cover.png', width: null },
+      ...filesOf({
+        height: null,
+        kind: 'image',
+        url: '/media/k/tall-cover.png',
+        width: null,
+      }),
       title: 'Tall link cover',
     }
 
@@ -169,14 +184,15 @@ describe('ItemCard', () => {
 /** The image item with a preview and a display version. */
 const optimized: GalleryItem = {
   ...image,
-  image: {
+  ...filesOf({
     displayUrl: '/media/k/img/display',
     height: 1200,
+    kind: 'image',
     originalBytes: 4_200_000,
     previewUrl: '/media/k/img/preview',
     url: '/media/k/img.png',
     width: 900,
-  },
+  }),
 }
 const ANY_ORIGINAL = /original/iu
 const LOAD_ORIGINAL = /^Load original/u
@@ -235,7 +251,10 @@ describe('image versions', () => {
 
   it('keeps the button out of the link around a cover', async () => {
     await renderWithRouter(
-      <ItemDetail item={{ ...link, image: optimized.image }} published />,
+      <ItemDetail
+        item={{ ...link, image: optimized.image, media: optimized.media }}
+        published
+      />,
     )
     const button = screen.getByRole('button', { name: LOAD_ORIGINAL })
     expect(button.closest('a')).toBeNull()

@@ -1,7 +1,10 @@
 import { cn } from 'cn'
-import { FileTextIcon, LinkIcon } from 'lucide-react'
+import { FileTextIcon, FilmIcon, LinkIcon } from 'lucide-react'
 import { MediaImage } from '@/components/media-image'
 import type { GalleryItem } from '@/lib/items/model'
+
+/** An image item without an image holds only clips, which have no still. */
+const ICONS = { image: FilmIcon, link: LinkIcon, note: FileTextIcon } as const
 
 /**
  * A small square for an item, or an icon when it has no image. Decorative:
@@ -26,7 +29,7 @@ export function ItemThumbnail({
       />
     )
   }
-  const Icon = type === 'link' ? LinkIcon : FileTextIcon
+  const Icon = ICONS[type]
   return (
     <div
       className={cn(

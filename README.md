@@ -30,9 +30,10 @@ keep the files of published items but ask before each use, so an unchanged file 
 of inbox items. Media responses also support range requests, so clips can seek.
 
 An item holds up to 10 files, in order: PNG, JPEG, GIF or WebP images up to 10 MB and
-MP4 clips up to 15 MB. The first is its cover. For now only agents can save more than
-one, and the site shows an item's first image; showing every file is
-[#77](https://github.com/aka-cronos/taste/issues/77).
+MP4 clips up to 15 MB. The first is its cover, which cards show; the item's detail shows every file. For now
+only agents can save more than one. Clips play muted and in a loop while they are in
+view, and stay on their first frame for people who prefer reduced motion. A YouTube or
+Vimeo link keeps only its thumbnail and sends viewers to the original.
 
 Saving a PNG, JPEG or WebP image also stores two lighter WebP versions next to
 the original, each only when it is smaller: a preview (up to 600 px wide) for

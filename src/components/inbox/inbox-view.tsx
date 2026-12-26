@@ -6,6 +6,7 @@ import {
   useItemPanelLink,
 } from '@/components/gallery/item-panel'
 import { ItemThumbnail } from '@/components/gallery/item-thumbnail'
+import { MediaCount } from '@/components/gallery/media-marks'
 import type { InboxAction } from '@/components/inbox/inbox-actions'
 import { itemReview } from '@/components/inbox/inbox-actions'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
@@ -66,6 +67,25 @@ function InboxItem({ item }: { item: OwnerItem }) {
         </a>
       ) : null}
     </>
+  )
+}
+
+/** An item's thumbnail; with several files, it opens them all in the drawer. */
+function InboxThumbnail({ item }: { item: OwnerItem }) {
+  const panelLink = useItemPanelLink()
+  const thumbnail = <ItemThumbnail className='size-20' item={item} />
+  const count = item.media.length
+  return count > 1 ? (
+    <Link
+      aria-label={`Preview ${count} files`}
+      className='focus-visible:ring-ring/50 relative shrink-0 self-start rounded-lg outline-none focus-visible:ring-3'
+      {...panelLink(item.id)}
+    >
+      {thumbnail}
+      <MediaCount className='right-1 bottom-1' count={count} />
+    </Link>
+  ) : (
+    thumbnail
   )
 }
 
@@ -130,7 +150,7 @@ export function InboxView({ count, items }: InboxViewProps) {
           renderEntry={item => <InboxItem item={item} />}
           selection={selection}
           subject={itemReview}
-          thumbnail={item => <ItemThumbnail className='size-20' item={item} />}
+          thumbnail={item => <InboxThumbnail item={item} />}
         />
       )}
       <ItemDrawer onActed={leaveActedItem} />

@@ -10,6 +10,7 @@ The home page (`/`) shows the owner's published visual references, links, and no
 - Clear filters button when any filter is active.
 - Header navigation (`Taste` home link, `Sign in` / owner controls, theme toggle).
 - Add-item drawer (`/?add=true`, owner only).
+- Card cover: the item's first file, with a `1/N` badge when it has several. A clip plays muted, looped and without controls; a YouTube or Vimeo link shows a play mark (`[data-play-mark]`) over its thumbnail.
 
 ## How to get to it (user POV)
 
@@ -28,6 +29,7 @@ Open `/` directly or click `Taste` in the top header.
 ## Gotchas
 
 - Image cards do not render their title as visible text; match them by accessible link name (`getByRole('link', 'Solstice poster')`), not `getByText`.
+- A clip starts downloading only after the page's `load` event, once it is in view: poll its `paused` and `currentTime`. With reduced motion it loads its first frame (`readyState` ≥ 2) and stays paused at 0.
 - Inbox items (`seed-10`, `seed-11`) must never appear on `/` or in the public tag list.
 - Opening an item from the gallery uses a masked URL: browser address bar changes to `/items/<id>` while staying in the gallery drawer (`/?item=<id>`). Reloading navigates to the full `/items/<id>` page.
 - `Add` item drawer is only rendered when signed in as the owner; use the `owner` session from the test login.

@@ -6,12 +6,12 @@ import {
   publicUrl,
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
+import type { VideoLink } from '@/lib/items/video-link'
+import { videoLink } from '@/lib/items/video-link'
 
 const MAX_TITLE_LENGTH = 500
 const MAX_DESCRIPTION_LENGTH = 10_000
 const TRAILING_DOT = /\.$/u
-const YOUTUBE_VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/u
-const VIMEO_VIDEO_PATH = /^\/(?:[\w-]+\/)*\d+(?:\/[\da-f]+)?\/?$/u
 // Matches pinterest.com, its country subdomains and its country domains.
 const PINTEREST_HOST =
   /^(?:[a-z]+\.)?pinterest\.(?:com|[a-z]{2}|com?\.[a-z]{2})$/u
@@ -53,40 +53,10 @@ interface OembedMedia {
   provider: OembedProvider
 }
 
-function youtubeVideoUrl(url: URL) {
-  let id: string | null = null
-  if (
-    ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(
-      url.hostname,
-    ) &&
-    url.pathname === '/watch'
-  ) {
-    id = url.searchParams.get('v')
-  } else if (url.hostname === 'youtu.be') {
-    id = url.pathname.slice(1)
-  }
-  return id && YOUTUBE_VIDEO_ID.test(id)
-    ? `https://www.youtube.com/watch?v=${id}`
-    : null
-}
-
-function vimeoVideoUrl(url: URL) {
-  if (
-    !(
-      ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(
-        url.hostname,
-      ) && VIMEO_VIDEO_PATH.test(url.pathname)
-    )
-  ) {
-    return null
-  }
-  const video = new URL(url.pathname, `https://${url.hostname}`)
-  // Unlisted videos in the player are only readable with their hash.
-  const hash = url.searchParams.get('h')
-  if (hash) {
-    video.searchParams.set('h', hash)
-  }
-  return video.href
+/** The URL of the video `source` is the page of, when it is on `site`. */
+function videoUrlOn(site: VideoLink['site'], source: URL) {
+  const video = videoLink(source)
+  return video?.site === site ? video.url : null
 }
 
 function pinterestPinUrl(url: URL) {
@@ -103,13 +73,13 @@ const OEMBED_PROVIDERS: OembedProvider[] = [
     endpoint: 'https://www.youtube.com/oembed',
     // YouTube often answers servers with a redirect or a block (#34).
     fallsBackToPage: false,
-    mediaUrl: youtubeVideoUrl,
+    mediaUrl: url => videoUrlOn('YouTube', url),
     params: { format: 'json' },
   },
   {
     endpoint: 'https://vimeo.com/api/oembed.json',
     fallsBackToPage: true,
-    mediaUrl: vimeoVideoUrl,
+    mediaUrl: url => videoUrlOn('Vimeo', url),
     // Without a width the thumbnail is only 295 px wide.
     params: { width: '1280' },
   },

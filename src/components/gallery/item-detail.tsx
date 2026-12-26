@@ -1,113 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { cn } from 'cn'
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { EXTERNAL, ItemMedia } from '@/components/gallery/item-media'
 import { ShareButton } from '@/components/gallery/share-button'
-import { showToast } from '@/components/lazy-toaster'
-import { MediaImage } from '@/components/media-image'
-import { Button } from '@/components/ui/button'
 import type { GalleryItem } from '@/lib/items/model'
-import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
-
-const EXTERNAL = { rel: 'noopener noreferrer nofollow', target: '_blank' }
-
-function fileSize(bytes: number) {
-  return bytes < 1_000_000
-    ? `${Math.ceil(bytes / 1000)} KB`
-    : `${(bytes / 1_000_000).toFixed(1)} MB`
-}
-
-/**
- * The box of an image whose size is stored: that size, scaled down to fit, so
- * it is right before the image loads.
- */
-const SIZED_BOX =
-  'aspect-(--image-ratio) w-[min(var(--image-width),80svh*var(--image-ratio))]'
-
-function Media({ item }: { item: GalleryItem }) {
-  const [shown, setShown] = useState<'display' | 'loading' | 'original'>(
-    'display',
-  )
-  if (item.type === 'note') {
-    return (
-      <div className='bg-card rounded-xl border p-6 sm:p-10'>
-        <p className='text-lg leading-relaxed wrap-anywhere whitespace-pre-line'>
-          {item.note || item.description}
-        </p>
-      </div>
-    )
-  }
-  if (!item.image) {
-    return null
-  }
-  const { displayUrl, height, originalBytes, url, width } = item.image
-  const sized = Boolean(height && width)
-  const loading = shown === 'loading'
-  const image = (
-    <MediaImage
-      alt={item.type === 'image' ? itemLabel(item) : ''}
-      boxClassName={cn(
-        'mx-auto max-w-full self-start rounded-xl',
-        sized ? SIZED_BOX : 'w-fit',
-      )}
-      className={
-        sized
-          ? 'size-full object-contain'
-          : 'h-auto max-h-[80svh] w-auto max-w-full'
-      }
-      image={item.image}
-      onError={() => {
-        if (loading) {
-          setShown('display')
-          showToast('error', 'Could not load the original.')
-        }
-      }}
-      onLoad={() => {
-        if (loading) {
-          setShown('original')
-        }
-      }}
-      src={shown === 'display' ? (displayUrl ?? url) : url}
-    />
-  )
-  // A link's cover opens the link, like the "Open link" button does. The
-  // link hugs the image: as a grid item it would otherwise stretch to the
-  // row's height and width, so a click beside a tall editor opened the link.
-  const media =
-    item.type === 'link' && item.sourceUrl ? (
-      <a
-        className='mx-auto block w-fit max-w-full self-start'
-        href={item.sourceUrl}
-        tabIndex={-1}
-        {...EXTERNAL}
-      >
-        {image}
-      </a>
-    ) : (
-      image
-    )
-  if (!displayUrl) {
-    return media
-  }
-  return (
-    <div className='flex w-full min-w-0 flex-col items-center gap-3 self-start'>
-      {media}
-      {shown === 'original' ? null : (
-        <Button
-          disabled={loading}
-          focusableWhenDisabled
-          onClick={() => setShown('loading')}
-          variant='secondary'
-        >
-          {loading
-            ? 'Loading original…'
-            : `Load original${originalBytes ? ` (${fileSize(originalBytes)})` : ''}`}
-        </Button>
-      )}
-    </div>
-  )
-}
+import { creditRepeatsSource, hostnameOf } from '@/lib/items/model'
+import { itemVideoLink } from '@/lib/items/video-link'
 
 function CreditLine({ item }: { item: GalleryItem }) {
   const { sourceUrl } = item
@@ -174,6 +72,7 @@ export function ItemDetail({
   const page = variant === 'page'
   const showDescription = item.type !== 'note' || Boolean(item.note)
   const openLink = item.type === 'link' && item.sourceUrl
+  const video = itemVideoLink(item)
   const article = (
     <article
       className={
@@ -182,7 +81,7 @@ export function ItemDetail({
           : 'flex flex-col gap-6'
       }
     >
-      <Media item={item} key={item.id} />
+      <ItemMedia item={item} key={item.id} />
       <div className='flex min-w-0 flex-col gap-4'>
         {page && item.title ? (
           <h1 className='font-heading text-2xl font-semibold tracking-tight wrap-anywhere'>
@@ -205,7 +104,7 @@ export function ItemDetail({
                 href={openLink}
                 {...EXTERNAL}
               >
-                Open link
+                {video ? `Watch on ${video.site}` : 'Open link'}
                 <ExternalLinkIcon aria-hidden className='size-4' />
               </a>
             ) : null}
