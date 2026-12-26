@@ -29,7 +29,7 @@ import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf } from '@/test/dom'
 import { hydrateWithRouter, renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
@@ -294,6 +294,30 @@ it('deletes an inbox item through the inbox action, reporting the server count',
   expect(success).toHaveBeenCalledExactlyOnceWith('Deleted 0 items.')
   expect(permanentlyDeleteItem).not.toHaveBeenCalled()
 })
+it('keeps the delete dialog open while permanent deletion is in flight', async () => {
+  const pending = deferred<void>()
+  vi.mocked(permanentlyDeleteItem).mockReturnValueOnce(pending.promise)
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: 'Delete permanently' }),
+  )
+  await waitFor(() =>
+    expect(
+      elementOf(
+        HTMLButtonElement,
+        within(dialog).getByRole('button', { name: 'Deleting…' }),
+      ).disabled,
+    ).toBe(true),
+  )
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(screen.getByRole('alertdialog')).toBeTruthy()
+  expect(permanentlyDeleteItem).toHaveBeenCalledTimes(1)
+  await act(async () => pending.resolve())
+  expect(await screen.findByText('Gallery home')).toBeTruthy()
+})
+
 it('keeps the delete dialog open when deletion fails and allows a retry', async () => {
   vi.mocked(permanentlyDeleteItem)
     .mockRejectedValueOnce(new Error('R2 unavailable'))
