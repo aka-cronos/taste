@@ -9,7 +9,7 @@ import type { NewItemMedia, OwnerItems } from '@/lib/items/store'
 import { ownerItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 
-/** The ETag of every object in a `fakeBucket`. */
+/** The ETag of an object in a `fakeBucket` until it is stored again. */
 export const FAKE_ETAG = 'fake-etag'
 
 /** When every object in a `fakeBucket` was stored. */
@@ -19,17 +19,19 @@ function fakeObject(
   key: string,
   bytes: Uint8Array | ArrayBuffer,
   contentType: string | undefined,
+  version = 1,
 ): R2Object {
+  const etag = version === 1 ? FAKE_ETAG : `${FAKE_ETAG}-${version}`
   return {
     checksums: { toJSON: () => ({}) },
-    etag: FAKE_ETAG,
-    httpEtag: `"${FAKE_ETAG}"`,
+    etag,
+    httpEtag: `"${etag}"`,
     httpMetadata: { contentType },
     key,
     size: bytes.byteLength,
     storageClass: 'Standard',
     uploaded: FAKE_UPLOADED,
-    version: '1',
+    version: String(version),
     writeHttpMetadata: headers => {
       if (contentType) {
         headers.set('content-type', contentType)
@@ -84,7 +86,7 @@ function meets(headers: Headers, { httpEtag, uploaded }: R2Object) {
     ? match === httpEtag
     : !unmodifiedSince || uploaded <= new Date(unmodifiedSince)
   const changed = noneMatch
-    ? noneMatch !== httpEtag
+    ? !noneMatch.split(', ').includes(httpEtag)
     : !modifiedSince || uploaded > new Date(modifiedSince)
   return current && changed
 }
@@ -97,6 +99,7 @@ function meets(headers: Headers, { httpEtag, uploaded }: R2Object) {
 export function fakeBucket() {
   const objects = new Map<string, Uint8Array | ArrayBuffer>()
   const types = new Map<string, string | undefined>()
+  const versions = new Map<string, number>()
   function get(
     key: string,
     options: R2GetOptions & { onlyIf: Headers | R2Conditional },
@@ -113,7 +116,7 @@ export function fakeBucket() {
     if (!bytes) {
       return Promise.resolve(null)
     }
-    const object = fakeObject(key, bytes, types.get(key))
+    const object = fakeObject(key, bytes, types.get(key), versions.get(key))
     const skipped = onlyIf instanceof Headers && !meets(onlyIf, object)
     return Promise.resolve(
       skipped ? object : fakeObjectBody(object, partOf(bytes, range)),
@@ -130,7 +133,9 @@ export function fakeBucket() {
     head: (key: string) => {
       const bytes = objects.get(key)
       return Promise.resolve(
-        bytes ? fakeObject(key, bytes, types.get(key)) : null,
+        bytes
+          ? fakeObject(key, bytes, types.get(key), versions.get(key))
+          : null,
       )
     },
     objects,
@@ -140,13 +145,16 @@ export function fakeBucket() {
         bytes: Uint8Array | ArrayBuffer,
         options?: R2PutOptions,
       ) => {
+        versions.set(key, objects.has(key) ? (versions.get(key) ?? 1) + 1 : 1)
         objects.set(key, bytes)
         const metadata = options?.httpMetadata
         types.set(
           key,
           metadata instanceof Headers ? undefined : metadata?.contentType,
         )
-        return Promise.resolve(fakeObject(key, bytes, types.get(key)))
+        return Promise.resolve(
+          fakeObject(key, bytes, types.get(key), versions.get(key)),
+        )
       },
     ),
     types,

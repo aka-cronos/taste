@@ -101,6 +101,67 @@ describe('serveMedia', () => {
     }
   })
 
+  describe('when the file changes while it answers', () => {
+    /** Asks for `pub` and runs `change` right after the first read of it. */
+    function serveDuring(
+      change: () => unknown,
+      headers: Record<string, string>,
+    ) {
+      const { get } = bucket
+      vi.spyOn(bucket, 'get').mockImplementationOnce(async (key, options) => {
+        const object = await get(key, options)
+        await change()
+        return object
+      })
+      return serve(pub, false, headers)
+    }
+    const replace = () =>
+      bucket.put(pub, new TextEncoder().encode('new bytes'), {
+        httpMetadata: { contentType: 'image/webp' },
+      })
+    const NEW_ETAG = `"${FAKE_ETAG}-2"`
+
+    it.each<[string, Record<string, string>]>([
+      ['If-Unmodified-Since', { 'if-unmodified-since': AFTER }],
+      ['If-Match', { 'if-match': ETAG }],
+      ['If-Match and Range', { 'if-match': ETAG, range: 'bytes=0-4' }],
+    ])('answers 404 to %s if it was deleted', async (_, condition) => {
+      const response = await serveDuring(() => bucket.delete(pub), {
+        ...condition,
+        'if-none-match': ETAG,
+      })
+      expect(response.status).toBe(404)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.headers.has('etag')).toBe(false)
+    })
+
+    it('answers 412 with the new ETag if the new file fails If-Match', async () => {
+      const response = await serveDuring(replace, {
+        'if-match': ETAG,
+        'if-none-match': ETAG,
+      })
+      expect(response.status).toBe(412)
+      expect(response.headers.get('etag')).toBe(NEW_ETAG)
+      expect(response.headers.get('content-type')).toBe('image/webp')
+    })
+
+    it.each([
+      ['serves the new file if it meets every condition', ETAG, 200],
+      [
+        'answers 304 if the client has the new file',
+        `${ETAG}, ${NEW_ETAG}`,
+        304,
+      ],
+    ])('%s', async (_, noneMatch, status) => {
+      const response = await serveDuring(replace, {
+        'if-none-match': noneMatch,
+        'if-unmodified-since': AFTER,
+      })
+      expect(response.status).toBe(status)
+      expect(response.headers.get('etag')).toBe(NEW_ETAG)
+    })
+  })
+
   it.each<[string, Record<string, string>]>([
     ['If-Match', { 'if-match': ETAG }],
     ['If-Unmodified-Since', { 'if-unmodified-since': AFTER }],
