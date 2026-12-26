@@ -4,7 +4,7 @@ import type { Screen } from 'e2e'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { waitForHydration } from './hydration'
-import { inboxCountTest, inboxWriterTest } from './inbox'
+import { executeLocalSql } from './local-sql'
 
 const toolResponseSchema = z.object({
   result: z
@@ -32,15 +32,37 @@ export interface McpClient {
 }
 
 // Auth limits registrations and token requests per minute, and local requests
-// all count as one caller. So each worker keeps its clients and the last access
-// token of each here, for all its test files.
+// all count as one caller. So the setup test registers one client per role for
+// every worker, and each worker keeps the clients it looked up and the last
+// access token of each here, for all its test files.
 const clients = new Map<string, McpClient>()
 const lastAccess = new Map<string, { scope: string; token: string }>()
 
 /**
- * The worker's MCP client for `role`, registered on first use. It may ask for
- * any scope: each authorization picks its own. Flows share the default role;
- * add another only for a flow that needs a second client.
+ * Clears rate-limit buckets and stale E2E OAuth clients from earlier runs on
+ * different ephemeral ports, then pre-registers each shared MCP client role
+ * once so parallel workers reuse them without hitting the registration limit
+ * (#163).
+ */
+export async function prepareMcpClients(app: WebApp, roles: readonly string[]) {
+  const redirectUris = JSON.stringify([`${app.baseUrl}${CALLBACK_PATH}`])
+  await executeLocalSql(app, 'DELETE FROM rateLimit;')
+  await executeLocalSql(
+    app,
+    `DELETE FROM oauthClient WHERE name LIKE 'e2e MCP client %' AND redirectUris != '${redirectUris}';`,
+  )
+  for (const role of roles) {
+    // biome-ignore lint/performance/noAwaitInLoops: pre-register clients serially within the registration rate limit
+    await mcpClient(app, role)
+  }
+}
+
+/**
+ * The MCP client for `role`, shared by every worker and registered on first
+ * use. An approval replaces what the client's earlier tokens may do, in every
+ * worker, so each role keeps one fixed scope: `shared` reads and writes. For a
+ * different scope, or to disconnect the client, add a role to `MCP_ROLES` in
+ * `auth.setup.e2e.ts`.
  */
 export async function mcpClient(
   app: WebApp,
@@ -51,7 +73,18 @@ export async function mcpClient(
   if (known) {
     return known
   }
-  const name = `e2e MCP client ${role} ${randomBytes(8).toString('hex')}`
+  const name = `e2e MCP client ${role}`
+  const redirectUris = JSON.stringify([`${app.baseUrl}${CALLBACK_PATH}`])
+  const existing = await executeLocalSql(
+    app,
+    `SELECT clientId, name FROM oauthClient WHERE name = '${name}' AND redirectUris = '${redirectUris}' LIMIT 1;`,
+  )
+  const existingId = existing[0]?.clientId
+  if (typeof existingId === 'string' && existingId.length > 0) {
+    const client = { clientId: existingId, name }
+    clients.set(key, client)
+    return client
+  }
   const registration = await fetch(`${app.baseUrl}/api/auth/oauth2/register`, {
     body: JSON.stringify({
       client_name: name,
@@ -172,10 +205,10 @@ export async function connectMcpClient(
 }
 
 /**
- * An access token for the worker's MCP client for `role`. Reuses the last one
+ * An access token for the MCP client for `role`. Reuses this worker's last one
  * while it has the same scope and `/mcp` still accepts it; otherwise the
- * client goes through approval again, which replaces what its earlier tokens
- * may do. A test that needs two scopes at once uses a client for each.
+ * client goes through approval again. Always ask for a role with its one fixed
+ * scope (see `mcpClient`).
  */
 export async function mcpAccessToken(
   ui: { app: WebApp; browser: Browser; screen: Screen },
@@ -197,12 +230,12 @@ export async function mcpAccessToken(
 }
 
 /**
- * Disconnects the owner's approved agents, or only `client`, through the same
- * server functions Settings calls. Leaves the browser on Settings.
+ * Disconnects `client` through the same server functions Settings calls.
+ * Leaves the browser on Settings.
  */
 export async function disconnectAgents(
   { app, browser }: { app: WebApp; browser: Browser },
-  client?: McpClient,
+  client: McpClient,
 ) {
   await app.open('/settings')
   await browser.evaluate(async name => {
@@ -211,11 +244,11 @@ export async function disconnectAgents(
     const agents: { id: string; name: string }[] = await getAgents()
     await Promise.all(
       agents
-        .filter(agent => name === null || agent.name === name)
+        .filter(agent => agent.name === name)
         .map(({ id }) => disconnectAgent({ data: { id } })),
     )
     return null
-  }, client?.name ?? null)
+  }, client.name)
 }
 
 /** The agent's row in the Settings list. */
@@ -273,26 +306,10 @@ export async function expectRevoked(
   )
 }
 
-/**
- * A test that approves an MCP client. It shares the inbox lock with the inbox
- * writers, so a `noAgentsTest` never cuts its access midway. A test that also
- * saves items builds on `inboxWriterTest`, which holds the same lock.
- */
-export const mcpClientTest = inboxWriterTest
-
-/**
- * A test that needs the owner to have no approved agents. Agents are global
- * to the run's database, so it has the lock to itself and disconnects those
- * that earlier flows left.
- */
-export const noAgentsTest = inboxCountTest.extend<{ noAgents: undefined }>({
-  noAgents: [
-    async ({ app, browser, inboxAccess }, use) => {
-      await disconnectAgents({ app, browser })
-      await use(inboxAccess)
-    },
-    { auto: true },
-  ],
+/** Shared minimal schema for `save_item` tool replies. */
+export const savedItemIdSchema = z.object({
+  duplicate: z.boolean(),
+  item: z.object({ id: z.string() }),
 })
 
 /** Sends one MCP request over the stateless HTTP transport. */

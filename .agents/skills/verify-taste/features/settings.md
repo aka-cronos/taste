@@ -24,7 +24,7 @@ Sign in as the owner and click the gear (`Settings`) in the header.
 ## Gotchas
 
 - `Sign out` revokes the session: a flow that taps it signs in on its own at `/test-login`, apart from the shared `owner` session.
-- `mcpClient` registers one client per worker and role, named `e2e MCP client <role> <random>`: find its row by `client.name`. Reuse the default role, and `second` when a flow needs two clients or two scopes at once; each registration counts against a limit of 5 a minute.
-- Approved agents are global to the database. A test that approves one builds on `mcpClientTest`, and a test that needs none on `noAgentsTest`, which disconnects them all. Ask `mcpAccessToken` for the token in each test: it approves again when the last one was cut.
+- `mcpClient` returns the one client each role has, shared by every worker and named `e2e MCP client <role>`: find its row by `client.name`. A role keeps one fixed scope, because an approval replaces what the client's earlier tokens may do in every worker: `shared` reads and writes, `read-only` reads. A flow that needs another scope or disconnects its client adds a role to `MCP_ROLES` in `tests/auth.setup.e2e.ts`, which registers them all up front; registrations are limited to 5 a minute.
+- Approved agents are global to the database. A test that disconnects agents passes `disconnectAgents` its own client, as `agentTest` in `tests/auth-settings.e2e.ts` does with `auth-a` and `auth-b`. Ask `mcpAccessToken` for the token in each test: it approves again when the last one was cut.
 - Tokens belong to the approval they came from: after `Disconnect`, approving the same client again leaves its old tokens rejected.
 - The last use is stored at most once a minute.
