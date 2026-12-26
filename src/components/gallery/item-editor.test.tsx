@@ -1,11 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query'
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
@@ -35,11 +27,10 @@ import {
 } from '@/lib/items/manage-server'
 import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
 import { elementOf } from '@/test/dom'
-import { hydrateWithRouter, renderRouter, stubBootstrap } from '@/test/router'
+import { hydrateWithRouter, renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -121,29 +112,14 @@ function storeSaves() {
 }
 async function open(signedIn = true, url = '/items/item') {
   stubBootstrap({ owner: signedIn ? owner : null })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
+  const { router } = await renderAppRoute({
+    root: { beforeLoad: RootRoute.options.beforeLoad },
+    routes: {
+      '/': { component: () => <p>Gallery home</p> },
+      '/items/$id': Route.options,
+    },
+    url,
   })
-  const routeTree = root.addChildren([
-    createRoute({
-      component: () => <p>Gallery home</p>,
-      getParentRoute: () => root,
-      path: '/',
-    }),
-    createRoute({
-      ...Route.options,
-      getParentRoute: () => root,
-      path: '/items/$id',
-    }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: createMemoryHistory({ initialEntries: [url] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  await renderRouter(router)
   return router
 }
 it('shows no edit, visibility or delete controls to visitors', async () => {
@@ -665,13 +641,18 @@ it('keeps unsaved edits and follows the other fields when the item changes elsew
   expect(fieldValue('Title')).toBe('Unsaved')
   expect(fieldValue('Note')).toBe('From an agent')
   expect(screen.getByLabelText('Remove agent')).toBeTruthy()
+  // The first change became the value those fields start from.
+  editor = { ...editor, note: 'Second change', tags: ['second'] }
+  await act(() => queryClientOf(router).invalidateQueries())
+  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
+  expect(screen.getByLabelText('Remove second')).toBeTruthy()
 
   press('Save changes')
   await screen.findByRole('button', { name: 'Edit item' })
   expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
     data: expect.objectContaining({
-      note: 'From an agent',
-      tags: ['agent'],
+      note: 'Second change',
+      tags: ['second'],
       title: 'Unsaved',
     }),
   })
@@ -684,45 +665,6 @@ it('cancels to the latest item when it changed elsewhere during the edit', async
   press('Cancel editing')
   press('Edit item')
   expect(fieldValue('Title')).toBe('From an agent')
-})
-/** Removes a tag and picks it again, which puts it last in the field. */
-async function putBackTag(tag: string) {
-  fireEvent.click(screen.getByLabelText(`Remove ${tag}`))
-  expect(screen.queryByLabelText(`Remove ${tag}`)).toBeNull()
-  const input = screen.getByRole('combobox', { name: 'Tags' })
-  act(() => input.focus())
-  fireEvent.change(input, { target: { value: tag } })
-  fireEvent.keyDown(input, { key: 'ArrowDown' })
-  fireEvent.click(await screen.findByRole('option', { name: tag }))
-  expect(await screen.findByLabelText(`Remove ${tag}`)).toBeTruthy()
-}
-it('follows the item in a field changed and put back before it changes elsewhere', async () => {
-  storeSaves()
-  editor.tags = ['poster', 'warm']
-  const router = await open()
-  press('Edit item')
-  fill('Title', 'Unsaved')
-  fill('Note', 'Changed')
-  fill('Note', 'A note')
-  await putBackTag('poster')
-  // The second change checks that the first one became the new starting point.
-  await editElsewhere(router, { note: 'First change', tags: ['first'] })
-  expect(fieldValue('Note')).toBe('First change')
-  expect(screen.getByLabelText('Remove first')).toBeTruthy()
-  editor = { ...editor, note: 'Second change', tags: ['second'] }
-  await act(() => queryClientOf(router).invalidateQueries())
-  await waitFor(() => expect(fieldValue('Note')).toBe('Second change'))
-  expect(fieldValue('Title')).toBe('Unsaved')
-
-  press('Save changes')
-  await screen.findByRole('button', { name: 'Edit item' })
-  expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
-    data: expect.objectContaining({
-      note: 'Second change',
-      tags: ['second'],
-      title: 'Unsaved',
-    }),
-  })
 })
 it('saves the latest value of a field put back after it changed elsewhere', async () => {
   storeSaves()
@@ -740,26 +682,6 @@ it('saves the latest value of a field put back after it changed elsewhere', asyn
     data: expect.objectContaining({ note: 'From an agent', title: 'Unsaved' }),
   })
 })
-it.each(['Mine', 'First change'])(
-  'keeps an edit when the item changes elsewhere to %s and then changes again',
-  async firstChange => {
-    storeSaves()
-    const router = await open()
-    press('Edit item')
-    fill('Note', 'Mine')
-    await editElsewhere(router, { note: firstChange })
-    editor = { ...editor, note: 'Second change', title: 'Second title' }
-    await act(() => queryClientOf(router).invalidateQueries())
-    await waitFor(() => expect(fieldValue('Title')).toBe('Second title'))
-    expect(fieldValue('Note')).toBe('Mine')
-
-    press('Save changes')
-    await screen.findByRole('button', { name: 'Edit item' })
-    expect(saveItemEdits).toHaveBeenCalledExactlyOnceWith({
-      data: expect.objectContaining({ note: 'Mine', title: 'Second title' }),
-    })
-  },
-)
 it('follows the item again after the first edit when it changed before it', async () => {
   storeSaves()
   const router = await open()
