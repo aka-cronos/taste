@@ -1,8 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { AnyRouter, RouteComponent } from '@tanstack/react-router'
+import type {
+  AnyRoute,
+  AnyRouter,
+  RouteComponent,
+  RouterHistory,
+} from '@tanstack/react-router'
 import {
   createMemoryHistory,
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   RouterProvider,
@@ -29,42 +34,84 @@ afterEach(() => {
   }
 })
 
-const EMPTY_BOOTSTRAP = {
+type Bootstrap = Awaited<ReturnType<typeof getBootstrap>>
+
+const EMPTY_BOOTSTRAP: Bootstrap = {
   contactUrl: null,
   inboxCount: 0,
   inboxMemoryCount: 0,
   owner: null,
 }
 
+/** Sets what the root route loads: who is signed in, and the inbox count. */
+export function stubBootstrap(data: Partial<Bootstrap>) {
+  vi.mocked(getBootstrap).mockResolvedValue({ ...EMPTY_BOOTSTRAP, ...data })
+}
+
+type RouteOptions = Pick<
+  AnyRoute['options'],
+  'beforeLoad' | 'component' | 'head' | 'loader' | 'validateSearch'
+>
+
+interface AppRoutes {
+  /** Where the router starts; by default, in memory at `url`. */
+  history?: RouterHistory
+  /** The root route's options, such as those of `@/routes/__root`. */
+  root?: RouteOptions
+  /** Each path's route: a file's `Route.options`, or `{}` for a link target. */
+  routes: Record<string, RouteOptions>
+  url?: string
+}
+
+/** A router over `routes`, with its own query cache, set up as the app's is. */
+export function createAppRouter({
+  history,
+  root,
+  routes,
+  url = '/',
+}: AppRoutes) {
+  const queryClient = createQueryClient(() => router)
+  const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+    ...root,
+  })
+  const router = createRouter({
+    context: { queryClient },
+    history: history ?? createMemoryHistory({ initialEntries: [url] }),
+    routeTree: rootRoute.addChildren(
+      Object.entries(routes).map(([path, options]) =>
+        createRoute({ ...options, getParentRoute: () => rootRoute, path }),
+      ),
+    ),
+  })
+  setupRouterSsrQueryIntegration({ queryClient, router })
+  return router
+}
+
+/** Opens `url` in a router over `routes` and renders its page. */
+export async function renderAppRoute(app: AppRoutes) {
+  const router = createAppRouter(app)
+  const view = await renderRouter(router)
+  return { router, view }
+}
+
 type QuerySeed = (queryClient: QueryClient) => Promise<unknown>
 
 function createTestRouter(ui: ReactNode, seed?: QuerySeed) {
-  if (vi.mocked(getBootstrap).getMockImplementation() === undefined) {
-    vi.mocked(getBootstrap).mockResolvedValue(EMPTY_BOOTSTRAP)
-  }
-  const queryClient = createQueryClient()
-  queryClient.setQueryData(bootstrapKey, EMPTY_BOOTSTRAP)
-  const rootRoute = createRootRoute()
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      component: () => ui,
-      getParentRoute: () => rootRoute,
-      loader: () => seed?.(queryClient),
-      path: '/',
-    }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/items/$id' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/collections' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/memories' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/inbox' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/inbox/memories' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/inbox/discarded' }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree,
+  const router = createAppRouter({
+    routes: {
+      '/': {
+        component: () => ui,
+        loader: () => seed?.(router.options.context.queryClient),
+      },
+      '/collections': {},
+      '/inbox': {},
+      '/inbox/discarded': {},
+      '/inbox/memories': {},
+      '/items/$id': {},
+      '/memories': {},
+    },
   })
-  setupRouterSsrQueryIntegration({ queryClient, router })
+  router.options.context.queryClient.setQueryData(bootstrapKey, EMPTY_BOOTSTRAP)
   return router
 }
 
@@ -81,19 +128,6 @@ export async function renderWithRouter(ui: ReactNode, seed?: QuerySeed) {
 export async function renderRouter(router: AnyRouter) {
   await act(() => router.load())
   return render(<RouterProvider router={router} />)
-}
-
-type Bootstrap = Awaited<ReturnType<typeof getBootstrap>>
-
-/** Sets what the root route loads: who is signed in, and the inbox count. */
-export function stubBootstrap(data: Partial<Bootstrap>) {
-  vi.mocked(getBootstrap).mockResolvedValue({
-    contactUrl: null,
-    inboxCount: 0,
-    inboxMemoryCount: 0,
-    owner: null,
-    ...data,
-  })
 }
 
 /** The component a route renders; throws when it has none. */

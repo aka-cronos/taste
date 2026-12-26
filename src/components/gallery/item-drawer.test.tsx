@@ -1,13 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -33,13 +25,12 @@ import {
   listGallery,
   listGalleryTags,
 } from '@/lib/items/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { deferred, elementOf, stubClipboard } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 /** The share button's name in either mode. */
@@ -149,7 +140,7 @@ async function blockedBack(
   })
 }
 
-async function openApp({
+function openApp({
   history,
   signedIn = false,
   url = '/',
@@ -159,31 +150,15 @@ async function openApp({
   url?: string
 }) {
   stubBootstrap({ owner: signedIn ? owner : null })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
+  return renderAppRoute({
+    history,
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+    },
+    routes: { '/': GalleryRoute.options, '/items/$id': ItemRoute.options },
+    url,
   })
-  const routeTree = root.addChildren([
-    createRoute({
-      ...GalleryRoute.options,
-      getParentRoute: () => root,
-      path: '/',
-    }),
-    createRoute({
-      ...ItemRoute.options,
-      getParentRoute: () => root,
-      path: '/items/$id',
-    }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: history ?? createMemoryHistory({ initialEntries: [url] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  const view = await renderRouter(router)
-  return { router, view }
 }
 
 async function navigatePanel(
@@ -573,9 +548,6 @@ describe('Share', () => {
     share.mockResolvedValue(undefined)
     writeText.mockResolvedValue(undefined)
     stubClipboard(writeText, { share })
-  })
-  afterEach(() => {
-    vi.unstubAllGlobals()
   })
 
   it('copies the item link from a card without opening the drawer', async () => {

@@ -1,5 +1,4 @@
 // Verifies how item server functions and loadItemView wire callers to D1/R2.
-import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addManualItem } from '@/lib/items/add'
 import {
@@ -47,8 +46,6 @@ beforeEach(() => {
   storage.db = createTestD1().db
   storage.bucket = fakeBucket()
   ownerFromHeaders.mockResolvedValue({ email: 'owner@example.com' })
-  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockReset().mockResolvedValue([])
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) =>

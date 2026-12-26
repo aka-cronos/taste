@@ -1,20 +1,11 @@
-import type { QueryClient } from '@tanstack/react-query'
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { cleanup, screen, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { getDiscarded, getInbox } from '@/lib/items/inbox-server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox'
 import { Route as DiscardedRoute } from '@/routes/inbox_.discarded'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -79,31 +70,16 @@ beforeEach(() => {
 
 async function openInbox(signedIn: Owner | null, path = '/inbox') {
   stubBootstrap({ inboxCount: 1, owner: signedIn })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
+  await renderAppRoute({
+    root: { beforeLoad: RootRoute.options.beforeLoad },
+    routes: {
+      '/': {},
+      '/inbox': Route.options,
+      '/inbox/discarded': DiscardedRoute.options,
+      '/items/$id': {},
+    },
+    url: path,
   })
-  const routeTree = root.addChildren([
-    createRoute({ getParentRoute: () => root, path: '/' }),
-    createRoute({ getParentRoute: () => root, path: '/items/$id' }),
-    createRoute({
-      ...Route.options,
-      getParentRoute: () => root,
-      path: '/inbox',
-    }),
-    createRoute({
-      ...DiscardedRoute.options,
-      getParentRoute: () => root,
-      path: '/inbox/discarded',
-    }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: createMemoryHistory({ initialEntries: [path] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  await renderRouter(router)
 }
 
 it('shows the inbox to the owner', async () => {

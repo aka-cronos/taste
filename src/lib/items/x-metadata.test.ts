@@ -1,4 +1,3 @@
-import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, saveLink } from '@/test/links'
 
@@ -10,8 +9,6 @@ const jpeg = new Uint8Array([255, 216, 255, 1])
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
-  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockReset().mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 

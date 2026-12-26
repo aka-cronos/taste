@@ -1,4 +1,3 @@
-import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addManualItem } from '@/lib/items/add'
 import { IMAGE_ERROR } from '@/lib/items/intake-schema'
@@ -28,8 +27,6 @@ beforeEach(() => {
   storage.db = createTestD1().db
   storage.bucket = fakeBucket()
   ownerFromHeaders.mockResolvedValue({ email: 'owner@example.com' })
-  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockReset().mockResolvedValue([])
   networkFetch.mockReset()
   vi.stubGlobal('fetch', networkFetch)
 })

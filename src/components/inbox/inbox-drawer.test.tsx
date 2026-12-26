@@ -1,12 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   act,
   cleanup,
@@ -35,13 +27,17 @@ import {
   saveItemEdits,
 } from '@/lib/items/manage-server'
 import type { OwnerItem } from '@/lib/items/model'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
-import { hydrateRouter, renderRouter, stubBootstrap } from '@/test/router'
+import {
+  createAppRouter,
+  hydrateRouter,
+  renderRouter,
+  stubBootstrap,
+} from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/collections/server', async () =>
@@ -133,31 +129,17 @@ interface InboxLocation {
 
 function createInboxRouter({ history, url = '/inbox' }: InboxLocation = {}) {
   stubBootstrap({ inboxCount: 3, owner })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
+  return createAppRouter({
+    history,
+    root: { beforeLoad: RootRoute.options.beforeLoad },
+    routes: {
+      '/': {},
+      '/inbox': InboxRoute.options,
+      '/inbox/discarded': {},
+      '/items/$id': ItemRoute.options,
+    },
+    url,
   })
-  const routeTree = root.addChildren([
-    createRoute({ getParentRoute: () => root, path: '/' }),
-    createRoute({
-      ...ItemRoute.options,
-      getParentRoute: () => root,
-      path: '/items/$id',
-    }),
-    createRoute({
-      ...InboxRoute.options,
-      getParentRoute: () => root,
-      path: '/inbox',
-    }),
-    createRoute({ getParentRoute: () => root, path: '/inbox/discarded' }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: history ?? createMemoryHistory({ initialEntries: [url] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  return router
 }
 
 async function openInbox(location?: InboxLocation) {

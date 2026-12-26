@@ -1,15 +1,11 @@
 import viteReact from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-const ISOLATED_NODE_TESTS = [
-  'src/lib/queries.test.ts',
-  'src/lib/query-client.test.ts',
-  'src/lib/mcp/agents-server.test.ts',
-]
-
 // Packages split into hundreds of small files. Bundling them once saves every
 // worker from resolving each file. React stays out: the packages left unbundled
-// need the same copy.
+// need the same copy. List every `@base-ui/react/*` import in
+// `src/components/ui`: a missing one loads a second copy of Base UI, and the
+// two do not share context.
 const BUNDLED_DEPENDENCIES = [
   '@base-ui/react',
   '@base-ui/react/alert-dialog',
@@ -35,11 +31,7 @@ export default defineConfig({
         extends: true,
         test: {
           environment: 'node',
-          exclude: [
-            'src/lib/theme.test.ts',
-            'src/test/isolate/**',
-            ...ISOLATED_NODE_TESTS,
-          ],
+          exclude: ['src/lib/theme.test.ts', 'src/test/isolate/**'],
           include: [
             'src/**/*.test.ts',
             'scripts/**/*.test.ts',
@@ -47,16 +39,10 @@ export default defineConfig({
           ],
           isolate: false,
           name: 'node',
-          setupFiles: ['src/test/node-setup.ts'],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          environment: 'node',
-          include: ISOLATED_NODE_TESTS,
-          isolate: true,
-          name: 'node-isolated',
+          setupFiles: [
+            'src/test/reset-app-modules.ts',
+            'src/test/node-setup.ts',
+          ],
         },
       },
       {
@@ -76,7 +62,7 @@ export default defineConfig({
           include: ['src/**/*.test.tsx', 'src/lib/theme.test.ts'],
           isolate: false,
           name: 'dom',
-          setupFiles: ['src/test/dom-modules.ts', 'src/test/setup.ts'],
+          setupFiles: ['src/test/reset-app-modules.ts', 'src/test/setup.ts'],
         },
       },
     ],

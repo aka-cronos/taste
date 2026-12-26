@@ -1,5 +1,10 @@
-import { vi } from 'vitest'
+import { resolve4, resolve6 } from 'node:dns/promises'
+import { beforeEach, vi } from 'vitest'
 
-// Return one worker-scoped mock module so `isolate: false` keeps `fetch-url.ts`
-// and every test file bound to the same `resolve4` / `resolve6` spies.
-vi.mock('node:dns/promises', () => import('@/test/dns'))
+vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
+
+// Every hostname resolves to a public address unless a test says otherwise.
+beforeEach(() => {
+  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
+  vi.mocked(resolve6).mockReset().mockResolvedValue([])
+})

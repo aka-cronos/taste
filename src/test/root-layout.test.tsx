@@ -1,17 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from '@testing-library/react'
@@ -20,8 +11,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
 import { getBootstrap } from '@/lib/bootstrap'
 import { bootstrapQuery } from '@/lib/queries'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import { bootstrapKey } from '@/lib/query-client'
 import { Route } from '@/routes/__root'
+import { createAppRouter, renderRouter } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
@@ -52,28 +44,20 @@ afterEach(() => {
 })
 
 async function setup(loadBootstrap = false) {
-  const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: loadBootstrap ? Route.options.beforeLoad : undefined,
-    component: Route.options.component,
+  const router = createAppRouter({
+    root: {
+      beforeLoad: loadBootstrap ? Route.options.beforeLoad : undefined,
+      component: Route.options.component,
+    },
+    routes: { '/': {}, '/inbox': {} },
   })
-  const routeTree = rootRoute.addChildren([
-    createRoute({ getParentRoute: () => rootRoute, path: '/' }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/inbox' }),
-  ])
-  const client = createQueryClient(() => router)
+  const client = router.options.context.queryClient
   clients.push(client)
-  const router = createRouter({
-    context: { queryClient: client },
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient: client, router })
   vi.mocked(getBootstrap).mockResolvedValue(bootstrap)
   await client.fetchQuery(bootstrapQuery())
   client.setQueryData(['owner', owner.email, 'inbox'], 'private')
   client.setQueryData(['public', 'gallery'], 'public')
-  await act(() => router.load())
-  render(<RouterProvider router={router} />)
+  await renderRouter(router)
   fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
   await screen.findByRole('button', { name: 'Sign out' })
   return { client, router }

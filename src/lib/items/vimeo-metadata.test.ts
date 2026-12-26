@@ -1,4 +1,4 @@
-import { resolve4, resolve6 } from 'node:dns/promises'
+import { resolve4 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
@@ -17,8 +17,6 @@ const oembed = {
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
-  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockReset().mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 

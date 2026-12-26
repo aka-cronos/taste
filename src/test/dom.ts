@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 
 /** The element as the type a test expects it to be; throws when it is not. */
 export function elementOf<T extends Element>(
@@ -24,15 +24,22 @@ export function deferred<T = void>() {
   return { promise, reject, resolve }
 }
 
-/** Stubs `navigator.clipboard.writeText` (and optionally `navigator.share`). */
+/**
+ * Gives `navigator` a clipboard (and optionally `share`) until the test ends.
+ * jsdom has neither, and its other properties only work on the real object.
+ */
 export function stubClipboard(
   writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(),
   extra?: Partial<Navigator>,
 ) {
-  vi.stubGlobal('navigator', {
-    ...navigator,
-    clipboard: { writeText },
-    ...extra,
+  const stubs = { clipboard: { writeText }, ...extra }
+  for (const [name, value] of Object.entries(stubs)) {
+    Object.defineProperty(navigator, name, { configurable: true, value })
+  }
+  onTestFinished(() => {
+    for (const name of Object.keys(stubs)) {
+      Reflect.deleteProperty(navigator, name)
+    }
   })
   return writeText
 }

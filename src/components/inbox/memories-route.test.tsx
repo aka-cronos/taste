@@ -1,11 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query'
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import {
   cleanup,
   fireEvent,
@@ -28,11 +20,10 @@ import {
   listMemoryEvidence,
   publishMemories,
 } from '@/lib/memories/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox_.memories'
 import { ownerItemFor } from '@/test/owner-item'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/lib/collections/server', async () =>
@@ -148,28 +139,18 @@ async function openMemories(signedIn: Owner | null = owner) {
     inboxMemoryCount: signedIn ? 2 : 0,
     owner: signedIn,
   })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
+  const { router } = await renderAppRoute({
+    root: { beforeLoad: RootRoute.options.beforeLoad },
+    routes: {
+      '/': {},
+      '/inbox': {},
+      '/inbox/discarded': {},
+      '/inbox/memories': Route.options,
+      '/items/$id': {},
+      '/memories': {},
+    },
+    url: '/inbox/memories',
   })
-  const router = createRouter({
-    context: { queryClient },
-    history: createMemoryHistory({ initialEntries: ['/inbox/memories'] }),
-    routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: '/' }),
-      createRoute({ getParentRoute: () => root, path: '/items/$id' }),
-      createRoute({ getParentRoute: () => root, path: '/memories' }),
-      createRoute({ getParentRoute: () => root, path: '/inbox' }),
-      createRoute({ getParentRoute: () => root, path: '/inbox/discarded' }),
-      createRoute({
-        ...Route.options,
-        getParentRoute: () => root,
-        path: '/inbox/memories',
-      }),
-    ]),
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  await renderRouter(router)
   return router
 }
 

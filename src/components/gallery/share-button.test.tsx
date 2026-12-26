@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShareButton, shareLink } from '@/components/gallery/share-button'
 import type { GalleryItem } from '@/lib/items/model'
 import { stubClipboard } from '@/test/dom'
@@ -20,9 +20,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   share.mockResolvedValue(undefined)
   writeText.mockResolvedValue(undefined)
-})
-afterEach(() => {
-  vi.unstubAllGlobals()
 })
 
 describe('shareLink', () => {

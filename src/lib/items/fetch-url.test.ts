@@ -11,8 +11,6 @@ const fetcher = vi.fn()
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
-  vi.mocked(resolve4).mockReset().mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockReset().mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 

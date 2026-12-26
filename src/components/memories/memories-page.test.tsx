@@ -1,13 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -31,11 +23,15 @@ import {
   listMemories,
   listMemoryEvidence,
 } from '@/lib/memories/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as MemoriesRoute } from '@/routes/memories'
 import { ownerItemFor } from '@/test/owner-item'
-import { hydrateRouter, renderRouter, stubBootstrap } from '@/test/router'
+import {
+  createAppRouter,
+  hydrateRouter,
+  renderRouter,
+  stubBootstrap,
+} from '@/test/router'
 
 vi.mock('sonner', () => ({
   Toaster: () => null,
@@ -86,37 +82,22 @@ afterEach(() => {
   history = undefined
 })
 
-function createPageRouter(pageHistory: RouterHistory) {
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
-    validateSearch: RootRoute.options.validateSearch,
-  })
-  const queryClient = createQueryClient(() => router)
-  const router = createRouter({
-    context: { queryClient },
+function createPageRouter(pageHistory?: RouterHistory) {
+  return createAppRouter({
     history: pageHistory,
-    routeTree: root.addChildren([
-      createRoute({
-        component: () => <h1>Gallery</h1>,
-        getParentRoute: () => root,
-        path: '/',
-      }),
-      createRoute({
-        ...MemoriesRoute.options,
-        getParentRoute: () => root,
-        path: '/memories',
-      }),
-      createRoute({
-        component: () => <h1>Collections page</h1>,
-        getParentRoute: () => root,
-        path: '/collections',
-      }),
-      createRoute({ getParentRoute: () => root, path: '/items/$id' }),
-    ]),
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+      validateSearch: RootRoute.options.validateSearch,
+    },
+    routes: {
+      '/': { component: () => <h1>Gallery</h1> },
+      '/collections': { component: () => <h1>Collections page</h1> },
+      '/items/$id': {},
+      '/memories': MemoriesRoute.options,
+    },
+    url: '/memories',
   })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  return router
 }
 
 function signIn(signedIn: boolean) {
@@ -476,8 +457,7 @@ it('gives visitors a not-found page, with no memory in the HTML', async () => {
   signIn(false)
   let html = ''
   await hydrateRouter(
-    () =>
-      createPageRouter(createMemoryHistory({ initialEntries: ['/memories'] })),
+    () => createPageRouter(),
     container => {
       html = container.innerHTML
     },

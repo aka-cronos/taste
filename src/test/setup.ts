@@ -5,8 +5,8 @@ import {
   prettyDOM,
 } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { getBootstrap } from '@/lib/bootstrap'
 import { getAgents } from '@/lib/mcp/agents-server'
+import { stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 // The server functions behind the root layout, which every page renders.
@@ -26,40 +26,32 @@ function isPolling() {
   )
 }
 
-// Node environment tests have no window to give a viewport.
-if (typeof window !== 'undefined') {
-  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
-    configurable: true,
-    value: true,
-    writable: true,
-  })
-  // jsdom has no scrolling; the router scrolls to the top on every load.
-  window.scrollTo = () => undefined
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+  configurable: true,
+  value: true,
+  writable: true,
+})
+// jsdom has no scrolling; the router scrolls to the top on every load.
+window.scrollTo = () => undefined
 
-  // `waitFor` and `findBy*` drop the error of every poll but the last, and add
-  // the DOM to that one themselves, so do not print the page on each poll.
-  configure({
-    getElementError(message, container) {
-      const error = new Error(
-        [message, isPolling() ? '' : prettyDOM(container)]
-          .filter(Boolean)
-          .join('\n\n'),
-      )
-      error.name = 'TestingLibraryElementError'
-      return error
-    },
-  })
+// `waitFor` and `findBy*` drop the error of every poll but the last, and add
+// the DOM to that one themselves, so do not print the page on each poll.
+configure({
+  getElementError(message, container) {
+    const error = new Error(
+      [message, isPolling() ? '' : prettyDOM(container)]
+        .filter(Boolean)
+        .join('\n\n'),
+    )
+    error.name = 'TestingLibraryElementError'
+    return error
+  },
+})
 
-  beforeEach(() => {
-    setViewport(DESKTOP_WIDTH)
-    vi.mocked(getBootstrap).mockResolvedValue({
-      contactUrl: null,
-      inboxCount: 0,
-      inboxMemoryCount: 0,
-      owner: null,
-    })
-    vi.mocked(getAgents).mockResolvedValue([])
-  })
+beforeEach(() => {
+  setViewport(DESKTOP_WIDTH)
+  stubBootstrap({})
+  vi.mocked(getAgents).mockResolvedValue([])
+})
 
-  afterEach(cleanup)
-}
+afterEach(cleanup)

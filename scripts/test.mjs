@@ -1,7 +1,7 @@
 // Runs the unit tests: `pnpm test`.
 //
-// Without arguments it runs the `dom` project next to the Node ones, each in
-// its own Vitest process. In a single process they share one queue, and a
+// Without arguments it runs the `dom` and `node` projects side by side, each
+// in its own Vitest process. In a single process they share one queue, and a
 // worker that finishes a file of one project is thrown away when the next file
 // belongs to another, so its loaded React, jsdom or Better Auth is lost. Few
 // workers that live long also beat one per core, as each starts cold.
@@ -45,7 +45,7 @@ async function runAll() {
   ])
   // Printed after the other report, so the two do not mix.
   const node = vitest(
-    ['--project=!dom', `--maxWorkers=${Math.min(6, HALF_THE_CORES)}`],
+    ['--project=node', `--maxWorkers=${Math.min(6, HALF_THE_CORES)}`],
     {
       env: process.stdout.isTTY ? { FORCE_COLOR: '1', ...env } : env,
       stdio: ['ignore', 'pipe', 'pipe'],
