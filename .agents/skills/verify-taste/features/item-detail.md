@@ -7,6 +7,9 @@ Each published item can be viewed either in a drawer over the gallery or the inb
 - Masked drawer view from the gallery grid with close action returning to `/`.
 - Standalone item page (`/items/<id>`) with title, image/link/note body, description, credit, tags, and Open Graph / Twitter share metadata for published items.
 - Image items and link covers show the display version when there is one, with a `Load original (<size>)` button that swaps in the original in place; cards, inbox thumbnails and collection covers show the preview. Without versions (seeded SVGs, GIFs, small images) every view shows the original and there is no button.
+- Several files show in a carousel (`getByRole('region', 'Files')`) that moves with `Previous slide` / `Next slide`, the `Show file <n>` dots, the arrow keys and sideways swipes. Slides off screen are `inert`; clips in them pause. A single file shows without a carousel.
+- Clips have native controls and start muted and looped; one the viewer pauses stays paused when its slide comes back.
+- YouTube and Vimeo links say `Watch on YouTube` / `Watch on Vimeo` instead of `Open link`, and their thumbnail opens the original too.
 - While an image loads, its box already has the final size and shows the blurred placeholder (`[data-placeholder]`), then the image fades in; `Load original` goes back to the placeholder meanwhile. Seeded SVGs have no placeholder and show a grey box, so publish a PNG to see one. Cards, inbox thumbnails and collection covers work the same way.
 - Not-found state (`Item not found` with `Back to the gallery` link) for unknown IDs or inbox items when signed out.
 - Owner editor (`/items/<id>?edit=true` or edit toggle) for updating metadata, tags, status, or deleting an item; inbox items can also be discarded. Leaving with unsaved edits asks first, in the drawer and on the full page.
@@ -27,4 +30,5 @@ Click any card in the gallery on `/` to open the drawer, or navigate directly to
 
 - Owner editing, publishing, and deleting require an owner session; use the `owner` session from the test login.
 - Inbox items never emit Open Graph or Twitter share tags even when viewed by the owner.
+- A drag that starts on the bottom strip of a clip works its timeline, so start swipes higher up on the picture.
 - `Save changes` stays disabled until the page hydrates, like every form's submit button.
