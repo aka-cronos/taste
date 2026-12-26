@@ -47,6 +47,18 @@ it('rejects hostnames resolving to any private address', async () => {
   expect(fetcher).not.toHaveBeenCalled()
 })
 
+it('fetches a public IP address without asking DNS', async () => {
+  fetcher.mockResolvedValue(
+    new Response('hello', { headers: { 'content-type': 'Text/Plain; a=b' } }),
+  )
+  expect(await fetchPublicUrl('https://93.184.216.34/', 100)).toEqual({
+    bytes: new TextEncoder().encode('hello'),
+    contentType: 'text/plain',
+  })
+  expect(resolve4).not.toHaveBeenCalled()
+  expect(resolve6).not.toHaveBeenCalled()
+})
+
 it('fails closed when DNS cannot resolve', async () => {
   vi.mocked(resolve4).mockRejectedValue(new Error('DNS failure'))
   await expect(fetchPublicUrl('https://example.com/', 100)).rejects.toThrow(

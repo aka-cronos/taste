@@ -126,6 +126,34 @@ describe('item server function wiring', () => {
     })
   })
 
+  it('passes the cursor on, so visitors reach the page after the first', async () => {
+    // A page holds 48 items.
+    await storage.db.batch(
+      Array.from({ length: 50 }, (_, index) =>
+        storage.db
+          .prepare(
+            `INSERT INTO items (id, type, note, origin, status, created_at,
+               updated_at, published_at)
+             VALUES (?1, 'note', 'Note', 'manual', 'published', ?2, ?2, ?2)`,
+          )
+          .bind(`note-${index}`, index),
+      ),
+    )
+    const first = await listGallery({ data: {} })
+    expect(first.items).toHaveLength(48)
+    const cursor = first.nextCursor ?? undefined
+    const second = await listGallery({ data: { cursor } })
+    expect(ids(second.items)).toEqual(['note-1', 'note-0'])
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('opens the editor of an item without a title or credit with empty text', async () => {
+    const { item } = await add({ note: 'Untitled', type: 'note' })
+    expect(await loadItemView(item.id, true)).toMatchObject({
+      editor: { creditAuthor: '', creditUrl: '', note: 'Untitled', title: '' },
+    })
+  })
+
   it('wires edits, visibility changes and permanent deletes to storage', async () => {
     const file = new File([pngImage(1).bytes], 'a.png', { type: 'image/png' })
     const { item } = await add({ image: file, tags: 'old', type: 'image' })
