@@ -23,6 +23,15 @@ export function MediaCount({
   ) : null
 }
 
+/** A play icon that reads over any picture. What it means is up to its parent. */
+export function PlayGlyph() {
+  return (
+    <span className='bg-background/80 text-foreground flex size-12 items-center justify-center rounded-full shadow-sm backdrop-blur-sm'>
+      <PlayIcon aria-hidden className='size-5 translate-x-px fill-current' />
+    </span>
+  )
+}
+
 /** Marks a still as the cover of a video that plays on another site. */
 export function PlayMark() {
   return (
@@ -30,9 +39,7 @@ export function PlayMark() {
       className='pointer-events-none absolute inset-0 flex items-center justify-center'
       data-play-mark
     >
-      <span className='bg-background/80 text-foreground flex size-12 items-center justify-center rounded-full shadow-sm backdrop-blur-sm'>
-        <PlayIcon aria-hidden className='size-5 translate-x-px fill-current' />
-      </span>
+      <PlayGlyph />
     </div>
   )
 }

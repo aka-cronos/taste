@@ -130,6 +130,7 @@ const clipState = (browser: Browser, selector: string) =>
       loop: clip.loop,
       muted: clip.muted,
       paused: clip.paused,
+      playIcon: !!clip.parentElement?.querySelector('svg'),
       playing: !clip.paused && clip.currentTime > 0.05,
       reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
       source: new URL(clip.currentSrc || clip.src).pathname,
@@ -153,11 +154,17 @@ const verifyPlayback = (browser: Browser, selector: string) =>
   expect
     .poll(() => clipState(browser, selector))
     .toMatchObject({
-      controls: true,
+      controls: false,
       loop: true,
       muted: true,
+      playIcon: false,
       playing: true,
     })
+
+const expectPaused = (browser: Browser, selector: string) =>
+  expect
+    .poll(() => clipState(browser, selector))
+    .toMatchObject({ controls: false, paused: true, playIcon: true })
 
 const selected = (carousel: Locator, index: number) =>
   expect(carousel.getByRole('button', `Show file ${index}`)).toHaveAttribute(
@@ -165,42 +172,45 @@ const selected = (carousel: Locator, index: number) =>
     'true',
   )
 
-function swipeImageLeft(browser: Browser, selector: string) {
+function swipeLeft(browser: Browser, selector: string, height = 0.5) {
   // The web engine's locator swipe sends a mouse wheel event. Send touch
-  // events to the cover to exercise the carousel's touch drag instead.
-  return browser.evaluate(query => {
-    const target = document.querySelector(query)
-    if (!target) {
-      throw new Error('Missing active slide image')
-    }
-    const { height, width, x, y } = target.getBoundingClientRect()
-    const steps = [
-      ['touchstart', 0],
-      ['touchmove', 0.12],
-      ['touchmove', 0.35],
-      ['touchmove', 0.62],
-      ['touchend', 0.62],
-    ] as const
-    for (const [type, fraction] of steps) {
-      const point = new Touch({
-        clientX: x + width * (0.82 - fraction),
-        clientY: y + height * 0.5,
-        identifier: 1,
-        target,
-      })
-      const touches = type === 'touchend' ? [] : [point]
-      target.dispatchEvent(
-        new TouchEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          changedTouches: [point],
-          targetTouches: touches,
-          touches,
-        }),
-      )
-    }
-    return true
-  }, selector)
+  // events to the slide to exercise the carousel's touch drag instead.
+  return browser.evaluate(
+    ([query, startHeight]) => {
+      const target = document.querySelector(query)
+      if (!target) {
+        throw new Error('Missing active slide media')
+      }
+      const box = target.getBoundingClientRect()
+      const steps = [
+        ['touchstart', 0],
+        ['touchmove', 0.12],
+        ['touchmove', 0.35],
+        ['touchmove', 0.62],
+        ['touchend', 0.62],
+      ] as const
+      for (const [type, fraction] of steps) {
+        const point = new Touch({
+          clientX: box.x + box.width * (0.82 - fraction),
+          clientY: box.y + box.height * startHeight,
+          identifier: 1,
+          target,
+        })
+        const touches = type === 'touchend' ? [] : [point]
+        target.dispatchEvent(
+          new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            changedTouches: [point],
+            targetTouches: touches,
+            touches,
+          }),
+        )
+      }
+      return true
+    },
+    [selector, height] as const,
+  )
 }
 
 async function expectAnimation(image: Locator) {
@@ -298,7 +308,7 @@ describe('Item galleries', { session: 'owner' }, () => {
 
   ownedTest(
     'keeps clips paused on their first frame with reduced motion',
-    async ({ app, browser, ownedPaths }) => {
+    async ({ app, browser, ownedPaths, screen }) => {
       const { path } = await seedGallery({ app, ownedPaths }, 'Still clip', [
         tallClip,
       ])
@@ -316,11 +326,17 @@ describe('Item galleries', { session: 'owner' }, () => {
       await expect
         .poll(() => clipState(browser, 'main video'))
         .toMatchObject({
-          controls: true,
+          controls: false,
           firstFrame: true,
           paused: true,
+          playIcon: true,
           reducedMotion: true,
         })
+
+      const play = screen.getByRole('button', 'Play Still clip')
+      await expect(play).toBeVisible()
+      await play.tap()
+      await verifyPlayback(browser, 'main video')
 
       await browser.emulateMedia({ reducedMotion: 'no-preference' })
       await expect
@@ -340,6 +356,73 @@ describe('Item galleries', { session: 'owner' }, () => {
       await expect
         .poll(() => cardClipState(browser, path))
         .toMatchObject({ firstFrame: true, paused: true, reducedMotion: true })
+    },
+  )
+
+  ownedTest(
+    'pauses and plays a clip with a tap or the keyboard, with nothing over it while it plays',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const { path } = await seedGallery({ app, ownedPaths }, 'Tapped clip', [
+        tallClip,
+      ])
+      await browser.setViewport({ width: 390, height: 844 })
+      await app.open(path)
+      await waitForHydration(browser, 'main [aria-label$="Tapped clip"]')
+      const pause = screen.getByRole('button', 'Pause Tapped clip')
+      const play = screen.getByRole('button', 'Play Tapped clip')
+      await verifyPlayback(browser, 'main video')
+
+      await pause.tap()
+      await expect(play).toBeVisible()
+      await expectPaused(browser, 'main video')
+      await play.tap()
+      await expect(pause).toBeVisible()
+      await verifyPlayback(browser, 'main video')
+
+      await pause.press('Enter')
+      await expect(play).toBeVisible()
+      await expectPaused(browser, 'main video')
+      await play.press('Space')
+      await expect(pause).toBeVisible()
+      await verifyPlayback(browser, 'main video')
+    },
+  )
+
+  ownedTest(
+    'moves the carousel from a clip and keeps it paused when it comes back',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const { path } = await seedGallery({ app, ownedPaths }, 'Swiped clip', [
+        tallClip,
+        lastImage,
+      ])
+      await browser.setViewport({ width: 390, height: 844 })
+      await app.open(path)
+      await waitForHydration(browser, 'main [aria-label="Files"]')
+      const carousel = screen.getByRole('region', 'Files')
+      const pause = carousel.getByRole('button', 'Pause Swiped clip')
+      const play = carousel.getByRole('button', 'Play Swiped clip')
+      const next = carousel.getByRole('button', 'Next slide')
+      const previous = carousel.getByRole('button', 'Previous slide')
+      const clipButton = 'main [aria-label="1 of 2"] button'
+      await expect(next).toBeEnabled()
+      await verifyPlayback(browser, 'main video')
+
+      // The bottom of the picture is where native controls used to be.
+      await swipeLeft(browser, clipButton, 0.95)
+      await selected(carousel, 2)
+      await previous.tap()
+      await selected(carousel, 1)
+      await expect(pause).toBeVisible()
+      await verifyPlayback(browser, 'main video')
+
+      await pause.tap()
+      await expect(play).toBeVisible()
+      await play.press('ArrowRight')
+      await selected(carousel, 2)
+      await carousel.getByRole('button', 'Show file 2').press('ArrowLeft')
+      await selected(carousel, 1)
+      await expect(play).toBeVisible()
+      await expectPaused(browser, 'main video')
     },
   )
 
@@ -389,7 +472,7 @@ describe('Item galleries', { session: 'owner' }, () => {
       await waitForHydration(browser, 'main [aria-label="Files"]')
       const pageCarousel = screen.getByRole('region', 'Files')
       await expect(pageCarousel.getByRole('button', 'Next slide')).toBeEnabled()
-      await swipeImageLeft(browser, 'main [aria-label="1 of 3"] img')
+      await swipeLeft(browser, 'main [aria-label="1 of 3"] img')
 
       await selected(pageCarousel, 2)
       await verifyPlayback(browser, 'main video')
@@ -479,7 +562,7 @@ describe('Item galleries', { session: 'owner' }, () => {
       ).toBeVisible()
       await expect(browser.locator('main iframe, main video')).toHaveCount(0)
       const tabsBeforeSwipe = browser.tabs().length
-      await swipeImageLeft(browser, 'main [aria-label="1 of 2"] img')
+      await swipeLeft(browser, 'main [aria-label="1 of 2"] img')
       await selected(carousel, 2)
       expect(browser.tabs().length).toBe(tabsBeforeSwipe)
       await carousel.getByRole('button', 'Show file 1').tap()

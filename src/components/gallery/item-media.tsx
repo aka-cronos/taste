@@ -1,6 +1,5 @@
 import { cn } from 'cn'
-import type { KeyboardEvent } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PlayMark } from '@/components/gallery/media-marks'
 import { showToast } from '@/components/lazy-toaster'
 import { MediaClip } from '@/components/media-clip'
@@ -152,23 +151,9 @@ function DetailImage({
   )
 }
 
-/** The height of a clip's own controls, at most half of the clip. */
-const CONTROLS_HEIGHT = 72
-
-/** Whether a press lands on a clip's controls, such as its timeline. */
-function onClipControls(event: MouseEvent | TouchEvent) {
-  const { target } = event
-  const point = 'touches' in event ? event.touches[0] : event
-  if (!(target instanceof HTMLVideoElement && point)) {
-    return false
-  }
-  const { bottom, height } = target.getBoundingClientRect()
-  return point.clientY > bottom - Math.min(CONTROLS_HEIGHT, height / 2)
-}
-
 /**
- * Several files, one at a time. Dragging the linked cover moves the carousel:
- * Embla cancels the link's own drag and the click that ends a swipe.
+ * Several files, one at a time. Dragging the linked cover or a clip moves the
+ * carousel: Embla cancels the link's own drag and the click that ends a swipe.
  */
 function MediaCarousel({
   coverLink,
@@ -184,11 +169,25 @@ function MediaCarousel({
 }) {
   const [api, setApi] = useState<CarouselApi>()
   const [selected, setSelected] = useState(0)
+  const dots = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!api) {
       return
     }
-    const update = () => setSelected(api.selectedScrollSnap())
+    const update = () => {
+      const next = api.selectedScrollSnap()
+      const focused = api
+        .slideNodes()
+        .findIndex(slide => slide.contains(document.activeElement))
+      if (focused !== -1 && focused !== next) {
+        // That slide turns inert, which would drop the focus, and the arrow
+        // keys with it.
+        dots.current
+          ?.querySelectorAll('button')
+          [next]?.focus({ preventScroll: true })
+      }
+      setSelected(next)
+    }
     update()
     api.on('select', update).on('reInit', update)
     return () => {
@@ -196,30 +195,14 @@ function MediaCarousel({
     }
   }, [api])
 
-  function onKeyDownCapture(event: KeyboardEvent) {
-    // On a clip, the arrows belong to its controls.
-    if (event.target instanceof HTMLVideoElement) {
-      return
-    }
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      api?.scrollPrev()
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      api?.scrollNext()
-    }
-  }
-
   return (
     <Carousel
       aria-label='Files'
       className='w-full min-w-0 self-start'
       // Sideways swipes move the carousel, not the drawer around it.
       data-base-ui-swipe-ignore='x'
-      onKeyDownCapture={onKeyDownCapture}
       opts={{
         breakpoints: { '(prefers-reduced-motion: reduce)': { duration: 0 } },
-        watchDrag: (_api, event) => !onClipControls(event),
       }}
       setApi={setApi}
     >
@@ -235,7 +218,6 @@ function MediaCarousel({
                 <MediaClip
                   {...sizeClasses(file, 'slide')}
                   clip={file}
-                  controls
                   label={label}
                 />
               ) : (
@@ -256,7 +238,7 @@ function MediaCarousel({
         <CarouselPrevious className='left-2' variant='secondary' />
         <CarouselNext className='right-2' variant='secondary' />
       </div>
-      <div className='mt-2 flex justify-center'>
+      <div className='mt-2 flex justify-center' ref={dots}>
         {files.map((file, index) => (
           <Button
             aria-current={index === selected}
@@ -323,12 +305,7 @@ export function ItemMedia({
   }
   if (file.kind === 'video') {
     return (
-      <MediaClip
-        {...sizeClasses(file, 'alone')}
-        clip={file}
-        controls
-        label={label}
-      />
+      <MediaClip {...sizeClasses(file, 'alone')} clip={file} label={label} />
     )
   }
   return (

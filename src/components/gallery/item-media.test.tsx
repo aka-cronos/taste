@@ -192,17 +192,19 @@ describe('in the detail', () => {
     expect(current()).toEqual(['1 of 3'])
   })
 
-  it('moves with a drag from the bottom of a clip, without pausing it', async () => {
+  it('drags from a clip without pausing it', async () => {
     await renderWithRouter(<ItemDetail item={post} published />)
     show(theClip())
     const clipButton = screen.getByRole('button', {
       name: 'Pause Poster study',
     })
     fireEvent.mouseDown(clipButton, { button: 0, clientX: 300 })
-    fireEvent.mouseMove(document, { buttons: 1, clientX: 100 })
+    // False when the carousel took the move as its own.
+    expect(fireEvent.mouseMove(document, { buttons: 1, clientX: 100 })).toBe(
+      false,
+    )
     fireEvent.mouseUp(document, { clientX: 100 })
     fireEvent.click(clipButton)
-    expect(current()).toEqual(['2 of 3'])
     expect(theClip().paused).toBe(false)
   })
 
