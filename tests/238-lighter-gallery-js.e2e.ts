@@ -8,6 +8,8 @@ import { ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
 
 const drawerModule = /\/src\/components\/gallery\/item-drawer\.tsx(?:\?|$)/u
+const authClientModule = /\/src\/lib\/auth\/client\.ts(?:\?|$)/u
+const toasterModule = /\/src\/components\/ui\/sonner\.tsx(?:\?|$)/u
 
 describe('Gallery lazy panels', () => {
   test('a signed-out visitor gets a confirmation on their first share', async ({
@@ -55,6 +57,57 @@ describe('Gallery lazy panels', () => {
       await expect(notice.getByRole('button', 'Reload')).toBeVisible()
     } finally {
       await browser.unroute(drawerModule)
+      await executeLocalSql(app, `DELETE FROM items WHERE id = '${id}';`)
+    }
+  })
+
+  test('offers Reload when the sign-in code fails to load', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.route(authClientModule, route => route.abort())
+    await app.open('/')
+    await waitForHydration(browser, 'header button')
+    await screen.getByRole('button', 'Sign in').tap()
+
+    const notice = screen.getByRole('alert')
+    await expect(notice).toContainText('Could not start the sign-in.')
+    await browser.unroute(authClientModule)
+    await notice.getByRole('button', 'Reload').tap()
+    await expect(notice).toHaveCount(0)
+    await waitForHydration(browser, 'header button')
+    await expect(screen.getByRole('button', 'Sign in')).toBeVisible()
+  })
+
+  test('says that a link was copied when the toaster fails to load', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const id = `gallery-copy-${randomUUID()}`
+    const title = `Reference ${id}`
+    await seedItems(app, [{ at: 1, id, note: 'Synthetic reference', title }])
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        value: async () => undefined,
+      })
+    })
+    try {
+      await browser.route(toasterModule, route => route.abort())
+      await app.open(`/?q=${encodeURIComponent(title)}`)
+      await waitForHydration(browser, `a[href="/items/${id}"]`)
+      await screen.getByRole('link', title, { exact: true }).tap()
+      const item = screen.getByRole('dialog', title)
+      await item.getByRole('button', 'Copy link').tap()
+
+      // Over the open drawer, and within reach.
+      const notice = screen.getByRole('alert')
+      await expect(notice).toContainText('Link copied.')
+      await notice.getByRole('button', 'Reload').tap()
+      await expect(notice).toHaveCount(0)
+    } finally {
+      await browser.unroute(toasterModule)
       await executeLocalSql(app, `DELETE FROM items WHERE id = '${id}';`)
     }
   })
