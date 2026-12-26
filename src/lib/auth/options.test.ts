@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { NOT_AUTHORIZED } from '@/lib/auth/owner'
 import { createTestAuth } from '@/test/auth'

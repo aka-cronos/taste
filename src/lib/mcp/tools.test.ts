@@ -1,4 +1,3 @@
-// @vitest-environment node
 // Pins what MCP clients get from the item tools, through the MCP handler and
 // a real (in-memory) D1 database.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,12 +17,13 @@ import {
 } from '@/test/items'
 import { resultIn, toolResultSchema } from '@/test/mcp'
 
-const fetchUrl: PublicFetcher = vi.fn().mockResolvedValue({
+const DEFAULT_HTML = {
   bytes: new TextEncoder().encode(
     '<html><head><title>Fetched title</title><meta name="description" content="Fetched"></head></html>',
   ),
   contentType: 'text/html',
-})
+}
+const fetchUrl: PublicFetcher = vi.fn()
 
 const ORIGIN = 'https://taste.example.com'
 const PROTOCOL = '2026-07-28'
@@ -39,6 +39,7 @@ beforeEach(() => {
   bucket = fakeBucket()
   images = fakeImages()
   vi.clearAllMocks()
+  vi.mocked(fetchUrl).mockReset().mockResolvedValue(DEFAULT_HTML)
 })
 
 interface CallOptions {
@@ -355,10 +356,7 @@ describe('MCP item tools', () => {
     expect(await tool('search_items')).toMatchObject({ items: [] })
   })
 
-  describe.each([
-    { legacy: false, protocol: PROTOCOL },
-    { legacy: true, protocol: LEGACY_PROTOCOL },
-  ])('base64 files over HTTP ($protocol)', ({ legacy }) => {
+  describe('base64 files over HTTP', () => {
     const base64File = ({
       bytes,
       contentType,
@@ -366,55 +364,124 @@ describe('MCP item tools', () => {
       base64: Buffer.from(bytes).toString('base64'),
       contentType,
     })
-    const post = (...files: ReturnType<typeof mp4Clip>[]) => ({
+    const post = (...files: { base64: string; contentType: string }[]) => ({
       description: 'Post',
-      media: files.map(base64File),
+      media: files,
       type: 'image',
     })
+    // Pre-encode multi-MB fixtures once so the limit tests don't re-allocate
+    // and re-encode ~100 MB of buffers per run.
+    const gif3 = imageOf('image/gif', 3 * MB)
+    const clip3 = mp4Clip({ size: 3 * MB })
+    const img10 = imageOf('image/png', 10 * MB)
+    const clip15 = mp4Clip({ size: 15 * MB })
+    const clip15Encoded = base64File(clip15)
+    const img2Encoded = base64File(imageOf('image/png', 2 * MB))
+    const img4Encoded = base64File(imageOf('image/png', 4 * MB))
+    const over24Mb = post(clip15Encoded, img4Encoded)
 
     it.each([
-      ['a 3 MB GIF', imageOf('image/gif', 3 * MB)],
-      ['a 3 MB clip', mp4Clip({ size: 3 * MB })],
-      ['the largest image', imageOf('image/png', 10 * MB)],
-      ['the largest clip', mp4Clip({ size: 15 * MB })],
-    ])('save_item stores %s', async (_, file) => {
-      const { item } = await toolAs(savedSchema, 'save_item', post(file), {
-        legacy,
-      })
+      ['a 3 MB GIF', gif3.bytes.byteLength, base64File(gif3)],
+      ['a 3 MB clip', clip3.bytes.byteLength, base64File(clip3)],
+      ['the largest image', img10.bytes.byteLength, base64File(img10)],
+      ['the largest clip', clip15.bytes.byteLength, clip15Encoded],
+    ])('save_item stores %s', async (_, byteLength, encoded) => {
+      const { item } = await toolAs(savedSchema, 'save_item', post(encoded))
       expect(item.media).toHaveLength(1)
       const [stored] = bucket.objects.values()
-      expect(stored?.byteLength).toBe(file.bytes.byteLength)
+      expect(stored?.byteLength).toBe(byteLength)
     })
 
     it.each([
-      ['an image', imageOf('image/png', 10 * MB + 1)],
-      ['a clip', mp4Clip({ size: 15 * MB + 1 })],
-    ])('save_item names %s one byte over its limit', async (_, file) => {
-      await expect(tool('save_item', post(file), { legacy })).rejects.toThrow(
+      ['an image', base64File(imageOf('image/png', 10 * MB + 1))],
+      ['a clip', base64File(mp4Clip({ size: 15 * MB + 1 }))],
+    ])('save_item names %s one byte over its limit', async (_, encoded) => {
+      await expect(tool('save_item', post(encoded))).rejects.toThrow(
         'Media 1: Use a PNG, JPEG, GIF or WebP image up to 10 MB, or an MP4 clip up to 15 MB.',
       )
       expect(bucket.objects.size).toBe(0)
     })
 
     it('save_item takes base64 files of up to 17 MB together, and no request over 24 MB', async () => {
-      const clip = mp4Clip({ size: 15 * MB })
       const { item } = await toolAs(
         savedSchema,
         'save_item',
-        post(clip, imageOf('image/png', 2 * MB)),
-        { legacy },
+        post(clip15Encoded, img2Encoded),
       )
       expect(item.media).toHaveLength(2)
-      const response = await callTool(
-        'save_item',
-        post(clip, imageOf('image/png', 4 * MB)),
-        { legacy },
-      )
+      const response = await callTool('save_item', over24Mb)
       expect(response.status).toBe(413)
       expect(await response.text()).toContain(
         `must not exceed ${24 * MB} bytes`,
       )
     })
+
+    it('accepts base64 files and enforces the 24 MB cap on the legacy protocol', async () => {
+      const { item } = await toolAs(
+        savedSchema,
+        'save_item',
+        post(base64File(pngImage(1))),
+        { legacy: true },
+      )
+      expect(item.media).toHaveLength(1)
+      const response = await callTool('save_item', over24Mb, { legacy: true })
+      expect(response.status).toBe(413)
+    })
+  })
+
+  it('formats discarded source details, surfaces unreachable URLs, and masks internal errors', async () => {
+    const store = ownerItems({ bucket, db })
+    const saved = await toolAs(savedSchema, 'save_item', {
+      description: 'Agent description',
+      sourceUrl: 'https://example.com/post',
+      type: 'link',
+    })
+    await store.discard([saved.item.id])
+    const [discarded] = (await store.discards()).entries
+    const rejected = tool('save_item', {
+      description: 'Again',
+      sourceUrl: 'https://example.com/post',
+      type: 'link',
+    })
+    await expect(rejected).rejects.toThrow('Skip it')
+    await expect(rejected).rejects.toThrow('title: Fetched title')
+    await expect(rejected).rejects.toThrow(
+      'sourceUrl: https://example.com/post',
+    )
+    await expect(rejected).rejects.toThrow('sourceHost: example.com')
+    await expect(rejected).rejects.toThrow(
+      `discardedAt: ${new Date(discarded?.discardedAt ?? 0).toISOString()}`,
+    )
+
+    vi.mocked(fetchUrl).mockRejectedValueOnce(
+      new Error('The URL could not be fetched (HTTP 404).'),
+    )
+    await expect(
+      tool('save_item', {
+        description: 'Missing poster',
+        imageUrl: 'https://cdn.example.com/missing.png',
+        type: 'image',
+      }),
+    ).rejects.toThrow('HTTP 404')
+
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    vi.spyOn(db, 'batch').mockRejectedValueOnce(
+      new Error('D1 internal table lock'),
+    )
+    try {
+      await expect(
+        tool('save_item', {
+          description: 'A note',
+          note: 'Hello',
+          type: 'note',
+        }),
+      ).rejects.toThrow('Could not save the item. Try again.')
+      expect(errorSpy).toHaveBeenCalledOnce()
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })
 

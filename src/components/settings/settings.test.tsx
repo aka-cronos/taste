@@ -1,12 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   cleanup,
   fireEvent,
@@ -20,11 +13,11 @@ import { authClient } from '@/lib/auth/client'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { stubClipboard } from '@/test/dom'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('sonner', () => ({
   Toaster: () => null,
@@ -57,7 +50,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const APPROVED = Date.UTC(2026, 0, 2)
 const USED = Date.UTC(2026, 0, 5)
@@ -120,30 +112,15 @@ async function openApp(url = '/', signedIn = true) {
   })
   window.history.replaceState(null, '', url)
   history = createBrowserHistory()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
-    validateSearch: RootRoute.options.validateSearch,
-  })
-  const queryClient = createQueryClient(() => router)
-  const router = createRouter({
-    context: { queryClient },
+  const { router } = await renderAppRoute({
     history,
-    routeTree: root.addChildren([
-      createRoute({
-        ...GalleryRoute.options,
-        getParentRoute: () => root,
-        path: '/',
-      }),
-      createRoute({
-        ...SettingsRoute.options,
-        getParentRoute: () => root,
-        path: '/settings',
-      }),
-    ]),
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+      validateSearch: RootRoute.options.validateSearch,
+    },
+    routes: { '/': GalleryRoute.options, '/settings': SettingsRoute.options },
   })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  await renderRouter(router)
   return router
 }
 
@@ -304,8 +281,7 @@ describe('Settings', () => {
   })
 
   it('explains how to connect the first agent and copies the URL', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const writeText = stubClipboard()
     await openApp('/settings')
     expect(await screen.findByText('No agents connected yet.')).toBeTruthy()
     for (const client of ['Claude', 'ChatGPT', 'Codex']) {
@@ -319,7 +295,6 @@ describe('Settings', () => {
       expect(toast.success).toHaveBeenCalledWith('MCP URL copied.'),
     )
     expect(writeText).toHaveBeenCalledWith('https://taste.example/mcp')
-    vi.unstubAllGlobals()
   })
 
   it('tells pending agents from connected ones', async () => {

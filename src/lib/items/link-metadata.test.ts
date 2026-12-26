@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { expect, it } from 'vitest'
 import { pageMetadata, parseHtmlMetadata } from '@/lib/items/link-metadata'
 

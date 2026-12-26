@@ -21,6 +21,7 @@ import {
 } from '@/lib/queries'
 import { bootstrapKey, createQueryClient, endSession } from '@/lib/query-client'
 
+vi.mock('@/lib/bootstrap', () => ({ getBootstrap: vi.fn() }))
 vi.mock('@/lib/items/server', () => ({
   getGalleryItem: vi.fn(),
   listGallery: vi.fn(),

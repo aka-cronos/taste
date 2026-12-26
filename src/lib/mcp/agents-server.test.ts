@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
 import { cookieHeader, createTestAuth } from '@/test/auth'
@@ -9,7 +8,6 @@ const session = vi.hoisted((): { auth: unknown; headers: Headers } => ({
   headers: new Headers(),
 }))
 
-vi.unmock('@/lib/mcp/agents-server')
 vi.mock('@tanstack/react-start', async () =>
   (await import('@/test/server-functions')).createServerFunctionFake(),
 )

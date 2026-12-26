@@ -1,28 +1,12 @@
-import type { QueryClient } from '@tanstack/react-query'
-import {
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/index'
 import { elementOf } from '@/test/dom'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 
 vi.mock('@/lib/collections/server', async () =>
   (await import('@/test/collections-server')).createCollectionsServerFake(),
@@ -45,33 +29,23 @@ vi.mock('@/lib/items/manage-server', () => ({
   permanentlyDeleteItem: vi.fn(),
   saveItemEdits: vi.fn(),
 }))
-window.scrollTo = () => undefined
 
-afterEach(cleanup)
 beforeEach(() => {
   vi.mocked(listGallery).mockReset()
   vi.mocked(listGallery).mockResolvedValue({ items: [], nextCursor: null })
   vi.mocked(listGalleryTags).mockResolvedValue(['poster', 'warm'])
 })
 
-async function openGallery(url: string, owner: Owner | null = null) {
+function openGallery(url: string, owner: Owner | null = null) {
   stubBootstrap({ owner })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
+  return renderAppRoute({
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+    },
+    routes: { '/': Route.options },
+    url,
   })
-  const routeTree = root.addChildren([
-    createRoute({ ...Route.options, getParentRoute: () => root, path: '/' }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: createMemoryHistory({ initialEntries: [url] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  const view = await renderRouter(router)
-  return { router, view }
 }
 
 const tagsFilter = () =>

@@ -1,12 +1,6 @@
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import {
   deleteInbox,
   discardInbox,
@@ -34,12 +28,11 @@ vi.mock('@/lib/items/inbox-server', () => ({
 }))
 
 beforeEach(() => {
-  vi.resetAllMocks()
+  vi.clearAllMocks()
   vi.mocked(publishInbox).mockResolvedValue(1)
   vi.mocked(discardInbox).mockResolvedValue(1)
   vi.mocked(deleteInbox).mockResolvedValue(1)
 })
-afterEach(cleanup)
 
 const EMPTY_INBOX = /Your inbox is empty/u
 const REMEMBERS_SOURCE =

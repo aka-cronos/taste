@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
@@ -8,13 +7,10 @@ import {
   readLimited,
 } from '@/lib/items/fetch-url'
 
-vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
-  vi.mocked(resolve4).mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -47,6 +43,18 @@ it('rejects hostnames resolving to any private address', async () => {
     'public addresses',
   )
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('fetches a public IP address without asking DNS', async () => {
+  fetcher.mockResolvedValue(
+    new Response('hello', { headers: { 'content-type': 'Text/Plain; a=b' } }),
+  )
+  expect(await fetchPublicUrl('https://93.184.216.34/', 100)).toEqual({
+    bytes: new TextEncoder().encode('hello'),
+    contentType: 'text/plain',
+  })
+  expect(resolve4).not.toHaveBeenCalled()
+  expect(resolve6).not.toHaveBeenCalled()
 })
 
 it('fails closed when DNS cannot resolve', async () => {

@@ -230,8 +230,8 @@ export function shrinkingImages() {
 }
 
 /** An in-memory D1 database, a fake R2 bucket and the store over both. */
-export function createTestStore() {
-  const { db, sqlite } = createTestD1()
+export function createTestStore(schema?: string) {
+  const { db, sqlite } = createTestD1(schema)
   const bucket = fakeBucket()
   return { bucket, db, sqlite, store: ownerItems({ bucket, db }) }
 }

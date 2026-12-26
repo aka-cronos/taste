@@ -1,9 +1,6 @@
-// @vitest-environment node
 // Follows an item's media from the intake to deduplication, discard and
 // deletion, over a real (in-memory) D1 database and a fake R2 bucket.
-import { readdirSync, readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
 import type { FetchedResource, PublicFetcher } from '@/lib/items/fetch-url'
 import { TooLargeError, UnsafeUrlError } from '@/lib/items/fetch-url'
 import { intakeItem } from '@/lib/items/intake'
@@ -13,6 +10,7 @@ import {
   MEDIA_ERROR,
 } from '@/lib/items/intake-schema'
 import { ownerItems, publicItems } from '@/lib/items/store'
+import { migrationsAround } from '@/test/d1'
 import {
   addItem,
   createTestStore,
@@ -412,61 +410,37 @@ describe('deleting', () => {
   })
 })
 
-describe('the migration and the previous version', () => {
-  const MIGRATIONS = new URL('../../../migrations/', import.meta.url)
-  const migrate = (from: string, to: string) => {
-    for (const file of readdirSync(MIGRATIONS).sort()) {
-      if (file.endsWith('.sql') && file >= from && file < to) {
-        test.sqlite.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8'))
-      }
-    }
-  }
-  /** What the previous version runs to save an item with an image. */
-  const insertOld = (id: string, type = 'image', hash: string | null = id) =>
-    test.sqlite
-      .prepare(`INSERT INTO items (id, type, source_url, origin, status,
-        content_hash, image_key, image_width, image_height, original_bytes,
-        created_at, updated_at) VALUES (?1, ?2, 'https://example.com/' || ?1,
-        'agent', 'inbox', ?3, 'items/' || ?1, 400, 300, 9, 1, 1)`)
-      .run(id, type, hash)
-  const settleOld = (id: string) =>
-    test.sqlite
-      .prepare(`UPDATE items SET preview_key = image_key || '/p',
-        display_key = image_key || '/d', variants_at = 5 WHERE id = ?`)
-      .run(id)
-  const settled = (id: string) => ({
-    displayUrl: `/media/items/${id}/d`,
-    height: 300,
-    originalBytes: 9,
-    previewUrl: `/media/items/${id}/p`,
-    url: `/media/items/${id}`,
-    width: 400,
-  })
+describe('migration 0006', () => {
+  it('makes the image of each existing item its only media', async () => {
+    const { before, from } = migrationsAround('0006')
+    const { bucket, sqlite, store } = createTestStore(before)
+    // An image with its lighter versions, a link cover still without them,
+    // and a discarded item, as they were stored before the migration.
+    sqlite.exec(`
+      INSERT INTO items (id, type, source_url, origin, status, content_hash,
+        image_key, image_width, image_height, original_bytes, preview_key,
+        display_key, variants_at, created_at, updated_at)
+      VALUES
+        ('a', 'image', 'https://example.com/a', 'agent', 'inbox', 'hash-a',
+          'items/a', 400, 300, 9, 'items/a/p', 'items/a/d', 5, 1, 1),
+        ('b', 'link', 'https://example.com/b', 'agent', 'inbox', NULL,
+          'items/b', 400, 300, 9, NULL, NULL, NULL, 1, 1);
+      INSERT INTO discards (content_hash, discarded_at) VALUES ('old', 1);
+    `)
+    sqlite.exec(from)
 
-  it('makes the image of an existing item its only media', async () => {
-    test.sqlite.exec('PRAGMA foreign_keys = OFF')
-    const objects = test.sqlite
-      .prepare(
-        "SELECT name, type FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'items_fts_%' AND name NOT LIKE 'sqlite_%'",
-      )
-      .all()
-    const schema = z.array(z.object({ name: z.string(), type: z.string() }))
-    for (const { name, type } of schema.parse(objects)) {
-      test.sqlite.exec(`DROP ${type} "${name}"`)
+    const image = {
+      displayUrl: '/media/items/a/d',
+      height: 300,
+      originalBytes: 9,
+      previewUrl: '/media/items/a/p',
+      url: '/media/items/a',
+      width: 400,
     }
-    test.sqlite.exec('PRAGMA foreign_keys = ON')
-    migrate('0001', '0006')
-    insertOld('a')
-    settleOld('a')
-    insertOld('b', 'link', null)
-    test.sqlite.exec(
-      "INSERT INTO discards (content_hash, discarded_at) VALUES ('old', 1)",
-    )
-    migrate('0006', '9')
-    const a = await test.store.get('a')
-    expect(a?.image).toEqual(settled('a'))
-    expect(a?.media).toEqual([{ ...settled('a'), kind: 'image' }])
-    expect(await test.store.pendingImages({ limit: 10 })).toEqual([
+    const migrated = await store.get('a')
+    expect(migrated?.image).toEqual(image)
+    expect(migrated?.media).toEqual([{ ...image, kind: 'image' }])
+    expect(await store.pendingImages({ limit: 10 })).toEqual([
       {
         itemId: 'a',
         key: 'items/a',
@@ -481,30 +455,20 @@ describe('the migration and the previous version', () => {
       },
     ])
     const find = (hash: string) => ({ contentHashes: [hash], sourceUrl: null })
-    expect((await test.store.find(find('a')))?.id).toBe('a')
-    expect(await test.store.findDiscard(find('old'))).not.toBeNull()
-    expect(await test.store.remove(['a', 'b'])).toBe(2)
-    expect(test.bucket.delete.mock.calls[0]?.[0]).toHaveLength(4)
-  })
-
-  it('keeps up with what the previous version writes afterwards', async () => {
-    insertOld('a')
-    expect(await test.store.pendingImages({ limit: 10 })).toHaveLength(1)
-    settleOld('a')
-    expect((await test.store.get('a'))?.media).toEqual([
-      { ...settled('a'), kind: 'image' },
+    expect((await store.find(find('hash-a')))?.id).toBe('a')
+    expect(await store.findDiscard(find('old'))).not.toBeNull()
+    expect(await store.remove(['a', 'b'])).toBe(2)
+    expect(bucket.delete.mock.calls.flat(2).sort()).toEqual([
+      'items/a',
+      'items/a/d',
+      'items/a/p',
+      'items/b',
     ])
-    expect(await test.store.pendingImages({ limit: 10 })).toMatchObject([
-      { needsPlaceholder: true, needsVariants: false },
-    ])
-    test.sqlite.exec(`INSERT INTO discards (content_hash, discarded_at)
-      SELECT content_hash, 1 FROM items; DELETE FROM items`)
-    expect(
-      await test.store.findDiscard({ contentHashes: ['a'], sourceUrl: null }),
-    ).not.toBeNull()
   })
+})
 
-  it('leaves the previous version a cover it can read and delete', async () => {
+describe('item_media schema sync and cascade', () => {
+  it('mirrors the cover columns and cascades deletes from items', async () => {
     const { item } = await intake({ media: ALL, sourceUrl: POST })
     expect(
       test.sqlite

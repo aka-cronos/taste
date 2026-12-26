@@ -1,11 +1,10 @@
-// @vitest-environment node
 // Tests the single Item intake module end-to-end with a fake PublicFetcher,
 // fake R2 bucket and real in-memory SQLite D1 store — no vi.mock of any module.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FetchedResource, PublicFetcher } from '@/lib/items/fetch-url'
 import { UnsafeUrlError } from '@/lib/items/fetch-url'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
-import { IMAGE_ERROR } from '@/lib/items/intake-schema'
+import { IMAGE_ERROR, MEDIA_ERROR } from '@/lib/items/intake-schema'
 import { ownerItems, publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
 import { duringNextPut, fakeBucket, fakeImages } from '@/test/items'
@@ -105,6 +104,31 @@ describe('intakeItem', () => {
       item: { id: saved.item.id, tags: ['editorial', 'grids', 'print'] },
     })
     expect(fetchUrl).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([['https://example.com/a.png'], [null], [['a.png']]])(
+    'rejects %o where a file object belongs',
+    async file => {
+      await expect(
+        save({ by: 'owner', image: file, type: 'image' }),
+      ).rejects.toThrow(IMAGE_ERROR)
+      await expect(
+        save({ by: 'owner', media: [file], type: 'image' }),
+      ).rejects.toThrow(MEDIA_ERROR)
+      expect(fetchUrl).not.toHaveBeenCalled()
+      expect(await store().count()).toBe(0)
+    },
+  )
+
+  it.each([
+    { contentType: 'image/png', url: 'https://example.com/a.png' },
+    { base64: PNG_BASE64 },
+  ])('rejects a file whose keys do not belong together: %o', async file => {
+    await expect(
+      save({ by: 'owner', image: file, type: 'image' }),
+    ).rejects.toThrow('Provide exactly one image source')
+    expect(fetchUrl).not.toHaveBeenCalled()
+    expect(await store().count()).toBe(0)
   })
 
   it('omits invalid or unreachable link cover art while keeping parsed title and description', async () => {

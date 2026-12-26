@@ -7,6 +7,42 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 const sqliteModule = process.getBuiltinModule('node:sqlite')
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../migrations')
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter(file => file.endsWith('.sql'))
+  .sort()
+  .map(file => ({
+    file,
+    sql: readFileSync(join(MIGRATIONS_DIR, file), 'utf8'),
+  }))
+
+/** The migrations before the one numbered `number`, and those from it on. */
+export function migrationsAround(number: string) {
+  const sqlOf = (migrations: typeof MIGRATIONS) =>
+    migrations.map(({ sql }) => sql).join('\n')
+  return {
+    before: sqlOf(MIGRATIONS.filter(({ file }) => file < number)),
+    from: sqlOf(MIGRATIONS.filter(({ file }) => file >= number)),
+  }
+}
+
+/** The schema the migrations end with: quicker to apply than each of them. */
+const SCHEMA_SQL = migratedSchema()
+
+function migratedSchema() {
+  const sqlite = new sqliteModule.DatabaseSync(':memory:')
+  sqlite.exec(MIGRATIONS.map(({ sql }) => sql).join('\n'))
+  const statements = sqlite
+    .prepare(
+      `SELECT sql FROM sqlite_master
+       WHERE sql IS NOT NULL AND name NOT IN
+         (SELECT name FROM pragma_table_list WHERE type = 'shadow')
+       ORDER BY rowid`,
+    )
+    .all()
+    .map(row => `${row.sql};`)
+  sqlite.close()
+  return `BEGIN;${statements.join('\n')}COMMIT;`
+}
 
 /** D1 rejects a statement with more bound parameters than this. */
 export const D1_MAX_BOUND_PARAMETERS = 100
@@ -107,16 +143,13 @@ class Statement implements D1PreparedStatement {
  * An in-memory SQLite database with this repo's migrations applied, behind
  * the subset of the D1 API the app uses. Like D1, it runs with foreign keys
  * on, runs a batch as one transaction (all or nothing) and rejects a
- * statement with more than 100 bound parameters.
+ * statement with more than 100 bound parameters. Pass `schema` to start from
+ * an older one.
  */
-export function createTestD1() {
+export function createTestD1(schema = SCHEMA_SQL) {
   const sqlite = new sqliteModule.DatabaseSync(':memory:')
   sqlite.exec('PRAGMA foreign_keys = ON')
-  for (const file of readdirSync(MIGRATIONS_DIR).sort()) {
-    if (file.endsWith('.sql')) {
-      sqlite.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
-    }
-  }
+  sqlite.exec(schema)
   const db: D1Database = {
     batch: <T>(statements: D1PreparedStatement[]) => {
       // node:sqlite is synchronous, so no other statement runs in between.

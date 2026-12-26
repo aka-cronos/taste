@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
 import { ownerItems } from '@/lib/items/store'
@@ -7,7 +6,6 @@ import { createTestD1 } from '@/test/d1'
 import { addItem, fakeBucket } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
 
-vi.unmock('@/lib/bootstrap')
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
 )

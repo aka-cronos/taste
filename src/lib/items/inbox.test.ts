@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { inboxSelectionSchema } from '@/lib/items/edit-input'
 

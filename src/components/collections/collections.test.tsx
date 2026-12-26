@@ -1,12 +1,5 @@
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createMemoryHistory,
-  createRoute,
-  createRouter,
-  HeadContent,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory, HeadContent } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -17,7 +10,6 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
-import { getBootstrap } from '@/lib/bootstrap'
 import type { MembershipChange } from '@/lib/collections/model'
 import {
   createCollection,
@@ -31,14 +23,13 @@ import {
 } from '@/lib/collections/server'
 import { ownerCollections } from '@/lib/collections/store'
 import type { OwnerItem } from '@/lib/items/model'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
 import { Route as CollectionsRoute } from '@/routes/collections/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf } from '@/test/dom'
 import { addItem, createTestStore } from '@/test/items'
-import { componentOf, renderRouter } from '@/test/router'
+import { componentOf, renderAppRoute, stubBootstrap } from '@/test/router'
 import { storage } from '@/test/server-env'
 
 // Server functions can't load in jsdom: these run the real stores, over an
@@ -104,7 +95,6 @@ vi.mock('@/lib/auth/client', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 const COLLECTION_PATH = /^\/collections\/.+/u
@@ -114,12 +104,7 @@ let alpha: OwnerItem
 let beta: OwnerItem
 
 function signIn(signedIn: boolean) {
-  vi.mocked(getBootstrap).mockResolvedValue({
-    contactUrl: null,
-    inboxCount: 1,
-    inboxMemoryCount: 0,
-    owner: signedIn ? owner : null,
-  })
+  stubBootstrap({ inboxCount: 1, owner: signedIn ? owner : null })
 }
 
 beforeEach(async () => {
@@ -152,46 +137,31 @@ function openInBrowser(url: string) {
 // The document shell can't nest inside the test's container, so the root's head
 // tags render next to the page; React moves the title to the document.
 const Layout = componentOf(RootRoute)
-Object.assign(RootRoute.options, {
+const root = {
+  beforeLoad: RootRoute.options.beforeLoad,
   component: () => (
     <>
       <HeadContent />
       <Layout />
     </>
   ),
-  shellComponent: undefined,
-})
+  head: RootRoute.options.head,
+  validateSearch: RootRoute.options.validateSearch,
+}
 
-async function open(
-  url: string,
-  history: RouterHistory = createMemoryHistory({ initialEntries: [url] }),
-) {
-  const queryClient = createQueryClient(() => router)
-  const router = createRouter({
-    context: { queryClient },
+async function open(url: string, history?: RouterHistory) {
+  const { router } = await renderAppRoute({
     history,
-    routeTree: RootRoute.addChildren([
-      createRoute({ getParentRoute: () => RootRoute, path: '/' }),
-      createRoute({ getParentRoute: () => RootRoute, path: '/inbox' }),
-      createRoute({
-        ...ItemRoute.options,
-        getParentRoute: () => RootRoute,
-        path: '/items/$id',
-      }),
-      createRoute({
-        ...CollectionsRoute.options,
-        getParentRoute: () => RootRoute,
-        path: '/collections',
-      }),
-      createRoute({
-        ...CollectionRoute.options,
-        getParentRoute: () => RootRoute,
-        path: '/collections/$id',
-      }),
-    ]),
+    root,
+    routes: {
+      '/': {},
+      '/collections': CollectionsRoute.options,
+      '/collections/$id': CollectionRoute.options,
+      '/inbox': {},
+      '/items/$id': ItemRoute.options,
+    },
+    url,
   })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  await renderRouter(router)
   return router
 }
 
@@ -343,16 +313,6 @@ const reloadAsks = () => {
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
   return event.defaultPrevented
-}
-
-function deferred<T = void>() {
-  let resolve: (value: T) => void = () => undefined
-  let reject: (error: Error) => void = () => undefined
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, reject, resolve }
 }
 
 /** Starts a navigation; a blocked one never settles, so it isn't awaited. */

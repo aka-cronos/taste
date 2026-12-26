@@ -6,6 +6,7 @@ import {
   DiscardChangesDialog,
   useDiscardGuard,
 } from '@/components/gallery/discard-changes'
+import { mergeLatestItem } from '@/components/gallery/item-editor-merge'
 import type { InboxAction } from '@/components/inbox/inbox-actions'
 import {
   InboxRemovalDialog,
@@ -41,13 +42,6 @@ const textFields = [
   ['creditUrl', 'Credit URL'],
 ] as const
 const fieldNames = [...textFields.map(([name]) => name), 'tags'] as const
-
-/** Whether two field values are equal. The order of tags has no meaning. */
-function isSameValue(a: string | string[], b: string | string[]) {
-  return Array.isArray(a) && Array.isArray(b)
-    ? a.length === b.length && a.every(tag => b.includes(tag))
-    : a === b
-}
 
 /** The Discard button of an inbox item and its confirmation. */
 function DiscardItem({
@@ -199,27 +193,26 @@ export function ItemEditor({
   // stays true after a change is undone, and `isDefaultValue` compares with the
   // refetched item, so an untouched field would look edited.
   const base = useRef(initial)
-  // The item can be refetched while the form is open. A field that still holds
-  // the value it started from has no edit to keep, so it takes the item's
-  // latest value: saving must not restore old ones. An edit stays an edit when
-  // the refetched item happens to match it.
+  // The item can be refetched while the form is open.
   const followItem = useCallback(() => {
     // Until the first change or blur, the form took the new defaults by itself.
     if (!form.state.isTouched) {
       base.current = initial
       return
     }
-    const follow = (name: (typeof fieldNames)[number]) => {
-      const value = form.getFieldValue(name)
-      if (isSameValue(value, base.current[name])) {
-        form.setFieldValue(name, initial[name], {
-          dontUpdateMeta: true,
-          dontValidate: true,
-        })
-        base.current = { ...base.current, [name]: initial[name] }
-      }
+    const merged = mergeLatestItem({
+      base: base.current,
+      fields: fieldNames,
+      latest: initial,
+      values: form.state.values,
+    })
+    for (const name of merged.followed) {
+      form.setFieldValue(name, initial[name], {
+        dontUpdateMeta: true,
+        dontValidate: true,
+      })
     }
-    fieldNames.forEach(follow)
+    base.current = merged.base
   }, [form, initial])
   useEffect(followItem, [followItem])
   function resetForm() {

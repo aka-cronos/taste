@@ -1,11 +1,9 @@
-// @vitest-environment node
-import { resolve4, resolve6 } from 'node:dns/promises'
+import { resolve4 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { saveLink } from '@/test/links'
 
-vi.mock('node:dns/promises', () => ({ resolve4: vi.fn(), resolve6: vi.fn() }))
 const fetcher = vi.fn()
 const videoUrl = 'https://www.youtube.com/watch?v=kPr2ZfWJlbE'
 const thumbnail = 'https://i.ytimg.com/vi/kPr2ZfWJlbE/hqdefault.jpg'
@@ -14,8 +12,6 @@ const jpeg = new Uint8Array([255, 216, 255, 1])
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher)
   fetcher.mockReset()
-  vi.mocked(resolve4).mockResolvedValue(['93.184.216.34'])
-  vi.mocked(resolve6).mockResolvedValue([])
 })
 afterEach(() => vi.unstubAllGlobals())
 

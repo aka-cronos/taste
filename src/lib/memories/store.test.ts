@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ownerMemories } from '@/lib/memories/store'
 import { addItem, createTestStore } from '@/test/items'

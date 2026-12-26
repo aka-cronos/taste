@@ -1,13 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -33,13 +25,12 @@ import {
   listGallery,
   listGalleryTags,
 } from '@/lib/items/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf, stubClipboard } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
-import { renderRouter, stubBootstrap } from '@/test/router'
+import { renderAppRoute, stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 /** The share button's name in either mode. */
@@ -69,7 +60,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
 let items: Record<string, GalleryItem>
@@ -150,7 +140,7 @@ async function blockedBack(
   })
 }
 
-async function openApp({
+function openApp({
   history,
   signedIn = false,
   url = '/',
@@ -160,31 +150,15 @@ async function openApp({
   url?: string
 }) {
   stubBootstrap({ owner: signedIn ? owner : null })
-  const queryClient = createQueryClient()
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
+  return renderAppRoute({
+    history,
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+    },
+    routes: { '/': GalleryRoute.options, '/items/$id': ItemRoute.options },
+    url,
   })
-  const routeTree = root.addChildren([
-    createRoute({
-      ...GalleryRoute.options,
-      getParentRoute: () => root,
-      path: '/',
-    }),
-    createRoute({
-      ...ItemRoute.options,
-      getParentRoute: () => root,
-      path: '/items/$id',
-    }),
-  ])
-  const router = createRouter({
-    context: { queryClient },
-    history: history ?? createMemoryHistory({ initialEntries: [url] }),
-    routeTree,
-  })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  const view = await renderRouter(router)
-  return { router, view }
 }
 
 async function navigatePanel(
@@ -382,16 +356,6 @@ it('opens Add item in a drawer and asks before discarding a draft', async () => 
   ).toBe('')
 })
 
-function deferred() {
-  let resolve: () => void = () => undefined
-  let reject: (error: Error) => void = () => undefined
-  const promise = new Promise<void>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, reject, resolve }
-}
-
 async function tryLeavingPendingDrawer(
   router: Awaited<ReturnType<typeof openApp>>['router'],
   dialog: HTMLElement,
@@ -583,18 +547,7 @@ describe('Share', () => {
   beforeEach(() => {
     share.mockResolvedValue(undefined)
     writeText.mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    })
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: share,
-    })
-  })
-  afterEach(() => {
-    Reflect.deleteProperty(navigator, 'share')
-    Reflect.deleteProperty(navigator, 'clipboard')
+    stubClipboard(writeText, { share })
   })
 
   it('copies the item link from a card without opening the drawer', async () => {

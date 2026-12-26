@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { getMigrations } from 'better-auth/db/migration'
@@ -15,6 +16,12 @@ const AUTH_ENV = {
 
 /** Builds the Worker into `dist/`, as `pnpm build` does for a deploy. */
 export async function buildWorker() {
+  if (
+    process.env.ISOLATE_USE_EXISTING_DIST === '1' &&
+    existsSync(join(ROOT, 'dist/server/wrangler.json'))
+  ) {
+    return
+  }
   const { NODE_ENV: _mode, VITEST: _vitest, ...env } = process.env
   await promisify(execFile)(
     process.execPath,

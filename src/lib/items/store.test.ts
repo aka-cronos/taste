@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OwnerItem } from '@/lib/items/model'
 import type { NewItem, OwnerItems } from '@/lib/items/store'

@@ -1,13 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
-import {
-  createBrowserHistory,
-  createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -31,11 +23,15 @@ import {
   listMemories,
   listMemoryEvidence,
 } from '@/lib/memories/server'
-import { createQueryClient } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as MemoriesRoute } from '@/routes/memories'
 import { ownerItemFor } from '@/test/owner-item'
-import { hydrateRouter, renderRouter, stubBootstrap } from '@/test/router'
+import {
+  createAppRouter,
+  hydrateRouter,
+  renderRouter,
+  stubBootstrap,
+} from '@/test/router'
 
 vi.mock('sonner', () => ({
   Toaster: () => null,
@@ -73,7 +69,6 @@ vi.mock('@/lib/items/manage-server', () => ({
 vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
-window.scrollTo = () => undefined
 
 const EMPTY_PROFILE = /Agents propose memories as they curate/u
 
@@ -87,37 +82,22 @@ afterEach(() => {
   history = undefined
 })
 
-function createPageRouter(pageHistory: RouterHistory) {
-  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-    beforeLoad: RootRoute.options.beforeLoad,
-    component: RootRoute.options.component,
-    validateSearch: RootRoute.options.validateSearch,
-  })
-  const queryClient = createQueryClient(() => router)
-  const router = createRouter({
-    context: { queryClient },
+function createPageRouter(pageHistory?: RouterHistory) {
+  return createAppRouter({
     history: pageHistory,
-    routeTree: root.addChildren([
-      createRoute({
-        component: () => <h1>Gallery</h1>,
-        getParentRoute: () => root,
-        path: '/',
-      }),
-      createRoute({
-        ...MemoriesRoute.options,
-        getParentRoute: () => root,
-        path: '/memories',
-      }),
-      createRoute({
-        component: () => <h1>Collections page</h1>,
-        getParentRoute: () => root,
-        path: '/collections',
-      }),
-      createRoute({ getParentRoute: () => root, path: '/items/$id' }),
-    ]),
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: RootRoute.options.component,
+      validateSearch: RootRoute.options.validateSearch,
+    },
+    routes: {
+      '/': { component: () => <h1>Gallery</h1> },
+      '/collections': { component: () => <h1>Collections page</h1> },
+      '/items/$id': {},
+      '/memories': MemoriesRoute.options,
+    },
+    url: '/memories',
   })
-  setupRouterSsrQueryIntegration({ queryClient, router })
-  return router
 }
 
 function signIn(signedIn: boolean) {
@@ -205,10 +185,22 @@ const texts = () =>
   within(screen.getByRole('list', { name: 'Published memories' }))
     .getAllByRole('paragraph')
     .map(({ textContent }) => textContent)
+function typeDebounced(input: HTMLElement, value: string) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    fireEvent.change(input, { target: { value } })
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 async function pick(name: string) {
   const picker = screen.getByLabelText('Evidence (optional)')
   act(() => picker.focus())
-  fireEvent.change(picker, { target: { value: name } })
+  typeDebounced(picker, name)
   fireEvent.keyDown(picker, { key: 'ArrowDown' })
   await waitFor(() =>
     expect(listGallery).toHaveBeenCalledWith(
@@ -269,7 +261,7 @@ describe('with more matches than one page of the gallery', () => {
     write('Oversized type')
     await pick('Type specimen')
     act(() => picker().focus())
-    fireEvent.change(picker(), { target: { value: 'poster' } })
+    typeDebounced(picker(), 'poster')
     fireEvent.keyDown(picker(), { key: 'ArrowDown' })
     await more()
   }
@@ -465,8 +457,7 @@ it('gives visitors a not-found page, with no memory in the HTML', async () => {
   signIn(false)
   let html = ''
   await hydrateRouter(
-    () =>
-      createPageRouter(createMemoryHistory({ initialEntries: ['/memories'] })),
+    () => createPageRouter(),
     container => {
       html = container.innerHTML
     },

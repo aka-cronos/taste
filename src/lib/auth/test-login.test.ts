@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { AuthEnv } from '@/lib/auth/options'
 import { createAuthOptions } from '@/lib/auth/options'

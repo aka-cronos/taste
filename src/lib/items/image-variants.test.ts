@@ -1,4 +1,3 @@
-// @vitest-environment node
 // Follows an image's lighter variants from the intake to /media, deletion and
 // the backfill, over a real (in-memory) D1 database, a fake R2 bucket and a
 // fake Images binding.

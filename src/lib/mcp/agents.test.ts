@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ownerFromSession } from '@/lib/auth/owner'
 import { serveMedia } from '@/lib/items/media'
