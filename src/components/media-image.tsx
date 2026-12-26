@@ -48,12 +48,14 @@ function useImageState(src: string | undefined) {
     src: string | undefined
     state: 'failed' | 'loading' | 'ready'
   } | null>(null)
-  // Runs when the image mounts and when its source changes. The load event may
-  // have fired before React was listening.
+  // Runs when the image mounts and when its source changes. The load or error
+  // event may have fired before React was listening. A failed image is complete
+  // too, but has no size.
   const ref = useCallback(
     (img: HTMLImageElement | null) => {
       if (img) {
-        setKnown({ src, state: img.complete ? 'ready' : 'loading' })
+        const settled = img.naturalWidth > 0 ? 'ready' : 'failed'
+        setKnown({ src, state: img.complete ? settled : 'loading' })
       }
     },
     [src],
@@ -67,6 +69,32 @@ function useImageState(src: string | undefined) {
     state: known?.src === src ? known?.state : null,
   }
 }
+
+/** How an image looks over the placeholder, or over a preview that shows. */
+function imageLook(
+  state: ReturnType<typeof useImageState>['state'],
+  previewed: boolean,
+) {
+  if (state === 'loading') {
+    return 'opacity-0'
+  }
+  if (state === 'failed' && previewed) {
+    // Out of the flow, so its alt text can't widen a box the preview sizes.
+    return 'absolute opacity-0'
+  }
+  return (
+    state &&
+    cn(
+      'transition-opacity duration-200 motion-reduce:transition-none',
+      // Its own background keeps the placeholder from showing through. Over the
+      // preview it would flash before the image is decoded.
+      previewed || 'bg-muted',
+    )
+  )
+}
+
+/** Puts images in one grid cell, all as wide as the widest. */
+const STACKED = 'relative col-start-1 row-start-1 min-w-full'
 
 /**
  * One of an item's images. While it loads, its box shows the blurred
@@ -97,8 +125,8 @@ export function MediaImage({
   boxClassName?: string
   image: GalleryImage
   /**
-   * A lighter version that the browser likely has already, for a box with its
-   * own size.
+   * A lighter version that the browser likely has already. It fills the box, or
+   * gives it a size when the size of `image` is not stored.
    */
   preview?: string
   /** The version of `image` to show. */
@@ -109,10 +137,14 @@ export function MediaImage({
   const under = useImageState(preview)
   const hasPreview = preview !== undefined && preview !== src
   const previewed = hasPreview && under.state === 'ready'
-  const hidden =
-    main.state === 'loading' || (main.state === 'failed' && previewed)
+  // Without a stored size, only the images give the box one. They share a grid
+  // cell, so the preview holds it open until the image is there.
+  const stacked = hasPreview && !(height && width)
   return (
-    <MediaBox className={boxClassName} file={image}>
+    <MediaBox
+      className={cn(stacked && 'grid grid-cols-1', boxClassName)}
+      file={image}
+    >
       {placeholder && !previewed ? (
         <div
           aria-hidden
@@ -122,11 +154,11 @@ export function MediaImage({
         />
       ) : null}
       {hasPreview ? (
-        // biome-ignore lint/correctness/useImageSize: its box sizes it
+        // biome-ignore lint/correctness/useImageSize: its box sizes it, or its own size does
         <img
           alt=''
           className={cn(
-            'absolute inset-0',
+            stacked ? STACKED : 'absolute inset-0',
             className,
             previewed || 'opacity-0',
           )}
@@ -141,13 +173,8 @@ export function MediaImage({
         alt={alt}
         className={cn(
           'relative block',
-          hidden && 'opacity-0',
-          main.state &&
-            !hidden &&
-            'transition-opacity duration-200 motion-reduce:transition-none',
-          // Its own background keeps the placeholder from showing through. Over
-          // the preview it would flash before the image is decoded.
-          main.state && !(hidden || previewed) && 'bg-muted',
+          stacked && STACKED,
+          imageLook(main.state, previewed),
           className,
         )}
         decoding='async'

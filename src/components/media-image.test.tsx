@@ -20,11 +20,28 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** jsdom loads no images, so a test says whether the browser has them. */
-const browserHasImage = (complete: boolean) =>
-  vi
-    .spyOn(HTMLImageElement.prototype, 'complete', 'get')
-    .mockReturnValue(complete)
+type Loaded = 'failed' | 'loading' | 'ready'
+
+/**
+ * jsdom loads no images, so a test says how far the browser is with each. As in
+ * a browser, a failed image is complete but has no size.
+ */
+function browserImages(stateOf: (src: string | null) => Loaded) {
+  vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockImplementation(
+    function complete(this: HTMLImageElement) {
+      return stateOf(this.getAttribute('src')) !== 'loading'
+    },
+  )
+  vi.spyOn(
+    HTMLImageElement.prototype,
+    'naturalWidth',
+    'get',
+  ).mockImplementation(function naturalWidth(this: HTMLImageElement) {
+    return stateOf(this.getAttribute('src')) === 'ready' ? 900 : 0
+  })
+}
+const browserHasImage = (has: boolean) =>
+  browserImages(() => (has ? 'ready' : 'loading'))
 const theImage = () => screen.getByRole('img', { name: 'Poster' })
 const isHidden = () => theImage().classList.contains('opacity-0')
 const blurred = (root: HTMLElement = document.body) =>
@@ -138,11 +155,7 @@ describe('over a preview that is already on screen', () => {
     thePreview()?.classList.contains('opacity-0') === false
   /** The browser holds the preview in memory, and nothing else. */
   const browserHasPreview = () =>
-    vi
-      .spyOn(HTMLImageElement.prototype, 'complete', 'get')
-      .mockImplementation(function complete(this: HTMLImageElement) {
-        return this.getAttribute('src') === PREVIEW
-      })
+    browserImages(src => (src === PREVIEW ? 'ready' : 'loading'))
 
   it('shows the preview instead of the placeholder until the image loads', () => {
     browserHasPreview()
@@ -162,6 +175,49 @@ describe('over a preview that is already on screen', () => {
     fireEvent.error(theImage())
     expect(isHidden()).toBe(true)
     expect(previewShows()).toBe(true)
+  })
+
+  it('keeps the preview when the image failed before React listened', () => {
+    browserImages(src => (src === PREVIEW ? 'ready' : 'failed'))
+    render(overPreview)
+    expect(isHidden()).toBe(true)
+    expect(previewShows()).toBe(true)
+  })
+
+  it('keeps the placeholder when the preview failed before React listened', () => {
+    browserImages(src => (src === PREVIEW ? 'failed' : 'loading'))
+    render(overPreview)
+    expect(previewShows()).toBe(false)
+    expect(blurred()).not.toBeNull()
+  })
+
+  it.each([
+    ['no size', { height: null, width: null }],
+    ['only a width', { height: null, width: 900 }],
+  ])('lets the preview size the box of an image with %s', (_, size) => {
+    browserHasPreview()
+    render(
+      <MediaImage
+        alt='Poster'
+        image={{ url: '/media/a', ...size }}
+        preview={PREVIEW}
+        src='/media/a/display'
+      />,
+    )
+    expect(previewShows()).toBe(true)
+    // In the flow, in the cell that the image takes too.
+    expect(theImage().parentElement?.classList.contains('grid')).toBe(true)
+    for (const img of [thePreview(), theImage()]) {
+      expect(img?.classList.contains('absolute')).toBe(false)
+      expect(img?.classList.contains('row-start-1')).toBe(true)
+      expect(img?.classList.contains('col-start-1')).toBe(true)
+    }
+    // Out of the flow once it fails: its alt text must not size the box.
+    fireEvent.error(theImage())
+    expect(previewShows()).toBe(true)
+    expect(theImage().classList.contains('absolute')).toBe(true)
+    fireEvent.load(theImage())
+    expect(isHidden()).toBe(false)
   })
 
   it('shows the placeholder while the preview itself loads', () => {
