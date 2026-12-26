@@ -15,6 +15,7 @@ import {
   waitForItemInteractivity,
 } from './support/owned'
 import { publishNote } from './support/publish-note'
+import { seedItems } from './support/seed-items'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type Drawer = ReturnType<Ui['screen']['getByRole']>
@@ -32,14 +33,16 @@ async function seedInboxItem(
 ) {
   const id = `inbox-${randomUUID()}`
   seedClock += 10
-  await executeLocalSql(
-    app,
-    sourceUrl
-      ? `INSERT INTO items (id, type, title, description, source_url, origin, status, created_at, updated_at)
-         VALUES ('${id}', 'link', '${label}', '${label}', '${sourceUrl}', 'agent', 'inbox', ${seedClock}, ${seedClock});`
-      : `INSERT INTO items (id, type, title, note, description, origin, status, created_at, updated_at)
-         VALUES ('${id}', 'note', '${label}', '${label}', '${label}', 'agent', 'inbox', ${seedClock}, ${seedClock});`,
-  )
+  await seedItems(app, [
+    {
+      at: seedClock,
+      description: label,
+      id,
+      status: 'inbox',
+      title: label,
+      ...(sourceUrl ? { sourceUrl, type: 'link' } : { note: label }),
+    },
+  ])
   const path = `/items/${id}`
   ownedPaths.push(path)
   return { id, label, path }

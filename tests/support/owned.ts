@@ -14,6 +14,38 @@ export const waitForItemInteractivity = (browser: Browser) =>
 export const idOf = (path: string) => path.slice('/items/'.length)
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser'>
+
+/** Opens `path`, accepting the browser's prompt to leave a dirty form. */
+export const openDiscardingDraft = async (
+  { app, browser }: Ui,
+  path: string,
+) => {
+  const stopAccepting = await browser.onDialog('accept')
+  try {
+    await app.open(path)
+  } finally {
+    await stopAccepting()
+  }
+}
+
+/**
+ * Deletes an item for good with the buttons on its page, and waits for the
+ * gallery that follows.
+ */
+export const deleteItemFromPage = async (
+  { app, browser, screen }: Ui & Pick<TestFixtures, 'screen'>,
+  path: string,
+) => {
+  await app.open(path)
+  await waitForItemInteractivity(browser)
+  await screen.getByRole('button', 'Delete item').tap()
+  await screen
+    .getByRole('alertdialog')
+    .getByRole('button', 'Delete permanently')
+    .tap()
+  await screen.getByRole('button', 'Add item').waitFor()
+}
+
 type InboxServer = typeof import('../../src/lib/items/inbox-server')
 
 /** An item a test created and its fixture removes. */
@@ -30,7 +62,8 @@ export interface OwnedItem {
 /**
  * Removes owned items and any named discard records in one server-side batch
  * through the app's own server functions (cleaning D1, tags, and R2 files
- * without opening every item page in the browser).
+ * without opening every item page in the browser). One failed request does not
+ * stop the others; the first error is thrown once all have settled.
  */
 const removeOwnedItems = async (
   { app, browser }: Ui,
@@ -47,24 +80,27 @@ const removeOwnedItems = async (
   if (ids.length === 0 && discardedLabels.length === 0) {
     return
   }
-  const currentUrl = await browser.url()
-  if (!currentUrl.startsWith(app.baseUrl) || currentUrl.includes('/e2e/')) {
-    await app.open('/')
-  }
+  // A failed test can leave a navigation in flight, a page that blocks scripts
+  // or a dirty form, and none of them can run the cleanup.
+  await openDiscardingDraft({ app, browser }, '/')
   await browser.evaluate(
     async ({ itemIds, labels }) => {
       const modulePath = '/src/lib/items/inbox-server.ts'
       const { deleteInbox, forgetDiscarded, getDiscarded }: InboxServer =
         await import(modulePath)
       const CHUNK = 50
-      for (let i = 0; i < itemIds.length; i += CHUNK) {
-        // biome-ignore lint/performance/noAwaitInLoops: bounded chunked cleanup
-        await deleteInbox({ data: { ids: itemIds.slice(i, i + CHUNK) } })
+      const failures: unknown[] = []
+      const settle = async (requests: Promise<unknown>[]) => {
+        for (const result of await Promise.allSettled(requests)) {
+          if (result.status === 'rejected') {
+            failures.push(result.reason)
+          }
+        }
       }
-      if (labels.length > 0) {
+      const forgetLabels = async () => {
         const wanted = new Set(labels)
         const { entries } = await getDiscarded()
-        await Promise.all(
+        await settle(
           entries
             .filter(
               entry =>
@@ -73,6 +109,18 @@ const removeOwnedItems = async (
             )
             .map(({ id }) => forgetDiscarded({ data: { id } })),
         )
+      }
+      for (let i = 0; i < itemIds.length; i += CHUNK) {
+        // biome-ignore lint/performance/noAwaitInLoops: bounded chunked cleanup
+        await settle([
+          deleteInbox({ data: { ids: itemIds.slice(i, i + CHUNK) } }),
+        ])
+      }
+      if (labels.length > 0) {
+        await settle([forgetLabels()])
+      }
+      if (failures.length > 0) {
+        throw failures[0]
       }
       return null
     },

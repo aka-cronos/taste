@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Browser, WebApp, WebFixtures } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { credentials, expect } from 'e2e'
+import { z } from 'zod'
 import {
   clientEntry,
   holdResponse,
@@ -17,7 +18,7 @@ import {
   expectRevoked,
   listTools,
   mcpClient,
-  mcpClientTest,
+  refreshTokens,
 } from './support/mcp'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
@@ -27,6 +28,11 @@ type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 const READ = 'mcp:read offline_access'
 const WRITE = 'mcp:read mcp:write offline_access'
 const INBOX_LINK = /^Inbox,/u
+
+const refreshedTokenSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+})
 
 async function signIn({ app, browser, screen }: Ui) {
   await app.open('/test-login')
@@ -63,7 +69,7 @@ async function toolNames(app: WebApp, token: string) {
   return names
 }
 
-const agentTest = mcpClientTest.extend<{
+const agentTest = test.extend<{
   firstAgent: McpClient
   otherAgent: McpClient
 }>({
@@ -275,7 +281,7 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
   )
 
   agentTest(
-    'MCP access enforces OAuth scopes and tracks Pending -> Connected -> Disconnected independently',
+    'MCP access enforces OAuth scopes, refreshes tokens, and tracks Pending -> Connected -> Disconnected independently',
     { session: 'owner' },
     async ({ firstAgent, app, browser, otherAgent, screen }) => {
       expect((await listTools(app)).status).toBe(401)
@@ -305,12 +311,26 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
       await expect(row.getByText('Connected')).toBeVisible()
       await expect(row).toContainText('Last used')
 
-      await disconnect({ app, browser, screen }, firstAgent)
       expect(read.refreshToken).toBeTruthy()
       expect(read.expiresAt).toBeGreaterThan(Date.now())
+      const refresh = await refreshTokens(
+        app,
+        firstAgent,
+        read.refreshToken ?? '',
+      )
+      expect(refresh.status).toBe(200)
+      const refreshed = expect(await refresh.json()).toMatchSchema(
+        refreshedTokenSchema,
+      )
+      expect(refreshed.access_token).not.toBe(read.accessToken)
+      expect(await toolNames(app, refreshed.access_token)).toContain(
+        'search_items',
+      )
+
+      await disconnect({ app, browser, screen }, firstAgent)
       await expectRevoked(app, firstAgent, {
-        accessToken: read.accessToken,
-        refreshToken: read.refreshToken ?? '',
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token,
       })
       expect(await toolNames(app, write.accessToken)).toContain('search_items')
       await expect(

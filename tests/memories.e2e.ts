@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { waitForHydration } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
 import { callTool, mcpAccessToken, toolData } from './support/mcp'
-import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
+import { deleteItemFromPage, idOf, ownedInboxWriterTest } from './support/owned'
 import { publishImage } from './support/publish-image'
+import { seedItems } from './support/seed-items'
 
 const MEMORY_TAB = '/inbox/memories'
 const MEMORIES_PAGE = '/memories'
@@ -35,7 +36,7 @@ const profileSchema = z.strictObject({
 
 const test = ownedInboxWriterTest.extend<{
   fixtures: {
-    item: (label: string, status?: 'published' | 'inbox') => Promise<string>
+    item: (label: string, at?: number) => Promise<string>
     label: (label: string) => string
     memory: (
       label: string,
@@ -54,13 +55,18 @@ const test = ownedInboxWriterTest.extend<{
     let time = 1000
     try {
       await use({
-        item: async (name, status = 'published') => {
+        item: async (name, at) => {
           const id = `${tag}-${randomUUID()}`
           time += 1
-          await sql(`INSERT INTO items
-            (id, type, title, note, origin, status, created_at, updated_at, published_at)
-            VALUES ('${id}', 'note', '${label(name)}', 'Synthetic evidence',
-            'agent', '${status}', ${time}, ${time}, ${status === 'published' ? time : 'NULL'})`)
+          await seedItems(app, [
+            {
+              at: at ?? time,
+              id,
+              note: 'Synthetic evidence',
+              origin: 'agent',
+              title: label(name),
+            },
+          ])
           return id
         },
         label,
@@ -219,14 +225,15 @@ describe('Memories review, management, and MCP profile', () => {
         fixtures.item(`Study ${index + 1}`),
       ),
     )
-    await fixtures.item('Unrelated')
+    // Recent, so the picker's first page shows it however full the gallery is.
+    await fixtures.item('Unrelated', Date.now())
     const imageLabel = fixtures.label('Evidence image')
     const imagePath = await publishImage({ app, browser, screen }, imageLabel, {
       height: 320,
       width: 320,
     })
     ownedPaths.push(imagePath)
-    const imageId = imagePath.slice('/items/'.length)
+    const imageId = idOf(imagePath)
     const withThumb = await fixtures.memory(
       'Published with thumbnail',
       'published',
@@ -383,11 +390,7 @@ describe('Memories review, management, and MCP profile', () => {
     )
 
     // Deleting an evidence item removes it from memory evidence without deleting the memory.
-    await app.open(`/items/${removed}`)
-    await waitForItemInteractivity(browser)
-    await screen.getByRole('button', 'Delete item').tap()
-    await screen.getByRole('button', 'Delete permanently').tap()
-    await screen.getByRole('button', 'Add item').waitFor()
+    await deleteItemFromPage({ app, browser, screen }, `/items/${removed}`)
 
     const afterDelete = expect(
       toolData(await callTool(app, read, 'get_taste_profile')),

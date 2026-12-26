@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { waitForHydration } from './support/hydration'
 import { callTool, mcpAccessToken, toolData } from './support/mcp'
 import { file } from './support/media-file'
-import { ownedInboxWriterTest, waitForItemInteractivity } from './support/owned'
+import { deleteItemFromPage, ownedInboxWriterTest } from './support/owned'
 
 const DISCARDED = /discarded/iu
 const MB = 1024 * 1024
@@ -112,11 +112,7 @@ describe('MCP multi-media storage and MP4 byte ranges', {
     expect(read.image?.url).toBe(read.media[0]?.url)
     expect(stored).toEqual(files)
 
-    await app.open(`/items/${item.id}`)
-    await waitForItemInteractivity(browser)
-    await screen.getByRole('button', 'Delete item').tap()
-    await screen.getByRole('button', 'Delete permanently').tap()
-    await screen.getByRole('button', 'Add item').waitFor()
+    await deleteItemFromPage({ app, browser, screen }, `/items/${item.id}`)
     ownedPaths.pop()
 
     const urls = mediaUrls(read)

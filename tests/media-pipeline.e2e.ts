@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser, WebApp } from '@e2e-dev/web'
+import type { Browser, WebApp, WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
+import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { runBackfill, runBackfillBatch } from './support/backfill'
@@ -14,12 +15,16 @@ import {
 } from './support/mcp'
 import { file } from './support/media-file'
 import {
+  deleteItemFromPage,
   idOf,
+  openDiscardingDraft,
   ownedInboxWriterTest,
   ownedTest,
   waitForItemInteractivity,
 } from './support/owned'
 import { publishImage } from './support/publish-image'
+
+type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 
 const LOAD_ORIGINAL = /Load original \(/u
 const MEDIA_REQUESTS = /\/media\/items\//u
@@ -110,6 +115,35 @@ function imageState(browser: Browser, selector: string) {
   }, selector)
 }
 
+/** Checks that clicking the image drop zone opens the file picker. */
+async function expectDropZoneOpensPicker({ app, browser, screen }: Ui) {
+  await app.open('/?add=true')
+  const dialog = screen.getByRole('dialog', 'Add item')
+  await dialog.waitFor()
+  await dialog
+    .getByRole('group', 'Item type')
+    .getByRole('button', 'Image')
+    .tap()
+  const input = browser.locator('input[type="file"]')
+  await input.waitFor({ state: 'attached' })
+  await browser.evaluate(() => {
+    const node = document.querySelector('input[type="file"]')
+    if (!node) {
+      throw new Error('Image file input is missing')
+    }
+    node.addEventListener(
+      'click',
+      () => node.setAttribute('data-picker-opened', 'true'),
+      { once: true },
+    )
+    return true
+  })
+  await dialog.getByRole('button', 'Drop an image here or choose a file').tap()
+  await expect(input).toHaveAttribute('data-picker-opened', 'true')
+  // Choosing Image left the form dirty.
+  await openDiscardingDraft({ app, browser }, '/')
+}
+
 const imageIn = (path: string) => `img[src^="/media/items/${idOf(path)}"]`
 
 async function observeLoad(
@@ -157,8 +191,10 @@ describe('Image variants, placeholders, and backfill', {
   session: 'owner',
 }, () => {
   ownedInboxWriterTest(
-    'generates WebP variants and <=600B placeholders for large PNGs and MCP media, leaves tiny WebP and GIF originals untouched',
+    'opens the file picker from the drop zone, generates WebP variants and <=600B placeholders for large PNGs and MCP media, leaves tiny WebP and GIF originals untouched',
     async ({ app, browser, ownedPaths, screen }) => {
+      await expectDropZoneOpensPicker({ app, browser, screen })
+
       const pngPath = await publishImage(
         { app, browser, screen },
         `Pipeline PNG ${randomUUID().slice(0, 8)}`,
@@ -361,11 +397,7 @@ describe('Image variants, placeholders, and backfill', {
           ),
         ),
       ).toEqual([404, 404, 404])
-      await app.open(path)
-      await waitForItemInteractivity(browser)
-      await screen.getByRole('button', 'Delete item').tap()
-      await screen.getByRole('button', 'Delete permanently').tap()
-      await screen.getByRole('button', 'Add item').waitFor()
+      await deleteItemFromPage({ app, browser, screen }, path)
       ownedPaths.pop()
       expect(
         await browser.evaluate(

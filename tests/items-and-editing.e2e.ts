@@ -5,6 +5,7 @@ import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
 import { waitForEditForm, waitForHydration } from './support/hydration'
 import {
+  deleteItemFromPage,
   ownedInboxWriterTest,
   ownedTest,
   waitForItemInteractivity,
@@ -74,12 +75,32 @@ describe('Items and editing', { session: 'owner' }, () => {
   )
 
   ownedInboxWriterTest(
-    'saving edits closes the form and persists across item page, gallery drawer, inbox drawer, and inbox Edit link',
+    'leaving the item page asks before discarding edits, and saving closes the form and persists across item page, gallery drawer, inbox drawer, and inbox Edit link',
     async ({ app, browser, ownedPaths, screen }) => {
       const ui = { app, browser, screen }
       const label = `Edit flow ${randomUUID().slice(0, 8)}`
       const path = await publishNote(ui, label)
       ownedPaths.push(path)
+
+      // Leaving a dirty item page asks first: keep the draft, then discard it.
+      await app.open(path)
+      await edit(ui)
+      const title = screen.getByRole('textbox', 'Title')
+      const home = screen.getByRole('link', 'Taste', { exact: true })
+      const discard = screen.getByRole('alertdialog', 'Discard changes?')
+      await title.fill(`${label} draft`)
+      await home.tap()
+      await expect(discard).toBeVisible()
+      await discard.getByRole('button', 'Keep editing').tap()
+      await expect(discard).toBeHidden()
+      await expect(browser).toHaveURL(path)
+      await expect(title).toHaveValue(`${label} draft`)
+      await home.tap()
+      await discard.getByRole('button', 'Discard', { exact: true }).tap()
+      await expect(browser).toHaveURL('/')
+      await expect(
+        screen.getByRole('link', label, { exact: true }),
+      ).toBeVisible()
 
       await app.open(path)
       await edit(ui)
@@ -194,15 +215,8 @@ describe('Items and editing', { session: 'owner' }, () => {
       const path = await publishNote({ app, screen }, label)
       ownedPaths.push(path)
 
-      await app.open(path)
-      await waitForItemInteractivity(browser)
-      await screen.getByRole('button', 'Delete item').tap()
-      await screen
-        .getByRole('alertdialog')
-        .getByRole('button', 'Delete permanently')
-        .tap()
+      await deleteItemFromPage({ app, browser, screen }, path)
       await expect(browser).toHaveURL('/')
-      await expect(screen.getByRole('button', 'Add item')).toBeVisible()
       await expect(screen.getByRole('link', label)).toHaveCount(0)
 
       await app.open(path)

@@ -9,20 +9,19 @@ import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
 import { publishImage } from './support/publish-image'
 import { publishNote } from './support/publish-note'
+import { seedItems } from './support/seed-items'
 
 const TAG_COMBOBOX = 'Tags (match all selected)'
 
-const publishNotes = (app: WebApp, prefix: string, notes: string[]) => {
-  const values = notes.map((note, index) => {
-    const position = index + 1
-    const id = `${prefix}-${String(position).padStart(2, '0')}`
-    return `('${id}', 'note', '${id}', '${note}', 'manual', 'published', ${position}, ${position}, ${position})`
-  })
-  return executeLocalSql(
+const publishNotes = (app: WebApp, prefix: string, notes: string[]) =>
+  seedItems(
     app,
-    `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at) VALUES ${values.join(', ')};`,
+    notes.map((note, index) => {
+      const at = index + 1
+      const id = `${prefix}-${String(at).padStart(2, '0')}`
+      return { at, id, note, title: id }
+    }),
   )
-}
 
 const tagFirstNote = (app: WebApp, prefix: string) =>
   executeLocalSql(
@@ -127,6 +126,55 @@ async function cardImageMetrics(browser: Browser, label: string) {
   }, label)
 }
 
+/** The left edge and height-to-width ratio of every visible card image. */
+function galleryImages(browser: Browser) {
+  return browser.evaluate(async () => {
+    const images = [
+      ...document.querySelectorAll<HTMLImageElement>('article img'),
+    ].filter(img => img.getClientRects().length > 0)
+    await Promise.all(
+      images.map(async img => {
+        img.loading = 'eager'
+        await img.decode()
+      }),
+    )
+    return images.map(img => {
+      const { height, width, x } = img.getBoundingClientRect()
+      return { ratio: height / width, x: Math.round(x) }
+    })
+  })
+}
+
+/**
+ * Seeds landscape image cards. The browser gets their files from a route, so
+ * nothing is uploaded: only their place in the gallery matters.
+ */
+async function seedLandscapes(
+  { app, browser }: { app: WebApp; browser: Browser },
+  prefix: string,
+  count: number,
+) {
+  const size = { height: 400, width: 800 }
+  const items = Array.from({ length: count }, (_, index) => {
+    const id = `${prefix}-${index}`
+    return {
+      at: index + 1,
+      description: id,
+      id,
+      image: { ...size, key: `items/${id}` },
+      type: 'image' as const,
+    }
+  })
+  await browser.route(`**/media/items/${prefix}-*`, route =>
+    route.fulfill({
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}"><rect width="100%" height="100%" fill="#0f766e"/></svg>`,
+      contentType: 'image/svg+xml',
+    }),
+  )
+  await seedItems(app, items)
+  return items.map(({ id }) => `/items/${id}`)
+}
+
 const viewports = [
   { columns: 2, width: 390 },
   { columns: 3, width: 700 },
@@ -148,12 +196,23 @@ describe('Gallery filters, masonry, tall images, and drawer', {
       const ink = `${prefix}-000`
       const paper = `${prefix}-001`
       try {
+        await seedItems(app, [
+          {
+            at: 1,
+            id: `${prefix}-a`,
+            note: 'One tag',
+            title: `${prefix} ink only`,
+          },
+          {
+            at: 2,
+            id: `${prefix}-b`,
+            note: 'Two tags',
+            title: `${prefix} both tags`,
+          },
+        ])
         await executeLocalSql(
           app,
-          `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at)
-           VALUES ('${prefix}-a', 'note', '${prefix} ink only', 'One tag', 'manual', 'published', 1, 1, 1),
-                  ('${prefix}-b', 'note', '${prefix} both tags', 'Two tags', 'manual', 'published', 2, 2, 2);
-           INSERT INTO tags (name, normalized_name) VALUES ${tagValues.join(', ')};
+          `INSERT INTO tags (name, normalized_name) VALUES ${tagValues.join(', ')};
            INSERT INTO item_tags (item_id, tag_id)
            SELECT '${prefix}-a', id FROM tags WHERE normalized_name = '${ink}';
            INSERT INTO item_tags (item_id, tag_id)
@@ -398,7 +457,7 @@ describe('Gallery filters, masonry, tall images, and drawer', {
   )
 
   ownedTest(
-    'crops tall card images and link covers to 2:3 centered while keeping shorter cards and detail view uncropped',
+    'crops tall card images and link covers to 2:3 centered in a populated five-column gallery while keeping shorter cards and detail view uncropped',
     async ({ app, browser, ownedPaths, screen }) => {
       const prefix = `Tall-${randomUUID().slice(0, 8)}`
       const spine = `${prefix}-spine`
@@ -428,8 +487,20 @@ describe('Gallery filters, masonry, tall images, and drawer', {
          UPDATE items SET type = 'link', source_url = 'https://example.com/${linkCover}' WHERE description = '${linkCover}';`,
       )
 
+      const surrounding = `${prefix}-card`
+      ownedPaths.push(
+        ...(await seedLandscapes({ app, browser }, surrounding, 14)),
+      )
+
+      await browser.setViewport({ height: 1000, width: 1440 })
       await app.open(`/?q=${prefix}`)
       await waitForHydration(browser, 'input[type="search"]')
+      const images = await galleryImages(browser)
+      expect(images).toHaveLength(17)
+      expect(new Set(images.map(({ x }) => x)).size).toBe(5)
+      for (const { ratio } of images) {
+        expect(ratio).toBeLessThanOrEqual(1.52)
+      }
       for (const label of [spine, linkCover]) {
         // biome-ignore lint/performance/noAwaitInLoops: check each card image in turn
         const metrics = await cardImageMetrics(browser, label)

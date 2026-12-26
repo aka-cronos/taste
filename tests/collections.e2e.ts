@@ -15,6 +15,7 @@ import {
   waitForItemInteractivity,
 } from './support/owned'
 import { publishNote } from './support/publish-note'
+import { seedItems } from './support/seed-items'
 
 const withCollectionFixtures = (base: typeof ownedTest) =>
   base.extend<{
@@ -222,13 +223,14 @@ describe('Private collections', { session: 'owner' }, () => {
       const path = `/collections/${collectionId}`
 
       try {
+        await seedItems(app, [
+          { at: 1, id: alphaId, note: alphaTitle, title: alphaTitle },
+          { at: 2, id: zetaId, note: zetaTitle, title: zetaTitle },
+          { at: 3, id: untitledId, note: 'Untitled evidence' },
+        ])
         await executeLocalSql(
           app,
           `INSERT INTO collections (id, name, created_at) VALUES ('${collectionId}', '${name}', 1);
-           INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at)
-           VALUES ('${alphaId}', 'note', '${alphaTitle}', '${alphaTitle}', 'manual', 'published', 1, 1, 1),
-                  ('${zetaId}', 'note', '${zetaTitle}', '${zetaTitle}', 'manual', 'published', 2, 2, 2),
-                  ('${untitledId}', 'note', NULL, 'Untitled evidence', 'manual', 'published', 3, 3, 3);
            INSERT INTO tags (name, normalized_name) VALUES ('${noteTag}', '${noteTag}');
            INSERT INTO item_tags (item_id, tag_id)
            SELECT '${untitledId}', id FROM tags WHERE normalized_name = '${noteTag}';
@@ -319,15 +321,21 @@ describe('Private collections', { session: 'owner' }, () => {
         await expect(screen.getByRole('link', alphaTitle)).toHaveCount(0)
 
         // Pagination past 48 items.
-        const extra = Array.from({ length: 48 }, (_, index) => {
-          const pos = index + 4
-          return `('${collectionId}-p${pos}', 'note', 'Page item ${pos}', 'Paging note', 'manual', 'published', ${pos}, ${pos}, ${pos})`
-        })
+        await seedItems(
+          app,
+          Array.from({ length: 48 }, (_, index) => {
+            const at = index + 4
+            return {
+              at,
+              id: `${collectionId}-p${at}`,
+              note: 'Paging note',
+              title: `Page item ${at}`,
+            }
+          }),
+        )
         await executeLocalSql(
           app,
-          `INSERT INTO items (id, type, title, note, origin, status, created_at, updated_at, published_at)
-           VALUES ${extra.join(', ')};
-           INSERT INTO collection_items (collection_id, item_id, added_at)
+          `INSERT INTO collection_items (collection_id, item_id, added_at)
            SELECT '${collectionId}', id, published_at + 1000 FROM items WHERE id GLOB '${collectionId}-p*';`,
         )
         await app.open(path)
