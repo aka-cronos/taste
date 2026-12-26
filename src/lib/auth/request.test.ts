@@ -19,6 +19,23 @@ async function signedInCookie() {
   return cookieHeader(await auth.signInWithGoogle())
 }
 
+// First, while this file's isolate has not checked the auth tables yet.
+it('resolves to no owner without a session cookie, leaving auth alone', async () => {
+  const prepare = vi.spyOn(auth.db, 'prepare')
+  const batch = vi.spyOn(auth.db, 'batch')
+  // Building Better Auth reads the secret first.
+  const secret = vi.fn(() => auth.env.BETTER_AUTH_SECRET)
+  worker.env = Object.defineProperty({ ...auth.env }, 'BETTER_AUTH_SECRET', {
+    enumerable: true,
+    get: secret,
+  })
+  expect(await ownerFromHeaders(new Headers())).toBeNull()
+  expect(await ownerFromHeaders(withCookie('theme=dark'))).toBeNull()
+  expect(prepare).not.toHaveBeenCalled()
+  expect(batch).not.toHaveBeenCalled()
+  expect(secret).not.toHaveBeenCalled()
+})
+
 it('recognises the owner behind a valid session cookie', async () => {
   const owner = await ownerFromHeaders(withCookie(await signedInCookie()))
   expect(owner).toEqual({ email: TEST_OWNER, image: null, name: 'Someone' })

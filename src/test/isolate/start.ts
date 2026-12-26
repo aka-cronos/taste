@@ -8,14 +8,17 @@ import { createAuthOptions } from '@/lib/auth/options'
 import { TEST_AUTH_ENV } from '@/test/auth'
 import { CANCEL_HEADER } from '@/test/isolate/cancel-header'
 
-const ROOT = join(import.meta.dirname, '../../..')
+export const ROOT = join(import.meta.dirname, '../../..')
 const AUTH_ENV = {
   ...TEST_AUTH_ENV,
   BETTER_AUTH_URL: 'https://taste.example.com',
 }
 
-/** Builds the Worker into `dist/`, as `pnpm build` does for a deploy. */
-export async function buildWorker() {
+/**
+ * Global setup: builds the Worker into `dist/` once for every test file, as
+ * `pnpm build` does for a deploy.
+ */
+export async function setup() {
   if (
     process.env.ISOLATE_USE_EXISTING_DIST === '1' &&
     existsSync(join(ROOT, 'dist/server/wrangler.json'))
@@ -52,7 +55,10 @@ export async function startColdIsolate() {
   const auth = await getMigrations(createAuthOptions({ ...AUTH_ENV, DB }))
   await auth.runMigrations()
 
-  const status = async (path: string, init?: { method: string }) => {
+  const status = async (
+    path: string,
+    init?: { headers?: Record<string, string>; method?: string },
+  ) => {
     const response = await server.fetch(path, init)
     await response.arrayBuffer()
     return response.status
@@ -60,12 +66,18 @@ export async function startColdIsolate() {
   return {
     [Symbol.asyncDispose]: () => server.close(),
     /** Starts a request and cancels it after some event-loop turns. */
-    cancel: async (path: string, turns: number) => {
+    cancel: async (
+      path: string,
+      turns: number,
+      headers: Record<string, string>,
+    ) => {
       const response = await server.fetch(path, {
-        headers: { [CANCEL_HEADER]: String(turns) },
+        headers: { ...headers, [CANCEL_HEADER]: String(turns) },
       })
       return response.text()
     },
+    /** The HTML of a page, as a visitor without cookies gets it. */
+    html: async (path: string) => (await server.fetch(path)).text(),
     /** The status of a request's complete answer. */
     status,
   }

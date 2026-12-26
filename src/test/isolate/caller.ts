@@ -25,7 +25,9 @@ export default {
       return env.APP.fetch(request)
     }
     const controller = new AbortController()
+    const cookie = request.headers.get('cookie')
     const outcome = env.APP.fetch(request.url, {
+      headers: cookie ? { cookie } : undefined,
       signal: controller.signal,
     }).then(
       () => 'answered',
