@@ -177,6 +177,25 @@ describe('in the detail', () => {
     expect(current()).toEqual(['1 of 3'])
   })
 
+  it('keeps the arrows beside the dots, not over the files', async () => {
+    await renderWithRouter(<ItemDetail item={post} published />)
+    // jsdom has no layout: the e2e flow checks that nothing covers a clip.
+    const row = screen.getByRole('button', { name: 'Next slide' }).parentElement
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map(
+        button => button.getAttribute('aria-label') ?? button.textContent,
+      ),
+    ).toEqual([
+      'Previous slide',
+      'Show file 1',
+      'Show file 2',
+      'Show file 3',
+      'Next slide',
+    ])
+    expect(row?.querySelector('img, video')).toBeNull()
+    expect(row?.querySelector('.absolute')).toBeNull()
+  })
+
   it('moves with the arrow keys from a clip, and keeps the focus', async () => {
     await renderWithRouter(<ItemDetail item={post} published />)
     const clipButton = screen.getByRole('button', {

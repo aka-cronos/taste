@@ -40,6 +40,16 @@ const tallClip: Media = {
   type: 'video/mp4',
   width: 16,
 }
+// Wider than a phone, so its box fills the carousel from side to side.
+const wideClip: Media = {
+  bytes: Buffer.from(
+    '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',
+    'base64',
+  ),
+  height: 720,
+  type: 'video/mp4',
+  width: 1280,
+}
 const animatedGif: Media = {
   bytes: Buffer.from(
     'R0lGODlhYABAAIEAAP///+aKNAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQALgAAACwAAAAAYABAAAAIzwADCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypy5EoDNmwBoisTJE6fOjj2D2vyZUajRoUQpHl2aVOLSp00hPmUateFUqFUVXp2aNeFWrF0NfqUaluBYsGUDnCWbdu3RtAPdGoUrUK5Qumrt9sSrdy/fvkj/AsZbF3BOwnn1Io5rdzFjuY4fn41sdjLlglsvI+SqWavfzqBDix5NurTp06hTq17NurXr17Bjy55NuzbogAAh+QQBLgACACwAAAAAYABAAIH///85X7IAAAAAAAAIzwADCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJcyOAmzgB1AyZs2fOnRx9Cr0JFOPQo0SLTkTKVGlEplCdPoTaVCpDqlGtJsRKVStCrlm9FgRbVexAsmHNoi2rdu1Rs2fdDoUrUO5cunaF0g2Q1+devn2T7g0sGC/hv3X7Io4rdzFjt44fk41McC1lg1wvf02r+aDezqBDix5NurTp06hTq17NurXr17Bjy55Nu7bKgAA7',
@@ -211,6 +221,71 @@ function swipeLeft(browser: Browser, selector: string, height = 0.5) {
     },
     [selector, height] as const,
   )
+}
+
+/** Waits until the clip stops moving with its slide or its drawer. */
+const settled = (browser: Browser, selector: string) =>
+  expect
+    .poll(() =>
+      browser.evaluate(async query => {
+        const place = () => {
+          const box = document.querySelector(query)?.getBoundingClientRect()
+          return box && `${box.x} ${box.y}`
+        }
+        const before = place()
+        await new Promise(resolve => {
+          setTimeout(resolve, 100)
+        })
+        return before !== undefined && place() === before
+      }, selector),
+    )
+    .toBe(true)
+
+/** What a tap would hit, other than the clip's button, across its picture. */
+const coveredBy = (browser: Browser, selector: string) =>
+  browser.evaluate(query => {
+    const clip = document.querySelector(query)
+    const button = clip?.parentElement?.querySelector('button')
+    if (!(clip && button)) {
+      return ['no clip']
+    }
+    const box = clip.getBoundingClientRect()
+    const steps = Array.from({ length: 21 }, (_, step) => 0.02 + step * 0.048)
+    const hits = steps.flatMap(x =>
+      steps.map(y =>
+        document.elementFromPoint(
+          box.x + box.width * x,
+          box.y + box.height * y,
+        ),
+      ),
+    )
+    return [...new Set(hits)]
+      .filter(hit => !(hit && button.contains(hit)))
+      .map(hit => hit?.outerHTML.slice(0, 120) ?? 'nothing')
+  }, selector)
+
+/**
+ * Drags with the pointer, so it starts on whatever is on top there. `start` and
+ * `end` are parts of the width of the picture.
+ */
+async function dragFrom(
+  browser: Browser,
+  selector: string,
+  start: number,
+  end: number,
+) {
+  const box = await browser.locator(selector).boundingBox()
+  if (!box) {
+    throw new Error('Missing clip')
+  }
+  const x = box.x + box.width * start
+  const y = box.y + box.height / 2
+  const distance = box.width * (end - start)
+  await browser.mouse.move(x, y)
+  await browser.mouse.down()
+  await browser.mouse.move(x + distance * 0.4, y)
+  await browser.mouse.move(x + distance, y)
+  await browser.mouse.up()
 }
 
 async function expectAnimation(image: Locator) {
@@ -423,6 +498,58 @@ describe('Item galleries', { session: 'owner' }, () => {
       await selected(carousel, 1)
       await expect(play).toBeVisible()
       await expectPaused(browser, 'main video')
+    },
+  )
+
+  ownedInboxWriterTest(
+    'leaves a wide clip clear in every view and moves from its edges',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const files = [wideClip, wideClip, lastImage] as const
+      const published = await seedGallery(
+        { app, ownedPaths },
+        'Wide clip',
+        files,
+      )
+      const inbox = await seedGallery(
+        { app, ownedPaths },
+        'Wide inbox clip',
+        files,
+        { status: 'inbox' },
+      )
+      const views = [
+        ['/', published.path, '[role="dialog"]'],
+        [published.path, null, 'main'],
+        ['/inbox', inbox.path, '[role="dialog"]'],
+      ] as const
+      const carousel = screen.getByRole('region', 'Files')
+      for (const width of [390, 1280]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one browser walks the views in order
+        await browser.setViewport({ width, height: 844 })
+        for (const [start, link, view] of views) {
+          // biome-ignore lint/performance/noAwaitInLoops: one browser walks the views in order
+          await app.open(start)
+          if (link) {
+            await waitForHydration(browser, `a[href="${link}"]`)
+            await browser.locator(`a[href="${link}"]`).first().tap()
+          }
+          await waitForHydration(browser, `${view} [aria-label="Files"]`)
+          await expect(carousel.getByRole('button', 'Next slide')).toBeEnabled()
+          const first = `${view} [aria-label="1 of 3"] video`
+          const second = `${view} [aria-label="2 of 3"] video`
+          await verifyPlayback(browser, first)
+          await settled(browser, first)
+          expect(await coveredBy(browser, first)).toEqual([])
+          await dragFrom(browser, first, 0.945, 0.345)
+          await selected(carousel, 2)
+          // Both arrows are enabled here.
+          await verifyPlayback(browser, second)
+          await settled(browser, second)
+          expect(await coveredBy(browser, second)).toEqual([])
+          await dragFrom(browser, second, 0.055, 0.655)
+          await selected(carousel, 1)
+          await verifyPlayback(browser, first)
+        }
+      }
     },
   )
 
