@@ -62,31 +62,53 @@ async function partToServe(
   return part && { part, size: stored.size }
 }
 
+/** The headers that describe a stored file, whatever the status. */
+function fileHeaders(object: R2Object, visibility: keyof typeof CACHE_CONTROL) {
+  const headers = new Headers()
+  object.writeHttpMetadata(headers)
+  headers.set('accept-ranges', 'bytes')
+  headers.set('etag', object.httpEtag)
+  headers.set('cache-control', CACHE_CONTROL[visibility])
+  // Stored files come from the web. Never let one run as a page on this
+  // origin (an SVG with a script, an HTML file with an image extension).
+  headers.set('content-security-policy', "default-src 'none'; sandbox")
+  headers.set('x-content-type-options', 'nosniff')
+  return headers
+}
+
 /** Headers that ask for the file only if it is still the one the client knows. */
 const PRECONDITIONS = ['if-match', 'if-unmodified-since']
 
 /**
  * Why R2 left the body out: 412 when a precondition failed, which HTTP checks
  * first, or 304 when the client's copy is current. R2 does not say which, so
- * this asks it again about the preconditions alone.
+ * this asks it again about the preconditions alone. The file can change in
+ * between, so the status comes with the object it is about: null when the file
+ * is gone, `changed` when only a new read of everything can tell.
  */
-async function skippedStatus(
+async function whySkipped(
   bucket: ServeMediaOptions['bucket'],
   key: string,
   headers: Headers,
-) {
+  skipped: R2Object,
+): Promise<{ object: R2Object; status: 304 | 412 } | 'changed' | null> {
   const onlyIf = new Headers(
     [...headers].filter(([name]) => PRECONDITIONS.includes(name)),
   )
   if ([...onlyIf].length === 0) {
-    return 304
+    return { object: skipped, status: 304 }
   }
   const object = await bucket.get(key, { onlyIf })
-  if (object && 'body' in object) {
-    await object.body.cancel()
-    return 304
+  if (!object) {
+    return null
   }
-  return 412
+  if (!('body' in object)) {
+    return { object, status: 412 }
+  }
+  await object.body.cancel()
+  return object.version === skipped.version
+    ? { object, status: 304 }
+    : 'changed'
 }
 
 /**
@@ -95,13 +117,10 @@ async function skippedStatus(
  * public; files of inbox items are visible to the owner only, and a key no
  * item points at is not served at all.
  */
-export async function serveMedia({
-  bucket,
-  db,
-  isOwner,
-  key,
-  request,
-}: ServeMediaOptions) {
+export async function serveMedia(
+  options: ServeMediaOptions,
+): Promise<Response> {
+  const { bucket, db, isOwner, key, request } = options
   const visibility = key
     ? await publicItems(db).mediaVisibility(key)
     : 'missing'
@@ -120,20 +139,19 @@ export async function serveMedia({
     return notFound()
   }
 
-  const headers = new Headers()
-  object.writeHttpMetadata(headers)
-  headers.set('accept-ranges', 'bytes')
-  headers.set('etag', object.httpEtag)
-  headers.set('cache-control', CACHE_CONTROL[visibility])
-  // Stored files come from the web. Never let one run as a page on this
-  // origin (an SVG with a script, an HTML file with an image extension).
-  headers.set('content-security-policy', "default-src 'none'; sandbox")
-  headers.set('x-content-type-options', 'nosniff')
-
   if (!('body' in object)) {
-    const status = await skippedStatus(bucket, key, request.headers)
-    return new Response(null, { headers, status })
+    const answer = await whySkipped(bucket, key, request.headers, object)
+    if (answer === 'changed') {
+      return serveMedia(options)
+    }
+    return answer
+      ? new Response(null, {
+          headers: fileHeaders(answer.object, visibility),
+          status: answer.status,
+        })
+      : notFound()
   }
+  const headers = fileHeaders(object, visibility)
   if (!cut) {
     return new Response(object.body, { headers })
   }
