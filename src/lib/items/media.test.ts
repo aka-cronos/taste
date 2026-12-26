@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { serveMedia } from '@/lib/items/media'
 import type { fakeBucket } from '@/test/items'
-import { addItem, createTestStore, FAKE_ETAG } from '@/test/items'
+import {
+  addItem,
+  createTestStore,
+  FAKE_ETAG,
+  FAKE_UPLOADED,
+} from '@/test/items'
 
+let test: ReturnType<typeof createTestStore>
 let db: D1Database
 let bucket: ReturnType<typeof fakeBucket>
 let pub: string
@@ -10,6 +16,9 @@ let inbox: string
 let gone: string
 
 const ETAG = `"${FAKE_ETAG}"`
+const DAY = 24 * 60 * 60 * 1000
+const BEFORE = new Date(FAKE_UPLOADED.getTime() - DAY).toUTCString()
+const AFTER = new Date(FAKE_UPLOADED.getTime() + DAY).toUTCString()
 
 function serve(key: string, isOwner = false, headers?: HeadersInit) {
   return serveMedia({
@@ -26,7 +35,7 @@ const keyOf = (url: string | undefined) =>
   decodeURIComponent(url?.replace('/media/', '') ?? '')
 
 beforeEach(async () => {
-  const test = createTestStore()
+  test = createTestStore()
   ;({ bucket, db } = test)
   const save = async (status: 'inbox' | 'published') =>
     keyOf((await addItem(test.store, { status, type: 'image' })).image?.url)
@@ -38,21 +47,77 @@ beforeEach(async () => {
 })
 
 describe('serveMedia', () => {
-  it('serves published files without caching so hiding takes effect', async () => {
+  it('lets browsers keep published files but ask each time, so hiding takes effect', async () => {
     const response = await serve(pub)
     expect(response.status).toBe(200)
     expect(await response.text()).toBe(`bytes of ${pub}`)
-    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(response.headers.get('cache-control')).toBe('private, no-cache')
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('etag')).toBe(ETAG)
     expect(response.headers.get('content-security-policy')).toContain('sandbox')
   })
 
-  it('answers a matching If-None-Match with 304', async () => {
-    const response = await serve(pub, false, {
-      'if-none-match': ETAG,
-    })
-    expect(response.status).toBe(304)
+  it.each<[string, Record<string, string>]>([
+    ['If-None-Match', { 'if-none-match': ETAG }],
+    ['If-Modified-Since', { 'if-modified-since': AFTER }],
+    [
+      'If-None-Match when If-Match holds',
+      { 'if-match': ETAG, 'if-none-match': ETAG },
+    ],
+    [
+      'If-None-Match when If-Unmodified-Since holds',
+      { 'if-none-match': ETAG, 'if-unmodified-since': AFTER },
+    ],
+  ])('answers 304 to %s', async (_, headers) => {
+    for (const range of [null, 'bytes=0-4']) {
+      // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+      const response = await serve(pub, false, {
+        ...headers,
+        ...(range && { range }),
+      })
+      expect(response.status).toBe(304)
+      expect(await response.text()).toBe('')
+      expect(response.headers.get('cache-control')).toBe('private, no-cache')
+      expect(response.headers.get('etag')).toBe(ETAG)
+    }
+  })
+
+  it.each<[string, Record<string, string>]>([
+    ['If-Match', { 'if-match': '"old"' }],
+    ['If-Unmodified-Since', { 'if-unmodified-since': BEFORE }],
+    [
+      'If-Match even when If-None-Match matches',
+      { 'if-match': '"old"', 'if-none-match': ETAG },
+    ],
+  ])('answers 412 to a failed %s', async (_, headers) => {
+    for (const range of [null, 'bytes=0-4', 'bytes=9999-']) {
+      // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+      const response = await serve(pub, false, {
+        ...headers,
+        ...(range && { range }),
+      })
+      expect(response.status).toBe(412)
+      expect(await response.text()).toBe('')
+    }
+  })
+
+  it.each<[string, Record<string, string>]>([
+    ['If-Match', { 'if-match': ETAG }],
+    ['If-Unmodified-Since', { 'if-unmodified-since': AFTER }],
+    ['If-Modified-Since', { 'if-modified-since': BEFORE }],
+  ])('serves the file when %s holds', async (_, headers) => {
+    expect((await serve(pub, false, headers)).status).toBe(200)
+    const part = await serve(pub, false, { ...headers, range: 'bytes=0-4' })
+    expect(part.status).toBe(206)
+  })
+
+  it('answers 404 to a copy kept from before the item was hidden', async () => {
+    await test.store.setStatus([pub.replace('items/', '')], 'inbox')
+    const known = { 'if-none-match': ETAG }
+    expect((await serve(pub, false, known)).status).toBe(404)
+    const owner = await serve(pub, true, known)
+    expect(owner.status).toBe(304)
+    expect(owner.headers.get('cache-control')).toBe('private, no-store')
   })
 
   it('hides inbox files from visitors', async () => {
@@ -109,7 +174,7 @@ describe('serveMedia', () => {
         String(expected.length),
       )
       expect(response.headers.get('accept-ranges')).toBe('bytes')
-      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      expect(response.headers.get('cache-control')).toBe('private, no-cache')
     })
 
     it.each(['bytes=9999-', 'bytes=-0'])('answers 416 to %s', async value => {

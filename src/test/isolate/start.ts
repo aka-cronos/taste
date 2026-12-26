@@ -46,7 +46,7 @@ export async function startColdIsolate() {
     ],
   })
   await server.listen()
-  const worker = server.getWorker<{ DB: D1Database }>('taste')
+  const worker = server.getWorker<{ BUCKET: R2Bucket; DB: D1Database }>('taste')
   await worker.applyD1Migrations('DB')
   const { DB } = await worker.getEnv()
   const auth = await getMigrations(createAuthOptions({ ...AUTH_ENV, DB }))
@@ -65,6 +65,29 @@ export async function startColdIsolate() {
         headers: { [CANCEL_HEADER]: String(turns) },
       })
       return response.text()
+    },
+    /** A complete answer, for tests that look past its status. */
+    fetch: async (path: string, init?: { headers: Record<string, string> }) => {
+      const response = await server.fetch(path, init)
+      return {
+        body: await response.text(),
+        headers: response.headers,
+        status: response.status,
+      }
+    },
+    /** Adds an item with one image straight to the database and the bucket. */
+    addImage: async (id: string, itemStatus: 'inbox' | 'published') => {
+      const { BUCKET } = await worker.getEnv()
+      const key = `items/${id}`
+      await BUCKET.put(key, 'image bytes', {
+        httpMetadata: { contentType: 'image/png' },
+      })
+      await DB.prepare(`INSERT INTO items (id, type, description, origin,
+        status, image_key, created_at, updated_at, published_at)
+        VALUES (?1, 'image', '', 'manual', ?2, ?3, 1, 1, 1)`)
+        .bind(id, itemStatus, key)
+        .run()
+      return `/media/${key}`
     },
     /** The status of a request's complete answer. */
     status,

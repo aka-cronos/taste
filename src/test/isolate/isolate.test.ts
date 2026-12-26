@@ -57,3 +57,54 @@ describe('requests that share an isolate', () => {
     expect(pages).toEqual(pages.map(() => HEALTHY))
   }, 30_000)
 })
+
+const HASHED_ASSET = /\/assets\/[^"]+\.js/u
+
+describe('what browsers may keep', () => {
+  it('is hashed assets forever, and nothing else', async () => {
+    await using isolate = await startColdIsolate()
+    const page = await isolate.fetch('/')
+    const asset = HASHED_ASSET.exec(page.body)?.[0] ?? 'no asset in the page'
+    const cacheControl = async (path: string) =>
+      (await isolate.fetch(path)).headers.get('cache-control') ?? ''
+    expect(await cacheControl(asset)).toBe(
+      'public, max-age=31536000, immutable',
+    )
+    expect(page.headers.get('cache-control') ?? '').not.toContain('immutable')
+    expect(await cacheControl('/assets/missing.js')).not.toContain('immutable')
+    expect(await cacheControl('/media/items/missing')).toBe('no-store')
+  }, 30_000)
+
+  // The unit tests fake how R2 reads these headers; this is R2's own code.
+  it('is a published file it asks about, by the rules of HTTP', async () => {
+    await using isolate = await startColdIsolate()
+    const path = await isolate.addImage('kept', 'published')
+    const { headers } = await isolate.fetch(path)
+    expect(headers.get('cache-control')).toBe('private, no-cache')
+    const etag = headers.get('etag') ?? ''
+    const past = 'Thu, 01 Jan 2015 00:00:00 GMT'
+    const future = 'Fri, 01 Jan 2100 00:00:00 GMT'
+    const answer = async (init: Record<string, string>) =>
+      (await isolate.fetch(path, { headers: init })).status
+    const cases: [Record<string, string>, number, number][] = [
+      [{ 'if-none-match': etag }, 304, 304],
+      [{ 'if-none-match': `"old", ${etag}` }, 304, 304],
+      [{ 'if-modified-since': future }, 304, 304],
+      [{ 'if-match': '"old"' }, 412, 412],
+      [{ 'if-unmodified-since': past }, 412, 412],
+      [{ 'if-match': '"old"', 'if-none-match': etag }, 412, 412],
+      [{ 'if-match': etag, 'if-none-match': etag }, 304, 304],
+      [{ 'if-match': etag, 'if-unmodified-since': past }, 200, 206],
+      [{ 'if-match': '*' }, 200, 206],
+    ]
+    for (const [conditions, whole, part] of cases) {
+      const ranged = { ...conditions, range: 'bytes=0-4' }
+      // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+      const got = [await answer(conditions), await answer(ranged)]
+      expect({ conditions, got }).toEqual({ conditions, got: [whole, part] })
+    }
+    expect(
+      await isolate.fetch(await isolate.addImage('hidden', 'inbox')),
+    ).toMatchObject({ status: 404 })
+  }, 30_000)
+})

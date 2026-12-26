@@ -12,6 +12,9 @@ import { createTestD1 } from '@/test/d1'
 /** The ETag of every object in a `fakeBucket`. */
 export const FAKE_ETAG = 'fake-etag'
 
+/** When every object in a `fakeBucket` was stored. */
+export const FAKE_UPLOADED = new Date('2026-01-02T00:00:00Z')
+
 function fakeObject(
   key: string,
   bytes: Uint8Array | ArrayBuffer,
@@ -25,7 +28,7 @@ function fakeObject(
     key,
     size: bytes.byteLength,
     storageClass: 'Standard',
-    uploaded: new Date(0),
+    uploaded: FAKE_UPLOADED,
     version: '1',
     writeHttpMetadata: headers => {
       if (contentType) {
@@ -69,8 +72,26 @@ function partOf(bytes: Uint8Array | ArrayBuffer, range: R2GetOptions['range']) {
 }
 
 /**
+ * Whether an object meets the conditional headers of a request. As in R2, an
+ * ETag header makes the date header of its pair irrelevant.
+ */
+function meets(headers: Headers, { httpEtag, uploaded }: R2Object) {
+  const match = headers.get('if-match')
+  const noneMatch = headers.get('if-none-match')
+  const unmodifiedSince = headers.get('if-unmodified-since')
+  const modifiedSince = headers.get('if-modified-since')
+  const current = match
+    ? match === httpEtag
+    : !unmodifiedSince || uploaded <= new Date(unmodifiedSince)
+  const changed = noneMatch
+    ? noneMatch !== httpEtag
+    : !modifiedSince || uploaded > new Date(modifiedSince)
+  return current && changed
+}
+
+/**
  * Just enough of R2 to store, read and delete objects. Like R2, `get` leaves
- * the body out when the `If-None-Match` in `onlyIf` has the object's ETag, and
+ * the body out when the object does not meet the headers in `onlyIf`, and
  * reads only the `range` asked for, given as an offset and a length.
  */
 export function fakeBucket() {
@@ -93,11 +114,9 @@ export function fakeBucket() {
       return Promise.resolve(null)
     }
     const object = fakeObject(key, bytes, types.get(key))
-    const unchanged =
-      onlyIf instanceof Headers &&
-      onlyIf.get('if-none-match') === object.httpEtag
+    const skipped = onlyIf instanceof Headers && !meets(onlyIf, object)
     return Promise.resolve(
-      unchanged ? object : fakeObjectBody(object, partOf(bytes, range)),
+      skipped ? object : fakeObjectBody(object, partOf(bytes, range)),
     )
   }
   return {
