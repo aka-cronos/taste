@@ -7,10 +7,10 @@ import { defineConfig } from 'vitest/config'
 // `src/components/ui`: a missing one loads a second copy of Base UI, and the
 // two do not share context.
 const BUNDLED_DEPENDENCIES = [
-  '@base-ui/react',
   '@base-ui/react/alert-dialog',
   '@base-ui/react/button',
   '@base-ui/react/checkbox',
+  '@base-ui/react/combobox',
   '@base-ui/react/drawer',
   '@base-ui/react/input',
   '@base-ui/react/merge-props',

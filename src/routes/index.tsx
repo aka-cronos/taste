@@ -4,12 +4,12 @@ import { z } from 'zod'
 import { AddItem } from '@/components/gallery/add-item'
 import { GalleryFilters } from '@/components/gallery/gallery-filters'
 import { GalleryGrid } from '@/components/gallery/gallery-grid'
-import { ItemDrawer } from '@/components/gallery/item-drawer'
 import {
   itemPanelSearchSchema,
   prefetchPanelItem,
   useItemPanel,
 } from '@/components/gallery/item-panel'
+import { LazyItemDrawer } from '@/components/gallery/lazy-item-drawer'
 import { settingsSearchSchema } from '@/components/settings/settings-panel'
 import { useOwner } from '@/lib/auth/use-owner'
 import { galleryFiltersSchema } from '@/lib/items/search'
@@ -36,6 +36,10 @@ function galleryLoaderDeps({ search }: { search: GallerySearch }) {
 export const Route = createFileRoute('/')({
   component: GalleryPage,
   loader: async ({ deps, context }) => {
+    if (deps.item) {
+      // Links preload on intent, so the code comes before the card is pressed.
+      LazyItemDrawer.preload()
+    }
     await Promise.all([
       context.queryClient.ensureInfiniteQueryData({
         ...galleryQuery(deps.filters),
@@ -93,7 +97,7 @@ function GalleryPage() {
         filtered={Boolean(filters.q || filters.type || filters.tags?.length)}
         query={galleryQuery(filters)}
       />
-      <ItemDrawer />
+      <LazyItemDrawer needed={Boolean(panel.item)} />
     </main>
   )
 }

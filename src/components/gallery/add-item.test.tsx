@@ -6,8 +6,8 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AddItem } from '@/components/gallery/add-item'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { AddItem, LazyAddItemDrawer } from '@/components/gallery/add-item'
 import { addManualItem } from '@/lib/items/add'
 import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
@@ -31,6 +31,8 @@ const saved = {
     type: 'image',
   }),
 }
+// As once the page has gone idle.
+beforeAll(LazyAddItemDrawer.preload)
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(URL, 'createObjectURL').mockImplementation(

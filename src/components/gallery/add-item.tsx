@@ -1,57 +1,34 @@
-import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
-import { useAppForm } from '@/components/forms/app-form'
-import {
-  DiscardChangesDialog,
-  useDiscardGuard,
-} from '@/components/gallery/discard-changes'
-import { GalleryDrawer } from '@/components/gallery/gallery-drawer'
+import type { PastedItem } from '@/components/gallery/add-item-drawer'
+import { lazyPanel } from '@/components/lazy-panel'
 import { Button } from '@/components/ui/button'
-import { FieldSet } from '@/components/ui/field'
-import { addManualItem } from '@/lib/items/add'
-import type { ItemFormValues } from '@/lib/items/intake-schema'
-import {
-  GENERIC_SAVE_ERROR,
-  IMAGE_TYPES,
-  isAllowedImageFile,
-  itemFormSchema,
-} from '@/lib/items/intake-schema'
 import { safeHttpUrl } from '@/lib/items/model'
 
-const defaultValues: ItemFormValues = {
-  description: '',
-  image: undefined,
-  note: '',
-  sourceUrl: '',
-  tags: '',
-  type: 'link',
-}
-function ImagePreview({ file }: { file: File | undefined }) {
-  const [source, setSource] = useState<string>()
-  useEffect(() => {
-    if (!(file && isAllowedImageFile(file))) {
-      setSource(undefined)
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setSource(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
-  return source ? (
-    <img
-      alt='Selected upload preview'
-      className='h-64 max-w-full rounded-md object-contain'
-      height={256}
-      src={source}
-      width={512}
-    />
-  ) : null
+export const LazyAddItemDrawer = lazyPanel(
+  async () =>
+    (await import('@/components/gallery/add-item-drawer')).AddItemDrawer,
+)
+
+/** What a paste outside a text field holds, or null when it adds nothing. */
+function pastedItem(event: ClipboardEvent): PastedItem | null {
+  if (
+    event.target instanceof HTMLElement &&
+    event.target.closest('input, textarea, [contenteditable="true"]')
+  ) {
+    return null
+  }
+  const [file] = Array.from(event.clipboardData?.files ?? [])
+  if (file) {
+    return { file, type: 'image' }
+  }
+  const text = event.clipboardData?.getData('text/plain').trim()
+  return text ? { text, type: safeHttpUrl(text) ? 'link' : 'note' } : null
 }
 
 /**
  * The owner's "Add item" button and its form, which opens in a drawer.
- * Pasting an image, link or note anywhere on the page opens it pre-filled.
+ * Pasting an image, link or note anywhere on the page opens it pre-filled,
+ * even before the form's code has loaded.
  * Pass `open` and `onOpenChange` to control the drawer, e.g. from the URL.
  */
 export function AddItem({
@@ -64,6 +41,7 @@ export function AddItem({
   tags?: string[]
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const [pasted, setPasted] = useState<PastedItem>()
   const open = controlledOpen ?? uncontrolledOpen
   const setOpen = useCallback(
     (next: boolean, options?: { ignoreBlocker?: boolean }) => {
@@ -74,244 +52,41 @@ export function AddItem({
     },
     [onOpenChange, open],
   )
-  const [confirmClose, setConfirmClose] = useState(false)
-  const mutation = useMutation({
-    mutationFn: (value: ItemFormValues) => {
-      const data = new FormData()
-      for (const [key, entry] of Object.entries(value)) {
-        if (entry !== undefined) {
-          data.set(key, entry)
-        }
-      }
-      return addManualItem({ data })
-    },
-    onSuccess: result => {
-      if ('fieldErrors' in result) {
-        return
-      }
-      const duplicateMessage =
-        result.item.status === 'inbox'
-          ? 'Already in your inbox. New tags merged.'
-          : 'Already saved. New tags merged.'
-      toast.success(
-        result.duplicate ? duplicateMessage : 'Published to your gallery.',
-      )
-    },
-  })
-  const message = mutation.error
-    ? mutation.error.message || GENERIC_SAVE_ERROR
-    : ''
-  const form = useAppForm({
-    defaultValues,
-    onSubmit: () => {
-      form.reset()
-      setOpen(false, { ignoreBlocker: true })
-    },
-    validators: {
-      onBlur: itemFormSchema,
-      onSubmit: itemFormSchema,
-      onSubmitAsync: async ({ value }) => {
-        const result = await mutation.mutateAsync(value)
-        return 'fieldErrors' in result
-          ? { fields: result.fieldErrors }
-          : undefined
-      },
-    },
-  })
-  const guard = useDiscardGuard({
-    enabled: open,
-    isBusy: () => form.state.isSubmitting,
-    isDirty: () => form.state.isDirty,
-  })
-  function discard() {
-    form.reset()
-    mutation.reset()
-  }
-  const changeType = useCallback(
-    (type: ItemFormValues['type']) => {
-      form.setFieldValue('type', type)
-      form.resetField('sourceUrl')
-      form.resetField('note')
-      form.resetField('image')
-      mutation.reset()
-    },
-    [form, mutation.reset],
-  )
-  const chooseImage = useCallback(
-    (file: File) => {
-      setOpen(true)
-      if (form.state.values.type !== 'image') {
-        changeType('image')
-      }
-      form.setFieldValue('image', file)
-      form.setFieldMeta('image', meta => ({
-        ...meta,
-        isBlurred: true,
-        isTouched: true,
-      }))
-      form.validateField('image', 'blur')
-    },
-    [form, changeType, setOpen],
-  )
   useEffect(() => {
     function paste(event: ClipboardEvent) {
-      if (form.state.isSubmitting) {
-        return
-      }
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest('input, textarea, [contenteditable="true"]')
-      ) {
-        return
-      }
-      const [file] = Array.from(event.clipboardData?.files ?? [])
-      if (file) {
+      const item = pastedItem(event)
+      if (item) {
         event.preventDefault()
-        chooseImage(file)
-        return
+        setPasted(item)
+        setOpen(true)
       }
-      const text = event.clipboardData?.getData('text/plain').trim()
-      if (!text) {
-        return
-      }
-      event.preventDefault()
-      const type = safeHttpUrl(text) ? 'link' : 'note'
-      changeType(type)
-      form.setFieldValue(type === 'link' ? 'sourceUrl' : 'note', text)
-      setOpen(true)
     }
     document.addEventListener('paste', paste)
     return () => document.removeEventListener('paste', paste)
-  }, [chooseImage, changeType, form, setOpen])
+  }, [setOpen])
   return (
     <section
       aria-label='Add to gallery'
       className='mb-6 flex flex-wrap items-center gap-3'
     >
-      <Button aria-expanded={open} onClick={() => setOpen(true)} type='button'>
+      <Button
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        onFocus={LazyAddItemDrawer.preload}
+        onPointerEnter={LazyAddItemDrawer.preload}
+        type='button'
+      >
         Add item
       </Button>
       <p className='text-muted-foreground text-sm'>
         Paste an image, link or note to get started.
       </p>
-      <GalleryDrawer
-        onClose={() => {
-          if (form.state.isSubmitting) {
-            return
-          }
-          if (form.state.isDirty) {
-            setConfirmClose(true)
-          } else {
-            setOpen(false)
-          }
-        }}
+      <LazyAddItemDrawer
+        needed={open}
+        onOpenChange={setOpen}
         open={open}
-        title='Add item'
-      >
-        {message ? (
-          <p className='text-destructive mb-3 text-sm' role='alert'>
-            {message}
-          </p>
-        ) : null}
-        <form.Subscribe
-          selector={state => [state.values.type, state.isSubmitting] as const}
-        >
-          {([type, busy]) => (
-            <form
-              noValidate
-              onSubmit={async event => {
-                event.preventDefault()
-                if (form.state.isSubmitting) {
-                  return
-                }
-                await form.handleSubmit()
-              }}
-            >
-              <FieldSet disabled={busy}>
-                <form.AppField name='type'>
-                  {field => (
-                    <field.OptionGroupField
-                      disabled={busy}
-                      label='Item type'
-                      onValueChange={changeType}
-                      options={[
-                        { label: 'Link', value: 'link' },
-                        { label: 'Image', value: 'image' },
-                        { label: 'Note', value: 'note' },
-                      ]}
-                    />
-                  )}
-                </form.AppField>
-                {type === 'image' ? (
-                  <form.AppField name='image'>
-                    {field => (
-                      <>
-                        <field.FileField
-                          accept={IMAGE_TYPES.join(',')}
-                          dropLabel='Drop an image here or choose a file'
-                          label='Image'
-                          onFile={chooseImage}
-                        />
-                        <ImagePreview file={field.state.value} />
-                      </>
-                    )}
-                  </form.AppField>
-                ) : null}
-                {type === 'link' ? (
-                  <form.AppField name='sourceUrl'>
-                    {field => (
-                      <field.TextField label='URL' placeholder='https://…' />
-                    )}
-                  </form.AppField>
-                ) : null}
-                {type === 'note' ? (
-                  <form.AppField name='note'>
-                    {field => <field.TextareaField label='Note' />}
-                  </form.AppField>
-                ) : null}
-                <form.AppField name='tags'>
-                  {field => (
-                    <field.TagsField
-                      disabled={busy}
-                      label='Tags'
-                      suggestions={tags}
-                    />
-                  )}
-                </form.AppField>
-                <form.AppField name='description'>
-                  {field => <field.TextareaField label='Description' />}
-                </form.AppField>
-                {type === 'note' ? null : (
-                  <form.AppField name='note'>
-                    {field => <field.TextareaField label='Note' />}
-                  </form.AppField>
-                )}
-                <form.AppForm>
-                  <form.SubmitButton>Publish item</form.SubmitButton>
-                </form.AppForm>
-              </FieldSet>
-            </form>
-          )}
-        </form.Subscribe>
-      </GalleryDrawer>
-      <DiscardChangesDialog
-        onDiscard={() => {
-          if (form.state.isSubmitting) {
-            return
-          }
-          discard()
-          if (guard.blocked) {
-            guard.resolve(true)
-          } else {
-            setConfirmClose(false)
-            setOpen(false)
-          }
-        }}
-        onKeepEditing={() => {
-          setConfirmClose(false)
-          guard.resolve(false)
-        }}
-        open={confirmClose || guard.blocked}
+        pasted={pasted}
+        tags={tags}
       />
     </section>
   )
