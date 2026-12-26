@@ -64,6 +64,12 @@ export function AddItem({
     document.addEventListener('paste', paste)
     return () => document.removeEventListener('paste', paste)
   }, [setOpen])
+  // Leaving before the form has loaded, as with Back, cancels the paste too.
+  useEffect(() => {
+    if (!open) {
+      setPasted(undefined)
+    }
+  }, [open])
   return (
     <section
       aria-label='Add to gallery'
