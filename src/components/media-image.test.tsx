@@ -169,6 +169,49 @@ describe('over a preview that is already on screen', () => {
     expect(isHidden()).toBe(false)
   })
 
+  /** Hides when the image's own fade ends, or at once with reduced motion. */
+  const previewHidesAfterFade = () =>
+    [
+      'opacity-0',
+      'delay-200',
+      'duration-0',
+      'motion-reduce:transition-none',
+    ].every(name => thePreview()?.classList.contains(name)) &&
+    theImage().classList.contains('duration-200')
+
+  it('hides the preview behind the loaded image, which may be translucent', () => {
+    browserHasPreview()
+    const { rerender } = render(overPreview)
+    expect(previewShows()).toBe(true)
+    // Nothing delays its return, nor its first appearance.
+    expect(thePreview()?.className).not.toContain('transition')
+    fireEvent.load(theImage())
+    // No transitionend is fired here: the hiding doesn't wait for one.
+    expect(previewHidesAfterFade()).toBe(true)
+    // Painted with the frame that shows it, so no grey box shows in between.
+    expect(theImage().getAttribute('decoding')).toBe('sync')
+    expect(theImage().classList.contains('bg-muted')).toBe(false)
+    // Another version starts loading: the preview is back at once.
+    rerender(
+      <MediaImage
+        alt='Poster'
+        className='size-full'
+        image={image}
+        preview={PREVIEW}
+        src='/media/a'
+      />,
+    )
+    expect(previewShows()).toBe(true)
+    expect(thePreview()?.className).not.toContain('transition')
+  })
+
+  it('hides the preview behind an image that was ready from the start', () => {
+    browserHasImage(true)
+    render(overPreview)
+    expect(isHidden()).toBe(false)
+    expect(previewShows()).toBe(false)
+  })
+
   it('keeps the preview when the image fails', () => {
     browserHasPreview()
     render(overPreview)
@@ -228,12 +271,25 @@ describe('over a preview that is already on screen', () => {
       expect(isHidden()).toBe(false)
       expect(sizing()).toEqual([PREVIEW])
       expect(fillsTheBox()).toBe(true)
+      // Hidden, but still in the flow.
+      expect(previewHidesAfterFade()).toBe(true)
       // The original replaces the display version in the same box.
       rerender(unsized('/media/a'))
+      expect(previewShows()).toBe(true)
       expect(sizing()).toEqual([PREVIEW])
       fireEvent.load(theImage())
       expect(isHidden()).toBe(false)
+      expect(previewHidesAfterFade()).toBe(true)
       expect(sizing()).toEqual([PREVIEW])
+    })
+
+    it('hides the preview but keeps its size when both were ready', () => {
+      browserHasImage(true)
+      render(unsized())
+      expect(isHidden()).toBe(false)
+      expect(previewShows()).toBe(false)
+      expect(sizing()).toEqual([PREVIEW])
+      expect(fillsTheBox()).toBe(true)
     })
 
     it('keeps the preview and its size when the image fails', () => {

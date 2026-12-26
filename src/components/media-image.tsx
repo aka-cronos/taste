@@ -92,8 +92,8 @@ function imageLook(
 /**
  * One of an item's images. While it loads, its box shows the blurred
  * placeholder, or plain grey when there is none; then the image fades in.
- * A `preview` takes the place of the placeholder as soon as it is there, and
- * stays if the image fails.
+ * A `preview` takes the place of the placeholder as soon as it is there. It
+ * hides once the image has faded in over it, and stays if the image fails.
  *
  * The server can't tell whether the image has loaded, so it leaves it
  * uncovered: one that loads before hydration shows at once. In the browser, one
@@ -157,6 +157,13 @@ export function MediaImage({
             previewSizes ? 'relative block' : 'absolute inset-0',
             className,
             previewed || 'opacity-0',
+            // A translucent image must not show it underneath. It still sizes
+            // the box, and waits for the fade: hiding any earlier would let the
+            // grey box through. CSS does the waiting, so nothing depends on a
+            // transition that may never run.
+            previewed &&
+              main.state === 'ready' &&
+              'opacity-0 transition-opacity delay-200 duration-0 motion-reduce:transition-none',
           )}
           // It is there from the first frame when the browser has it.
           decoding='sync'
@@ -173,7 +180,9 @@ export function MediaImage({
           className,
           previewSizes && 'absolute inset-0 size-full object-contain',
         )}
-        decoding='async'
+        // Over a preview, it is painted in the frame that shows it. Still decoding
+        // when the preview hides, it would let the grey box flash.
+        decoding={previewed ? 'sync' : 'async'}
         fetchPriority={fetchPriority}
         height={height ?? undefined}
         loading={loading}
