@@ -3,8 +3,8 @@ import { cn } from 'cn'
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { ShareButton } from '@/components/gallery/share-button'
+import { showToast } from '@/components/lazy-toaster'
 import { MediaImage } from '@/components/media-image'
 import { Button } from '@/components/ui/button'
 import type { GalleryItem } from '@/lib/items/model'
@@ -60,7 +60,7 @@ function Media({ item }: { item: GalleryItem }) {
       onError={() => {
         if (loading) {
           setShown('display')
-          toast.error('Could not load the original.')
+          showToast('error', 'Could not load the original.')
         }
       }}
       onLoad={() => {

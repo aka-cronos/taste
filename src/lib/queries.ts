@@ -63,6 +63,8 @@ export const tagsQuery = () =>
       (await import('@/lib/items/server')).listGalleryTags({ signal }),
     queryKey: ['public', 'tags'],
   })
+// `LazyItemDrawer` loads what this and `itemCollectionsQuery` import ahead of
+// the first tap: change both together.
 export const itemQuery = (id: string, email: string | undefined) =>
   queryOptions({
     queryFn: ({ signal, client }) => {

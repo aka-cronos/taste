@@ -104,6 +104,7 @@ function RootLayout() {
       <Outlet />
       {owner ? <LazySettingsDrawer needed={settingsOpen} /> : null}
       <SiteFooter contactUrl={contactUrl} />
+      <LazyToaster needed={owner !== null} />
     </>
   )
 }
@@ -118,7 +119,6 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
       </head>
       <body>
         {children}
-        <LazyToaster />
         <Scripts />
       </body>
     </html>
