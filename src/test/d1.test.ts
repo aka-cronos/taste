@@ -1,8 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { getMigrations } from 'better-auth/db/migration'
 import { describe, expect, it } from 'vitest'
 import { createAuthOptions } from '@/lib/auth/options'
 import { createTestAuth, TEST_AUTH_ENV } from '@/test/auth'
-import { createTestD1, D1_MAX_BOUND_PARAMETERS } from '@/test/d1'
+import { countRows, createTestD1, D1_MAX_BOUND_PARAMETERS } from '@/test/d1'
 
 const insertNote = (db: D1Database, id: string) =>
   db
@@ -13,6 +16,24 @@ const insertNote = (db: D1Database, id: string) =>
     .bind(id)
 
 describe('the test D1 adapter', () => {
+  it('has exactly the schema and rows the migrations leave', () => {
+    const migrated = new DatabaseSync(':memory:')
+    const folder = join(import.meta.dirname, '../../migrations')
+    for (const file of readdirSync(folder).sort()) {
+      migrated.exec(readFileSync(join(folder, file), 'utf8'))
+    }
+    const contentOf = (sqlite: DatabaseSync) => {
+      const objects = sqlite
+        .prepare('SELECT type, name, sql FROM sqlite_master ORDER BY name')
+        .all()
+      const rows = objects
+        .filter(({ type }) => type === 'table')
+        .map(({ name }) => [name, countRows(sqlite, String(name))])
+      return { objects, rows }
+    }
+    expect(contentOf(createTestD1().sqlite)).toEqual(contentOf(migrated))
+  })
+
   it('runs a batch in order and returns rows and changes per statement', async () => {
     const { db } = createTestD1()
     const [inserted, selected] = await db.batch([

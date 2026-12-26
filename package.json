@@ -16,7 +16,7 @@
     "lint": "biome check --formatter-enabled=false .",
     "lint:ui": "oxlint --deny-warnings",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node scripts/test.mjs",
     "test:e2e": "e2e run",
     "test:isolate": "vitest run --config vitest.isolate.config.ts",
     "typecheck": "tsc --noEmit"
