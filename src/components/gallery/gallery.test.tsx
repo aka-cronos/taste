@@ -433,6 +433,27 @@ describe('GalleryGrid columns', () => {
     expect(container.querySelectorAll('img[loading="lazy"]')).toHaveLength(8)
   })
 
+  it('asks for the first 6 images before the others in every layout', async () => {
+    vi.mocked(listGallery).mockResolvedValue({
+      items: numbered(20),
+      nextCursor: null,
+    })
+    const prioritized = (layout: Element) =>
+      [...layout.querySelectorAll('img[fetchpriority]')]
+        .map(
+          img =>
+            `${img.getAttribute('fetchpriority')} ${img.getAttribute('alt')}`,
+        )
+        .sort()
+    const first = Array.from({ length: 6 }, (_, i) => `high Image ${i}`)
+    let served: string[][] = []
+    const { container } = await hydrateGallery(html => {
+      served = [...html.querySelectorAll(LAYOUT)].map(prioritized)
+    })
+    expect(served).toEqual([first, first, first, first])
+    expect(prioritized(container)).toEqual(first)
+  })
+
   it('appends the next page round-robin without moving cards on screen', async () => {
     setViewport(1400)
     const items = numbered(8)

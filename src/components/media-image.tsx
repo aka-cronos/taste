@@ -26,6 +26,7 @@ export function MediaImage({
   alt,
   boxClassName,
   className,
+  fetchPriority,
   image,
   loading,
   onError,
@@ -33,7 +34,7 @@ export function MediaImage({
   src,
 }: Pick<
   ComponentProps<'img'>,
-  'alt' | 'className' | 'loading' | 'onError' | 'onLoad'
+  'alt' | 'className' | 'fetchPriority' | 'loading' | 'onError' | 'onLoad'
 > & {
   /** The box around the image, which its placeholder fills. */
   boxClassName?: string
@@ -86,6 +87,7 @@ export function MediaImage({
           className,
         )}
         decoding='async'
+        fetchPriority={fetchPriority}
         height={height ?? undefined}
         loading={loading}
         onError={event => {

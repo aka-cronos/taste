@@ -29,6 +29,12 @@ const LAYOUTS = [
 const EAGER_ITEMS = 12
 
 /**
+ * How many items load their image before the others: a phone's first screen,
+ * and the first row of the widest layout.
+ */
+const PRIORITY_ITEMS = 6
+
+/**
  * The column count for the viewport, or `null` on the server and while
  * hydrating, when only CSS knows the viewport.
  */
@@ -78,13 +84,17 @@ function GalleryColumns({
           // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index.
           key={i}
         >
-          {column.map((item, row) => (
-            <ItemCard
-              eager={row * count + i < EAGER_ITEMS}
-              item={item}
-              key={item.id}
-            />
-          ))}
+          {column.map((item, row) => {
+            const index = row * count + i
+            return (
+              <ItemCard
+                eager={index < EAGER_ITEMS}
+                fetchPriority={index < PRIORITY_ITEMS ? 'high' : undefined}
+                item={item}
+                key={item.id}
+              />
+            )
+          })}
         </div>
       ))}
     </div>

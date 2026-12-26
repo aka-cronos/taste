@@ -10,20 +10,27 @@ import { creditRepeatsSource, hostnameOf, itemLabel } from '@/lib/items/model'
 interface BodyProps {
   /** The card is likely on screen from the start, so its image can't wait. */
   eager: boolean
+  /** Set on the few cards whose image should load before the others. */
+  fetchPriority?: 'high'
   item: GalleryItem
 }
 
 function CardImage({
   alt,
   eager,
+  fetchPriority,
   image,
-}: Pick<BodyProps, 'eager'> & { alt: string; image: GalleryImage }) {
+}: Pick<BodyProps, 'eager' | 'fetchPriority'> & {
+  alt: string
+  image: GalleryImage
+}) {
   return (
     <MediaImage
       alt={alt}
       boxClassName='@container'
       // The stored ratio, not the preview's: rounding makes them differ.
       className='aspect-(--image-ratio) h-auto max-h-[150cqw] w-full object-cover object-center'
+      fetchPriority={fetchPriority}
       image={image}
       loading={eager ? 'eager' : 'lazy'}
       src={image.previewUrl ?? image.url}
@@ -31,9 +38,14 @@ function CardImage({
   )
 }
 
-function ImageBody({ eager, item }: BodyProps) {
+function ImageBody({ eager, fetchPriority, item }: BodyProps) {
   return item.image ? (
-    <CardImage alt={itemLabel(item)} eager={eager} image={item.image} />
+    <CardImage
+      alt={itemLabel(item)}
+      eager={eager}
+      fetchPriority={fetchPriority}
+      image={item.image}
+    />
   ) : (
     // Every file is a video, which cards can't show yet (#77).
     <p className='p-3 leading-snug font-medium wrap-anywhere'>
@@ -42,11 +54,16 @@ function ImageBody({ eager, item }: BodyProps) {
   )
 }
 
-function LinkBody({ eager, item }: BodyProps) {
+function LinkBody({ eager, fetchPriority, item }: BodyProps) {
   return (
     <>
       {item.image ? (
-        <CardImage alt='' eager={eager} image={item.image} />
+        <CardImage
+          alt=''
+          eager={eager}
+          fetchPriority={fetchPriority}
+          image={item.image}
+        />
       ) : null}
       <div className='flex flex-col gap-1.5 p-3'>
         <p className='leading-snug font-medium wrap-anywhere'>
@@ -95,8 +112,10 @@ const BODIES = { image: ImageBody, link: LinkBody, note: NoteBody } as const
  */
 export function ItemCard({
   eager = false,
+  fetchPriority,
   item,
-}: Partial<Pick<BodyProps, 'eager'>> & Pick<BodyProps, 'item'>) {
+}: Partial<Pick<BodyProps, 'eager'>> &
+  Pick<BodyProps, 'fetchPriority' | 'item'>) {
   const Body = BODIES[item.type]
   const inInbox = 'status' in item && item.status === 'inbox'
   // Link cards already show the source's hostname inside the card.
@@ -109,7 +128,7 @@ export function ItemCard({
         className='bg-card text-card-foreground focus-visible:ring-ring/50 hover:border-foreground/30 data-[status=active]:border-foreground/50 block overflow-hidden rounded-xl border transition-colors outline-none focus-visible:ring-3'
         {...itemPanelLink(item.id)}
       >
-        <Body eager={eager} item={item} />
+        <Body eager={eager} fetchPriority={fetchPriority} item={item} />
       </Link>
       {inInbox ? (
         <Badge
