@@ -10,6 +10,7 @@ import {
   MEDIA_ERROR,
 } from '@/lib/items/intake-schema'
 import { ownerItems, publicItems } from '@/lib/items/store'
+import { migrationsAround } from '@/test/d1'
 import {
   addItem,
   createTestStore,
@@ -405,6 +406,63 @@ describe('deleting', () => {
     expect(test.bucket.objects.size).toBe(0)
     expect(test.bucket.delete.mock.calls.map(([keys]) => keys.length)).toEqual([
       1000, 10,
+    ])
+  })
+})
+
+describe('migration 0006', () => {
+  it('makes the image of each existing item its only media', async () => {
+    const { before, from } = migrationsAround('0006')
+    const { bucket, sqlite, store } = createTestStore(before)
+    // An image with its lighter versions, a link cover still without them,
+    // and a discarded item, as they were stored before the migration.
+    sqlite.exec(`
+      INSERT INTO items (id, type, source_url, origin, status, content_hash,
+        image_key, image_width, image_height, original_bytes, preview_key,
+        display_key, variants_at, created_at, updated_at)
+      VALUES
+        ('a', 'image', 'https://example.com/a', 'agent', 'inbox', 'hash-a',
+          'items/a', 400, 300, 9, 'items/a/p', 'items/a/d', 5, 1, 1),
+        ('b', 'link', 'https://example.com/b', 'agent', 'inbox', NULL,
+          'items/b', 400, 300, 9, NULL, NULL, NULL, 1, 1);
+      INSERT INTO discards (content_hash, discarded_at) VALUES ('old', 1);
+    `)
+    sqlite.exec(from)
+
+    const image = {
+      displayUrl: '/media/items/a/d',
+      height: 300,
+      originalBytes: 9,
+      previewUrl: '/media/items/a/p',
+      url: '/media/items/a',
+      width: 400,
+    }
+    const migrated = await store.get('a')
+    expect(migrated?.image).toEqual(image)
+    expect(migrated?.media).toEqual([{ ...image, kind: 'image' }])
+    expect(await store.pendingImages({ limit: 10 })).toEqual([
+      {
+        itemId: 'a',
+        key: 'items/a',
+        needsPlaceholder: true,
+        needsVariants: false,
+      },
+      {
+        itemId: 'b',
+        key: 'items/b',
+        needsPlaceholder: true,
+        needsVariants: true,
+      },
+    ])
+    const find = (hash: string) => ({ contentHashes: [hash], sourceUrl: null })
+    expect((await store.find(find('hash-a')))?.id).toBe('a')
+    expect(await store.findDiscard(find('old'))).not.toBeNull()
+    expect(await store.remove(['a', 'b'])).toBe(2)
+    expect(bucket.delete.mock.calls.flat(2).sort()).toEqual([
+      'items/a',
+      'items/a/d',
+      'items/a/p',
+      'items/b',
     ])
   })
 })
