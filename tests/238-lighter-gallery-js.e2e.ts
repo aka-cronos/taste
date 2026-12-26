@@ -220,6 +220,27 @@ describe('Gallery lazy panels', () => {
     expect(gap).toBeGreaterThan(0)
   })
 
+  test('keeps Reload and the add form within reach when the form opens after a notice', {
+    session: 'owner',
+  }, async ({ app, browser, screen }) => {
+    await browser.setViewport({ height: 844, width: 390 })
+    await browser.route(toasterModule, route => route.abort())
+    await app.open('/')
+    const notice = screen.getByRole('alert')
+    await expect(notice).toContainText('Part of this page could not load.')
+    await waitForHydration(browser, 'main button')
+    await screen.getByRole('button', 'Add item').tap()
+    const form = screen.getByRole('dialog', 'Add item')
+    await expect(form).toBeVisible()
+
+    // The form's last control scrolls clear of the notice.
+    await form.getByRole('button', 'Publish item').tap()
+    await expect(form).toBeVisible()
+    await browser.unroute(toasterModule)
+    await notice.getByRole('button', 'Reload').tap()
+    await expect(notice).toHaveCount(0)
+  })
+
   test('the settings search parameter opens the owner’s Settings drawer', {
     session: 'owner',
   }, async ({ app, screen }) => {

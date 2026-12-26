@@ -31,16 +31,20 @@ export function ReloadNotice({ message }: { message: string }) {
 }
 
 /**
- * Where the notices show. Render it once, on every page. An open drawer hides
- * what was on the page before it from screen readers, and closes when that is
- * pressed. So this adds nothing until there is a notice, and `aria-live` keeps
- * an earlier one from being hidden.
+ * Where the notices show, over any drawer or dialog, whichever opened first.
+ * Render it once, on every page. An open drawer hides what was on the page
+ * before it from screen readers, and closes when that is pressed. So this adds
+ * nothing until there is a notice, and `aria-live` keeps an earlier one from
+ * being hidden.
  */
 export function ReloadNotices() {
   // Two panels that fail alike have one thing to say.
   const messages = new Set(notices.use().map(({ message }) => message))
   return messages.size > 0 ? (
-    <div className='pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2'>
+    <div
+      className='pointer-events-none fixed inset-x-4 bottom-4 z-60 flex flex-col items-center gap-2'
+      data-slot='reload-notices'
+    >
       {[...messages].map(message => (
         <div
           aria-live='assertive'
