@@ -135,12 +135,16 @@ describe('MCP multi-media storage and MP4 byte ranges', {
     app,
     browser,
     client,
-    ownedPaths,
+    ownedItems,
     screen,
   }) => {
     const sourceUrl = source()
     const files = [file('image/png'), file('image/gif'), file('video/mp4')]
     const { item } = await client.save(files, { sourceUrl })
+    ownedItems.push({
+      discardedLabel: client.title,
+      path: `/items/${item.id}`,
+    })
     const repeats = [
       { media: [file('image/png')], sourceUrl },
       ...files.map(media => ({ media: [media], sourceUrl: source() })),
@@ -165,7 +169,6 @@ describe('MCP multi-media storage and MP4 byte ranges', {
     await confirmation.getByRole('button', 'Discard').tap()
     await confirmation.waitFor({ state: 'hidden' })
     await screen.getByRole('link', client.title).waitFor({ state: 'hidden' })
-    ownedPaths.pop()
 
     await app.open('/inbox/discarded')
     const forget = screen.getByRole('button', `Forget ${client.title}`)
