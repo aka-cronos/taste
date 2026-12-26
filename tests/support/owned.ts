@@ -10,7 +10,11 @@ import { inboxCountTest, inboxWriterTest, test } from './inbox'
 export const waitForItemInteractivity = (browser: Browser) =>
   waitForHydration(browser, '#edit button')
 
-type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
+/** Extracts the item id from a `/items/<id>` detail path. */
+export const idOf = (path: string) => path.slice('/items/'.length)
+
+type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser'>
+type InboxServer = typeof import('../../src/lib/items/inbox-server')
 
 /** An item a test created and its fixture removes. */
 export interface OwnedItem {
@@ -23,37 +27,62 @@ export interface OwnedItem {
   path: string
 }
 
-const removeOwnedItem = async (
-  { app, browser, screen }: Ui,
-  { discardedLabel, path }: OwnedItem,
+/**
+ * Removes owned items and any named discard records in one server-side batch
+ * through the app's own server functions (cleaning D1, tags, and R2 files
+ * without opening every item page in the browser).
+ */
+const removeOwnedItems = async (
+  { app, browser }: Ui,
+  items: readonly OwnedItem[],
 ) => {
-  await app.open(path)
-  // `isVisible` answers at once, so let the page show either outcome first.
-  const editor = screen.getByRole('region', 'Manage item')
-  await editor.or(screen.getByRole('heading', 'Item not found')).waitFor()
-  if (await editor.isVisible()) {
-    await waitForItemInteractivity(browser)
-    await screen.getByRole('button', 'Delete item').tap()
-    await screen.getByRole('button', 'Delete permanently').tap()
-    await screen.getByRole('alertdialog').waitFor({ state: 'hidden' })
-    await screen.getByRole('button', 'Add item').waitFor()
+  const ids = [...new Set(items.map(({ path }) => idOf(path)).filter(Boolean))]
+  const discardedLabels = [
+    ...new Set(
+      items
+        .map(({ discardedLabel }) => discardedLabel)
+        .filter((label): label is string => Boolean(label)),
+    ),
+  ]
+  if (ids.length === 0 && discardedLabels.length === 0) {
+    return
   }
-  if (discardedLabel) {
-    await app.open('/inbox/discarded')
-    await screen.getByRole('heading', 'Discarded').waitFor()
-    const forget = screen.getByRole('button', `Forget ${discardedLabel}`)
-    if (await forget.isVisible()) {
-      await waitForHydration(browser, `[aria-label="Forget ${discardedLabel}"]`)
-      await forget.tap()
-      await forget.waitFor({ state: 'hidden' })
-    }
+  const currentUrl = await browser.url()
+  if (!currentUrl.startsWith(app.baseUrl) || currentUrl.includes('/e2e/')) {
+    await app.open('/')
   }
+  await browser.evaluate(
+    async ({ itemIds, labels }) => {
+      const modulePath = '/src/lib/items/inbox-server.ts'
+      const { deleteInbox, forgetDiscarded, getDiscarded }: InboxServer =
+        await import(modulePath)
+      const CHUNK = 50
+      for (let i = 0; i < itemIds.length; i += CHUNK) {
+        // biome-ignore lint/performance/noAwaitInLoops: bounded chunked cleanup
+        await deleteInbox({ data: { ids: itemIds.slice(i, i + CHUNK) } })
+      }
+      if (labels.length > 0) {
+        const wanted = new Set(labels)
+        const { entries } = await getDiscarded()
+        await Promise.all(
+          entries
+            .filter(
+              entry =>
+                (entry.title !== null && wanted.has(entry.title)) ||
+                (entry.sourceHost !== null && wanted.has(entry.sourceHost)),
+            )
+            .map(({ id }) => forgetDiscarded({ data: { id } })),
+        )
+      }
+      return null
+    },
+    { itemIds: ids, labels: discardedLabels },
+  )
 }
 
 /**
  * Runs `body`, then removes the items `owned` returns, pass or fail. Restores
- * the cookies first, for tests that end the session, and goes on to the next
- * item when one fails.
+ * the cookies first, for tests that end the session.
  */
 const removingOwned = async (
   ui: Ui,
@@ -64,37 +93,28 @@ const removingOwned = async (
   try {
     await body()
   } finally {
-    await ui.browser.setCookies(cookies)
     const items = owned()
-    const removeNext = async (index: number): Promise<void> => {
-      const item = items[index]
-      if (!item) {
-        return
-      }
-      try {
-        await removeOwnedItem(ui, item)
-      } finally {
-        await removeNext(index + 1)
-      }
+    if (items.length > 0) {
+      await ui.browser.setCookies(cookies)
+      await removeOwnedItems(ui, items)
     }
-    await removeNext(0)
   }
 }
 
 const withOwnedItems = (base: typeof test) =>
   base.extend<{ ownedItems: OwnedItem[]; ownedPaths: string[] }>({
-    ownedItems: async ({ app, browser, screen }, use) => {
+    ownedItems: async ({ app, browser }, use) => {
       const items: OwnedItem[] = []
       await removingOwned(
-        { app, browser, screen },
+        { app, browser },
         () => items,
         () => use(items),
       )
     },
-    ownedPaths: async ({ app, browser, screen }, use) => {
+    ownedPaths: async ({ app, browser }, use) => {
       const paths: string[] = []
       await removingOwned(
-        { app, browser, screen },
+        { app, browser },
         () => paths.map(path => ({ path })),
         () => use(paths),
       )
