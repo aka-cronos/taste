@@ -228,16 +228,8 @@ function MediaCarousel({ files, label }: { files: ItemFile[]; label: string }) {
             </CarouselItem>
           ))}
         </CarouselContent>
-        <CarouselPrevious
-          className='left-2'
-          focusableWhenDisabled
-          variant='secondary'
-        />
-        <CarouselNext
-          className='right-2'
-          focusableWhenDisabled
-          variant='secondary'
-        />
+        <CarouselPrevious className='left-2' variant='secondary' />
+        <CarouselNext className='right-2' variant='secondary' />
       </div>
       <div className='mt-2 flex justify-center'>
         {files.map((file, index) => (
