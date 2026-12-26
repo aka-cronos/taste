@@ -84,7 +84,9 @@ const PRECONDITIONS = ['if-match', 'if-unmodified-since']
  * first, or 304 when the client's copy is current. R2 does not say which, so
  * this asks it again about the preconditions alone. The file can change in
  * between, so the status comes with the object it is about: null when the file
- * is gone, `changed` when only a new read of everything can tell.
+ * is gone, `changed` when only a new read of everything can tell. The app
+ * deletes files but never rewrites a key, so only a direct write to the bucket
+ * leads to `changed`.
  */
 async function whySkipped(
   bucket: ServeMediaOptions['bucket'],
@@ -115,10 +117,12 @@ async function whySkipped(
  * Serves a stored file from R2, whole or the part a `Range` header asks for,
  * which browsers need to play and seek video. Files of published items are
  * public; files of inbox items are visible to the owner only, and a key no
- * item points at is not served at all.
+ * item points at is not served at all. A file replaced while this answers makes
+ * it start over, up to `restarts` times.
  */
 export async function serveMedia(
   options: ServeMediaOptions,
+  restarts = 2,
 ): Promise<Response> {
   const { bucket, db, isOwner, key, request } = options
   const visibility = key
@@ -142,7 +146,12 @@ export async function serveMedia(
   if (!('body' in object)) {
     const answer = await whySkipped(bucket, key, request.headers, object)
     if (answer === 'changed') {
-      return serveMedia(options)
+      return restarts > 0
+        ? serveMedia(options, restarts - 1)
+        : new Response('The file keeps changing', {
+            headers: { 'cache-control': 'no-store' },
+            status: 503,
+          })
     }
     return answer
       ? new Response(null, {
