@@ -160,6 +160,27 @@ describe('serveMedia', () => {
       expect(response.status).toBe(status)
       expect(response.headers.get('etag')).toBe(NEW_ETAG)
     })
+
+    it('answers 503 if it changes on every read', async () => {
+      const { get } = bucket
+      const reads = vi.spyOn(bucket, 'get')
+      reads.mockImplementation(async (key, options) => {
+        const object = await get(key, options)
+        // Stops in the end, so that a missing limit fails and does not hang.
+        if (reads.mock.calls.length < 50) {
+          await replace()
+        }
+        return object
+      })
+      const response = await serve(pub, false, {
+        'if-modified-since': AFTER,
+        'if-unmodified-since': AFTER,
+      })
+      expect(response.status).toBe(503)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.headers.has('etag')).toBe(false)
+      expect(reads).toHaveBeenCalledTimes(6)
+    })
   })
 
   it.each<[string, Record<string, string>]>([
