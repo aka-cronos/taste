@@ -40,7 +40,29 @@ it('resolves to no owner without a session cookie, leaving auth alone', async ()
     get: secret,
   })
   expect(await ownerFromHeaders(new Headers())).toBeNull()
-  expect(await ownerFromHeaders(withCookie('theme=dark'))).toBeNull()
+  const unrelated = [
+    'theme=dark',
+    // The name as a value, bare or after a pair of its own.
+    `preference=${NAME}`,
+    `preference=${NAME}=a.b`,
+    `theme=dark; preference="${NAME}=a.b"`,
+    // The name inside a longer one, on either side.
+    `my-${NAME}=a.b`,
+    `my __Secure-${NAME}=a.b`,
+    `${NAME}_old=a.b`,
+    `${NAME}.0=a.b`,
+    `__Secure-my-${NAME}=a.b`,
+    // Names that only look like it, and one without a value.
+    `__Host-${NAME}=a.b`,
+    'better-auth-session_token=a.b',
+    NAME,
+  ]
+  for (const cookie of unrelated) {
+    // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+    expect(await ownerFromHeaders(withCookie(cookie)), cookie).toBeNull()
+    expect(prepare, cookie).not.toHaveBeenCalled()
+    expect(secret, cookie).not.toHaveBeenCalled()
+  }
   expect(prepare).not.toHaveBeenCalled()
   expect(batch).not.toHaveBeenCalled()
   expect(secret).not.toHaveBeenCalled()
@@ -81,6 +103,20 @@ it.each([
     expect(await ownerFromHeaders(headers)).toMatchObject({ email: TEST_OWNER })
   },
 )
+
+it.each([
+  ['without a space after the semicolon', (c: string) => `theme=dark;${c};a=b`],
+  ['between tabs and spaces', (c: string) => `theme=dark;\t  ${c}  ; a=b`],
+  ['with spaces around the equals sign', (c: string) => c.replace('=', ' = ')],
+  ['in quotes', (c: string) => `${c.replace('=', '="')}"`],
+  ['after a part without a value', (c: string) => `flag; ;${c}`],
+])('recognises the owner from a cookie %s', async (_case, write) => {
+  const headers = withCookie(write(tokenOnly(await signedInCookie())))
+  // Better Auth itself takes it, so the check before it must too.
+  const session = await getAuth().api.getSession({ headers })
+  expect(session?.user.email).toBe(TEST_OWNER)
+  expect(await ownerFromHeaders(headers)).toMatchObject({ email: TEST_OWNER })
+})
 
 it('resolves to no owner for a cookie nobody signed', async () => {
   const forged = 'better-auth.session_token=forged.signature'

@@ -3,8 +3,11 @@ import type { Owner } from '@/lib/auth/owner'
 import { ownerFromSession } from '@/lib/auth/owner'
 import { ensureAuthSchema, getAuth } from '@/lib/auth/server'
 
-/** Better Auth's name for it; over HTTPS `__Secure-` goes in front. */
-const SESSION_COOKIE = 'better-auth.session_token'
+/**
+ * A cookie with Better Auth's name for the session; over HTTPS `__Secure-` goes
+ * in front. Allows the spacing that Better Auth's own parser does.
+ */
+const SESSION_COOKIE = /(?:^|;)\s*(?:__Secure-)?better-auth\.session_token\s*=/u
 
 /**
  * The owner behind a request's session cookie, or null. Server only.
@@ -17,7 +20,7 @@ const SESSION_COOKIE = 'better-auth.session_token'
 export async function ownerFromHeaders(
   headers: Headers,
 ): Promise<Owner | null> {
-  if (!headers.get('cookie')?.includes(SESSION_COOKIE)) {
+  if (!SESSION_COOKIE.test(headers.get('cookie') ?? '')) {
     return null
   }
   await ensureAuthSchema()
