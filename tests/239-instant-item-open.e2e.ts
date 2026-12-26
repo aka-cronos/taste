@@ -352,7 +352,7 @@ describe('Instant item open', { session: 'owner' }, () => {
     },
   )
 
-  ownedTest(
+  ownedInboxWriterTest(
     'An item hidden or deleted since the list loaded ends in "This item is no longer available."',
     async ({ app, browser, screen, ownedPaths }) => {
       for (const action of ['hide', 'delete']) {
@@ -407,6 +407,16 @@ describe('Instant item open', { session: 'owner' }, () => {
       await app.screenshot('239-6-saved')
       await screen.getByRole('link', revised, { exact: true }).tap()
       await drawer.getByRole('button', 'Publish item').tap()
+      // The list refreshes after the drawer has left the item, for the next
+      // row or, from the last one, for the bare inbox.
+      await expect(browser.locator(`a[href="${path}"]`)).toHaveCount(0)
+      await expect(
+        drawer.getByRole('heading', revised, { exact: true }),
+      ).toHaveCount(0)
+      if (new URL(await browser.url()).pathname !== '/inbox') {
+        await drawer.getByRole('button', 'Close', { exact: true }).tap()
+      }
+      await expect(browser).toHaveURL('/inbox')
       await expect(drawer).toBeHidden()
       await expect(
         screen.getByRole('link', revised, { exact: true }),
