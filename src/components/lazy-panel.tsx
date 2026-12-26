@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import { ReloadNotice } from '@/components/reload-notice'
+import { sharedValue } from '@/lib/shared-value'
 
 /** The longest a busy page holds back its panels once it has loaded. */
 const IDLE_TIMEOUT = 2000
@@ -43,66 +44,61 @@ function whenIdle(task: () => void) {
  */
 export function lazyPanel<Props extends object>(
   load: () => Promise<ComponentType<Props>>,
-  failure = 'Could not open this.',
 ) {
   const initial: { failed: boolean; Panel?: ComponentType<Props> } = {
     failed: false,
   }
-  let state = initial
+  const state = sharedValue(initial)
   let loading: Promise<void> | undefined
-  const listeners = new Set<() => void>()
-
-  function setState(next: typeof state) {
-    state = next
-    for (const listener of listeners) {
-      listener()
-    }
-  }
 
   async function loadPanel() {
-    if (state.failed) {
-      setState(initial)
-    }
     try {
-      setState({ failed: false, Panel: await load() })
+      state.set({ failed: false, Panel: await load() })
     } catch {
-      setState({ failed: true })
       // The next call tries again.
       loading = undefined
+      state.set({ failed: true })
     }
   }
 
-  /** Gets the code now. Never rejects; does nothing on the server. */
-  function preload() {
-    if (typeof window === 'undefined') {
-      return Promise.resolve()
-    }
+  /**
+   * Joins the load on its way, or starts one. A notice about the last failure
+   * stays up meanwhile: nobody asked for this try, so it is still the news.
+   */
+  function loadQuietly() {
     loading ??= loadPanel()
     return loading
   }
 
-  function subscribe(listener: () => void) {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
+  /**
+   * Gets the code now, and takes back what the last try said. Never rejects;
+   * does nothing on the server.
+   */
+  function preload() {
+    if (typeof window === 'undefined') {
+      return Promise.resolve()
+    }
+    if (state.get().failed) {
+      state.set(initial)
+    }
+    return loadQuietly()
   }
 
   // biome-ignore lint/correctness/noComponentHookFactories: called once per panel, at module level
   function LazyPanel(
     props: Props & {
+      /** What to say when the code can't load. */
+      failure?: string
       /** The panel is open, so its code can't wait for the page to go idle. */
       needed?: boolean
     },
   ) {
-    const { needed } = props
-    const { failed, Panel } = useSyncExternalStore(
-      subscribe,
-      () => state,
-      () => initial,
-    )
+    const { failure = 'Could not open this.', needed } = props
+    const { failed, Panel } = state.use()
     // A failure from before the panel was needed is not news: that load is
     // about to be tried again.
     const [asked, setAsked] = useState(false)
-    useEffect(() => whenIdle(preload), [])
+    useEffect(() => whenIdle(loadQuietly), [])
     useEffect(() => {
       if (needed) {
         preload()
@@ -112,9 +108,7 @@ export function lazyPanel<Props extends object>(
     if (Panel) {
       return <Panel {...props} />
     }
-    return failed && needed && asked ? (
-      <ReloadNotice>{failure}</ReloadNotice>
-    ) : null
+    return failed && needed && asked ? <ReloadNotice message={failure} /> : null
   }
   return Object.assign(LazyPanel, { preload })
 }

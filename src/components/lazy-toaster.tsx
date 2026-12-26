@@ -1,28 +1,49 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
+import type { toast as sonnerToast } from 'sonner'
 import { lazyPanel } from '@/components/lazy-panel'
-import { ReloadNotice } from '@/components/reload-notice'
+import { sharedValue } from '@/lib/shared-value'
 
 const LOAD_FAILURE = 'Part of this page could not load.'
 
-const Toaster = lazyPanel(
-  async () => (await import('@/components/ui/sonner')).Toaster,
-  LOAD_FAILURE,
-)
+/** How long a notice repeats a message. Longer than a toast: it has a button. */
+const MESSAGE_TIME = 10_000
 
-/** What a toast would have said, had its code loaded. */
-let unshown: string | null = null
-const listeners = new Set<() => void>()
+/** Sonner's own `toast`, once the toaster has loaded. */
+let toast: typeof sonnerToast | undefined
 
-function setUnshown(message: string | null) {
-  unshown = message
-  for (const listener of listeners) {
-    listener()
+const Toaster = lazyPanel(async () => {
+  const [ui, sonner] = await Promise.all([
+    import('@/components/ui/sonner'),
+    import('sonner'),
+  ])
+  ;({ toast } = sonner)
+  return ui.Toaster
+})
+
+/**
+ * The latest message, which needs the toaster. If that can't load, its notice
+ * says the message instead.
+ */
+const latest = sharedValue<{ message: string } | null>(null)
+/** Counts sign-ins and sign-outs: a message belongs to who caused it. */
+let session = 0
+
+/** Drops every message still waiting for the toaster. */
+async function endSession() {
+  session += 1
+  latest.set(null)
+  if (toast) {
+    return
   }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  try {
+    // Sonner also keeps the toasts of code that calls it directly.
+    const sonner = await import('sonner')
+    if (!toast) {
+      sonner.toast.dismiss()
+    }
+  } catch {
+    // Without its code, nothing waits in it.
+  }
 }
 
 /**
@@ -31,39 +52,45 @@ function subscribe(listener: () => void) {
  * learn it, so a page that can't load it says so.
  */
 export function LazyToaster({ needed = false }: { needed?: boolean }) {
-  const message = useSyncExternalStore(
-    subscribe,
-    () => unshown,
-    () => null,
-  )
+  const current = latest.use()
+  useEffect(() => {
+    // A message may have needed it already, and then the panel sees no change.
+    if (needed) {
+      Toaster.preload()
+    }
+    return () => {
+      endSession()
+    }
+  }, [needed])
   return (
-    <>
-      <Toaster needed={needed && message === null} />
-      {message === null ? null : (
-        <ReloadNotice>
-          {message} {LOAD_FAILURE}
-        </ReloadNotice>
-      )}
-    </>
+    <Toaster
+      failure={current ? `${current.message} ${LOAD_FAILURE}` : LOAD_FAILURE}
+      needed={needed || current !== null}
+    />
   )
 }
 
 /**
  * Shows a toast from code that may run before the toaster has loaded, or when
- * it can't load: then the message shows without it.
+ * it can't load: then a notice says the message for a while.
  */
 export async function showToast(type: 'error' | 'success', message: string) {
-  try {
-    const [{ toast }] = await Promise.all([
-      import('sonner'),
-      import('@/components/ui/sonner'),
-    ])
-    // Don't wait for the page to go idle. Sonner keeps a toast that comes
-    // before its toaster and shows it once that mounts.
-    Toaster.preload()
-    setUnshown(null)
-    toast[type](message)
-  } catch {
-    setUnshown(message)
+  const mine = { message }
+  const startedIn = session
+  latest.set(mine)
+  // Don't wait for the page to go idle.
+  await Toaster.preload()
+  if (session !== startedIn) {
+    return
   }
+  if (toast) {
+    // Sonner keeps a toast that comes before its toaster mounts.
+    toast[type](message)
+    return
+  }
+  setTimeout(() => {
+    if (latest.get() === mine) {
+      latest.set(null)
+    }
+  }, MESSAGE_TIME)
 }

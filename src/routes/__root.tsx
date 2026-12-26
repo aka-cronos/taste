@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from 'react'
 import { lazyPanel } from '@/components/lazy-panel'
 import { LazyToaster } from '@/components/lazy-toaster'
+import { ReloadNotices } from '@/components/reload-notice'
 import {
   settingsSearchSchema,
   useSettingsPanel,
@@ -105,6 +106,7 @@ function RootLayout() {
       {owner ? <LazySettingsDrawer needed={settingsOpen} /> : null}
       <SiteFooter contactUrl={contactUrl} />
       <LazyToaster needed={owner !== null} />
+      <ReloadNotices />
     </>
   )
 }

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { sharedValue } from '@/lib/shared-value'
 
 /** Reloading also gets past code that a new deploy has replaced. */
 export function ReloadButton() {
@@ -14,15 +15,43 @@ export function ReloadButton() {
   )
 }
 
-/** Says over the page that some of its code could not load. */
-export function ReloadNotice({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className='bg-popover text-popover-foreground fixed inset-x-4 bottom-4 z-50 mx-auto flex w-fit items-center gap-3 rounded-lg border p-3 text-sm shadow-lg'
-      role='alert'
-    >
-      {children}
-      <ReloadButton />
+const notices = sharedValue<{ message: string }[]>([])
+
+/**
+ * Says over the page that some of its code could not load. `ReloadNotices`
+ * shows it, so several at once don't cover each other.
+ */
+export function ReloadNotice({ message }: { message: string }) {
+  useLayoutEffect(() => {
+    const notice = { message }
+    notices.set([...notices.get(), notice])
+    return () => notices.set(notices.get().filter(other => other !== notice))
+  }, [message])
+  return null
+}
+
+/**
+ * Where the notices show. Render it once, on every page. An open drawer hides
+ * what was on the page before it from screen readers, and closes when that is
+ * pressed. So this adds nothing until there is a notice, and `aria-live` keeps
+ * an earlier one from being hidden.
+ */
+export function ReloadNotices() {
+  // Two panels that fail alike have one thing to say.
+  const messages = new Set(notices.use().map(({ message }) => message))
+  return messages.size > 0 ? (
+    <div className='pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2'>
+      {[...messages].map(message => (
+        <div
+          aria-live='assertive'
+          className='bg-popover text-popover-foreground pointer-events-auto flex w-fit items-center gap-3 rounded-lg border p-3 text-sm shadow-lg'
+          key={message}
+          role='alert'
+        >
+          <p>{message}</p>
+          <ReloadButton />
+        </div>
+      ))}
     </div>
-  )
+  ) : null
 }

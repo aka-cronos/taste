@@ -1,8 +1,11 @@
 import { act, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyText } from '@/components/copy-text'
 import { LazyToaster } from '@/components/lazy-toaster'
 import { stubClipboard } from '@/test/dom'
+
+const TOASTER = '@/components/ui/sonner'
+const LOAD_FAILURE = 'Part of this page could not load.'
 
 it('shows a toast that comes before the toaster has loaded', async () => {
   stubClipboard()
@@ -13,20 +16,64 @@ it('shows a toast that comes before the toaster has loaded', async () => {
 })
 
 describe('when the toaster cannot load', () => {
-  // Like a dropped connection, or code that a new deploy has replaced.
-  async function setup() {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.doUnmock(TOASTER)
     vi.resetModules()
-    vi.doMock('@/components/ui/sonner', () => {
+  })
+
+  // Like a dropped connection, or code that a new deploy has replaced.
+  function block() {
+    vi.doMock(TOASTER, () => {
       throw new Error('Offline')
     })
-    onTestFinished(() => {
-      vi.doUnmock('@/components/ui/sonner')
-      vi.resetModules()
-    })
-    const lazy = await import('@/components/lazy-toaster')
-    const { copyText: copy } = await import('@/components/copy-text')
-    return { copy, Lazy: lazy.LazyToaster }
+    vi.resetModules()
   }
+
+  /** The connection is back; the modules in use stay as they are. */
+  function unblock() {
+    vi.doUnmock(TOASTER)
+  }
+
+  /** The page of a visitor, or of the owner, with the toaster blocked. */
+  async function setup(owner = false) {
+    block()
+    stubClipboard()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // jsdom has no idle callback, so the page goes idle on a timer.
+    const { LazyToaster: Lazy, showToast } = await import(
+      '@/components/lazy-toaster'
+    )
+    const { ReloadNotices: Notices } = await import(
+      '@/components/reload-notice'
+    )
+    const { copyText: copy } = await import('@/components/copy-text')
+    const { toast } = await import('sonner')
+    const ui = (needed: boolean) => (
+      <>
+        <Lazy needed={needed} />
+        <Notices />
+      </>
+    )
+    const { rerender } = render(ui(owner))
+    const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
+    await settle()
+    return {
+      copy: (what: string) =>
+        act(() => copy('https://taste.example/items/one', what)),
+      goIdle: () => act(() => vi.advanceTimersByTimeAsync(300)),
+      settle,
+      showToast,
+      signIn: () => act(async () => rerender(ui(true))),
+      signOut: () => act(async () => rerender(ui(false))),
+      toast,
+      wait: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+    }
+  }
+
+  const notice = () =>
+    screen.queryByRole('alert')?.textContent?.replace('Reload', '') ?? null
+  const toaster = () => document.querySelector('section[aria-label^="Notif"]')
 
   it.each([
     ['worked', () => Promise.resolve(), 'Link copied.'],
@@ -38,30 +85,118 @@ describe('when the toaster cannot load', () => {
   ])(
     'still says that copying %s, and offers a reload',
     async (_case, write, said) => {
-      const { copy, Lazy } = await setup()
+      const { copy } = await setup()
       stubClipboard(vi.fn(write))
-      render(<Lazy />)
-      await act(() => copy('https://taste.example/items/one', 'link'))
+      await copy('link')
       const alert = screen.getByRole('alert')
-      expect(alert.textContent).toContain(said)
+      expect(alert.textContent).toContain(`${said} ${LOAD_FAILURE}`)
       expect(within(alert).getByRole('button', { name: 'Reload' })).toBeTruthy()
     },
   )
 
   it('tells who needs it, as nobody would see what an action did', async () => {
-    const { Lazy } = await setup()
-    render(<Lazy needed />)
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Part of this page could not load.',
-    )
+    await setup(true)
+    expect(notice()).toBe(LOAD_FAILURE)
   })
 
   it('leaves others alone until there is something to say', async () => {
-    const { Lazy } = await setup()
-    vi.useFakeTimers()
-    render(<Lazy />)
-    await act(() => vi.runAllTimersAsync())
-    vi.useRealTimers()
-    expect(screen.queryByRole('alert')).toBeNull()
+    const { goIdle } = await setup()
+    await goIdle()
+    expect(notice()).toBeNull()
+  })
+
+  it('takes the message back once the toaster loads by itself', async () => {
+    const { copy, goIdle } = await setup()
+    await copy('link')
+    expect(notice()).toContain('Link copied.')
+    unblock()
+    await goIdle()
+    await vi.waitFor(() => expect(toaster()).toBeTruthy())
+    expect(notice()).toBeNull()
+  })
+
+  it('keeps the message up while the page tries again by itself', async () => {
+    const { copy, goIdle } = await setup()
+    await copy('link')
+    await goIdle()
+    expect(notice()).toContain('Link copied.')
+  })
+
+  it('replaces the message with the next one', async () => {
+    const { copy } = await setup()
+    await copy('link')
+    await copy('command')
+    expect(notice()).toBe(`Command copied. ${LOAD_FAILURE}`)
+    unblock()
+    await copy('MCP URL')
+    expect(notice()).toBeNull()
+    expect(
+      await vi.waitFor(() => screen.getByText('MCP URL copied.')),
+    ).toBeTruthy()
+    expect(screen.queryByText('Command copied.')).toBeNull()
+  })
+
+  it('stops repeating the message after a while', async () => {
+    const { copy, signIn, wait } = await setup()
+    await copy('link')
+    await wait(9000)
+    expect(notice()).toContain('Link copied.')
+    await wait(1500)
+    expect(notice()).toBeNull()
+    // The owner still learns that there are no toasts.
+    await signIn()
+    await copy('MCP URL')
+    await wait(10_500)
+    expect(notice()).toBe(LOAD_FAILURE)
+  })
+
+  it('drops the message when the owner signs out', async () => {
+    const { copy, signOut } = await setup(true)
+    await copy('MCP URL')
+    expect(notice()).toContain('MCP URL copied.')
+    await signOut()
+    expect(notice()).toBeNull()
+  })
+
+  it.each([
+    ['fails', () => undefined],
+    ['arrives', unblock],
+  ])(
+    'says nothing of the owner when the toaster %s after they sign out',
+    async (_case, change) => {
+      const { settle, showToast, signOut, wait } = await setup(true)
+      change()
+      let shown: Promise<void> | undefined
+      act(() => {
+        shown = showToast('success', 'MCP URL copied.')
+      })
+      await signOut()
+      await act(async () => shown)
+      await settle()
+      await wait(500)
+      expect(notice()).toBeNull()
+      expect(screen.queryByText('MCP URL copied.')).toBeNull()
+    },
+  )
+
+  it('never shows a visitor the toasts the owner missed', async () => {
+    const { copy, signOut, toast, wait } = await setup(true)
+    toast.success('Item updated.')
+    await signOut()
+    unblock()
+    await copy('link')
+    await wait(100)
+    expect(screen.getByText('Link copied.')).toBeTruthy()
+    expect(screen.queryByText('Item updated.')).toBeNull()
+  })
+
+  it('tries again on sign-in, also with a message on screen', async () => {
+    const { copy, goIdle, signIn } = await setup()
+    await goIdle()
+    await copy('link')
+    unblock()
+    await signIn()
+    await vi.waitFor(() => expect(toaster()).toBeTruthy())
+    expect(notice()).toBeNull()
   })
 })

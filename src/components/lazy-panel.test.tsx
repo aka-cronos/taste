@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { Profiler, useState } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { lazyPanel } from '@/components/lazy-panel'
+import { ReloadNotices } from '@/components/reload-notice'
 
 function Panel({ label }: { label: string }) {
   const [count, setCount] = useState(0)
@@ -11,6 +13,15 @@ function Panel({ label }: { label: string }) {
     <button onClick={() => setCount(count + 1)} type='button'>
       {label} {count}
     </button>
+  )
+}
+
+function WithNotices({ children }: { children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <ReloadNotices />
+    </>
   )
 }
 
@@ -109,7 +120,9 @@ it('says so when a needed panel cannot load, and tries again', async () => {
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValue(Panel)
   const LazyPanel = lazyPanel(load)
-  const { rerender } = render(<LazyPanel label='Panel' />)
+  const { rerender } = render(<LazyPanel label='Panel' />, {
+    wrapper: WithNotices,
+  })
   // A failure nobody is waiting for stays quiet.
   await act(async () => LazyPanel.preload())
   expect(screen.queryByRole('alert')).toBeNull()
@@ -139,7 +152,7 @@ it('stays quiet while it retries after a failure', async () => {
       <LazyPanel label='Panel' needed={needed} />
     </Profiler>
   )
-  const { rerender } = render(ui(false))
+  const { rerender } = render(ui(false), { wrapper: WithNotices })
   LazyPanel.preload()
   await fail()
   rerender(ui(true))
@@ -154,4 +167,50 @@ it('stays quiet while it retries after a failure', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
   await fail()
   expect(screen.getByRole('alert')).toBeTruthy()
+})
+
+it('keeps the failure up while the idle page tries again', async () => {
+  const load = vi.fn(() => Promise.reject<typeof Panel>(new Error('Offline')))
+  const LazyPanel = lazyPanel(load)
+  render(<LazyPanel label='Panel' needed />, { wrapper: WithNotices })
+  await act(async () => undefined)
+  const notice = screen.getByRole('alert')
+  let fail: () => void = () => undefined
+  load.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject(new Error('Offline'))
+      }),
+  )
+  act(() => vi.runAllTimers())
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('alert')).toBe(notice)
+  await act(async () => fail())
+  expect(screen.getByRole('alert')).toBe(notice)
+  // What loads later takes the notice down.
+  load.mockResolvedValueOnce(Panel)
+  await act(async () => LazyPanel.preload())
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(panel()).toBe('Panel 0')
+})
+
+it('stacks the failures of several panels in one place', async () => {
+  const failing = () =>
+    lazyPanel(() => Promise.reject<typeof Panel>(new Error('Offline')))
+  const [One, Two, Three] = [failing(), failing(), failing()]
+  render(
+    <>
+      <One failure='No first.' label='One' needed />
+      <Two failure='No second.' label='Two' needed />
+      <Three failure='No second.' label='Three' needed />
+    </>,
+    { wrapper: WithNotices },
+  )
+  await act(async () => undefined)
+  const alerts = screen.getAllByRole('alert')
+  expect(alerts.map(alert => alert.textContent)).toEqual([
+    'No first.Reload',
+    'No second.Reload',
+  ])
+  expect(alerts[0]?.parentElement).toBe(alerts[1]?.parentElement)
 })
