@@ -186,4 +186,28 @@ describe('Items and editing', { session: 'owner' }, () => {
       await expect(credit).toHaveValue('Author saved from second tab')
     },
   )
+
+  ownedTest(
+    'deleting an item from its page removes it from the gallery and its URL',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const label = `Delete flow ${randomUUID().slice(0, 8)}`
+      const path = await publishNote({ app, screen }, label)
+      ownedPaths.push(path)
+
+      await app.open(path)
+      await waitForItemInteractivity(browser)
+      await screen.getByRole('button', 'Delete item').tap()
+      await screen
+        .getByRole('alertdialog')
+        .getByRole('button', 'Delete permanently')
+        .tap()
+      await expect(browser).toHaveURL('/')
+      await expect(screen.getByRole('button', 'Add item')).toBeVisible()
+      await expect(screen.getByRole('link', label)).toHaveCount(0)
+
+      await app.open(path)
+      await expect(screen.getByRole('heading', 'Item not found')).toBeVisible()
+      ownedPaths.pop()
+    },
+  )
 })
