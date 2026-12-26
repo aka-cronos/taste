@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
+import { getBootstrap } from '@/lib/bootstrap'
 import { addManualItem } from '@/lib/items/add'
 import { editItemSchema, itemIdSchema } from '@/lib/items/edit-input'
 import {
@@ -29,6 +30,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { deferred, elementOf, stubClipboard } from '@/test/dom'
+import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
 import { renderAppRoute, stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
@@ -114,6 +116,7 @@ afterEach(() => {
   cleanup()
   browserHistory?.destroy()
   browserHistory = undefined
+  vi.useRealTimers()
 })
 
 function openBrowserApp() {
@@ -539,6 +542,128 @@ it('closes after a pending delete succeeds without offering to discard or blocki
   await waitForNoDrawer()
   expect(router.state.location.search).toEqual({})
   expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+describe('from the card', () => {
+  const closeDrawer = async (dialog: HTMLElement) => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+  }
+  /** Lets everything the page has loaded so far get older than 30 seconds. */
+  const growStale = () => {
+    vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
+  }
+
+  it('shows the item at once while the full one is on its way', async () => {
+    items.a = {
+      ...note('a', 'Alpha'),
+      ...filesOf({
+        displayUrl: '/media/a/display',
+        height: 1200,
+        kind: 'image',
+        placeholder: 'data:image/webp;base64,UklGRg==',
+        previewUrl: '/media/a/preview',
+        url: '/media/a',
+        width: 900,
+      }),
+      type: 'image',
+    }
+    vi.mocked(getGalleryItem).mockReturnValue(new Promise(() => undefined))
+    await openApp({})
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    expect(within(dialog).getByText('Alpha description')).toBeTruthy()
+    expect(within(dialog).getByText('Alpha note')).toBeTruthy()
+    expect(
+      within(dialog).getByRole('button', { name: SHARE_NAME }),
+    ).toBeTruthy()
+    expect(dialog.querySelector('img[src="/media/a/preview"]')).toBeTruthy()
+    expect(
+      within(dialog).getByRole('img', { name: 'Alpha' }).getAttribute('src'),
+    ).toBe('/media/a/display')
+    expect(within(dialog).queryByText('Loading…')).toBeNull()
+  })
+
+  it('adds the owner’s collections and editor once the full item loads', async () => {
+    const request = deferred()
+    vi.mocked(getOwnerItem).mockImplementation(async options => {
+      await request.promise
+      const item = itemFor(options)
+      return item ? ownerItemFor(item) : null
+    })
+    await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    expect(within(dialog).getByText('Alpha description')).toBeTruthy()
+    expect(
+      within(dialog).queryByRole('button', { name: 'Edit item' }),
+    ).toBeNull()
+    expect(within(dialog).queryByText('Collections')).toBeNull()
+    await act(() => request.resolve())
+    expect(
+      await within(dialog).findByRole('button', { name: 'Edit item' }),
+    ).toBeTruthy()
+    expect(within(dialog).getByText('Collections')).toBeTruthy()
+  })
+
+  it('says so when the item is gone since the list loaded', async () => {
+    const request = deferred<GalleryItem | null>()
+    vi.mocked(getGalleryItem).mockReturnValue(request.promise)
+    await openApp({})
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    await drawer('Alpha')
+    await act(() => request.resolve(null))
+    const dialog = await drawer('Item not found')
+    expect(
+      within(dialog).getByText('This item is no longer available.'),
+    ).toBeTruthy()
+    expect(within(dialog).queryByText('Alpha description')).toBeNull()
+  })
+
+  it('opens and closes without asking for the list or its tags again', async () => {
+    await openApp({})
+    growStale()
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    await closeDrawer(await drawer('Alpha'))
+    expect(listGallery).toHaveBeenCalledOnce()
+    expect(listGalleryTags).toHaveBeenCalledOnce()
+  })
+
+  it('asks for the list and its tags again when a filter changes', async () => {
+    const { router } = await openApp({ url: '/?type=note' })
+    await act(() => router.navigate({ search: {}, to: '/' }))
+    expect(listGallery).toHaveBeenCalledTimes(2)
+    growStale()
+    // A list that was loaded before, which only its age makes load again.
+    await act(() => router.navigate({ search: { type: 'note' }, to: '/' }))
+    await waitFor(() => expect(listGallery).toHaveBeenCalledTimes(3))
+    expect(listGalleryTags).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens without waiting to check who is signed in', async () => {
+    await openApp({})
+    growStale()
+    vi.mocked(getBootstrap).mockReturnValue(new Promise(() => undefined))
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    expect(await drawer('Alpha')).toBeTruthy()
+    expect(getBootstrap).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops the owner’s tools when that check finds them signed out', async () => {
+    await openApp({ signedIn: true })
+    growStale()
+    stubBootstrap({ owner: null })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { hidden: true, name: 'Add item' }),
+      ).toBeNull(),
+    )
+    expect(
+      within(dialog).queryByRole('button', { name: 'Edit item' }),
+    ).toBeNull()
+  })
 })
 
 describe('Share', () => {

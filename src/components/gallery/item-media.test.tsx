@@ -140,6 +140,24 @@ describe('in the detail', () => {
     expect(screen.getByRole('list', { name: 'Tags' })).toBeTruthy()
   })
 
+  it('puts the preview its card showed under the cover, in the drawer only', async () => {
+    const files = filesOf(poster, { ...poster, url: '/media/k/other' })
+    const previews = () =>
+      slides().map(
+        slide =>
+          slide.querySelectorAll(`img[src="${poster.previewUrl}"]`).length,
+      )
+    const view = await renderWithRouter(
+      <ItemDetail item={{ ...post, ...files }} published variant='drawer' />,
+    )
+    expect(previews()).toEqual([1, 0])
+    view.unmount()
+    await renderWithRouter(
+      <ItemDetail item={{ ...post, ...files }} published />,
+    )
+    expect(previews()).toEqual([0, 0])
+  })
+
   it('moves with the arrows, the dots and the keyboard', async () => {
     await renderWithRouter(<ItemDetail item={post} published />)
     const dot = (n: number) =>

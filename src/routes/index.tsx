@@ -13,7 +13,12 @@ import { LazyItemDrawer } from '@/components/gallery/lazy-item-drawer'
 import { settingsSearchSchema } from '@/components/settings/settings-panel'
 import { useOwner } from '@/lib/auth/use-owner'
 import { galleryFiltersSchema } from '@/lib/items/search'
-import { galleryQuery, ownerTagsQuery, tagsQuery } from '@/lib/queries'
+import {
+  galleryQuery,
+  isOnScreen,
+  ownerTagsQuery,
+  tagsQuery,
+} from '@/lib/queries'
 
 const gallerySearchSchema = galleryFiltersSchema
   .and(
@@ -40,14 +45,16 @@ export const Route = createFileRoute('/')({
       // Links preload on intent, so the code comes before the card is pressed.
       LazyItemDrawer.preload()
     }
+    const list = galleryQuery(deps.filters)
+    const revalidateIfStale = !isOnScreen(context.queryClient, list.queryKey)
     await Promise.all([
       context.queryClient.ensureInfiniteQueryData({
-        ...galleryQuery(deps.filters),
-        revalidateIfStale: true,
+        ...list,
+        revalidateIfStale,
       }),
       context.queryClient.ensureQueryData({
         ...tagsQuery(),
-        revalidateIfStale: true,
+        revalidateIfStale,
       }),
       prefetchPanelItem(context, deps.item),
     ])

@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import {
   CancelledError,
   infiniteQueryOptions,
@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query'
 import { getBootstrap } from '@/lib/bootstrap'
 import type { CollectionSort } from '@/lib/collections/model'
-import type { GalleryPage, ItemStatus } from '@/lib/items/model'
+import type { GalleryItem, GalleryPage, ItemStatus } from '@/lib/items/model'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 import type { MemoryView } from '@/lib/memories/model'
 import { bootstrapKey } from '@/lib/query-client'
@@ -45,6 +45,43 @@ const byCursor: {
   initialPageParam: undefined,
 }
 
+/** What the keys of the queries that list items as cards start with. */
+const galleryKey = ['public', 'gallery'] as const
+const collectionItemsKey = (email: string) =>
+  ['owner', email, 'collection-items'] as const
+
+/**
+ * Whether the page on screen already shows a query. Then opening or closing a
+ * panel over it is no reason to load it again: writes and coming back to the
+ * tab refresh what is on screen by themselves.
+ */
+export function isOnScreen(client: QueryClient, queryKey: QueryKey) {
+  return Boolean(client.getQueryCache().find({ queryKey, type: 'active' }))
+}
+
+/**
+ * An item as its card on screen has it, to show until the full item loads.
+ * Lists out of sight don't count: they can be old, and still have as published
+ * an item that went back to the inbox.
+ */
+export function itemOnScreen(
+  client: QueryClient,
+  id: string,
+  email: string | undefined,
+): GalleryItem | undefined {
+  const keys = email ? [galleryKey, collectionItemsKey(email)] : [galleryKey]
+  return keys
+    .flatMap(queryKey =>
+      client.getQueriesData<InfiniteData<GalleryPage>>({
+        queryKey,
+        type: 'active',
+      }),
+    )
+    .flatMap(([, list]) => list?.pages ?? [])
+    .flatMap(page => page.items)
+    .find(item => item.id === id)
+}
+
 export const galleryQuery = (input: unknown) => {
   const filters = normalizeGalleryFilters(input)
   return infiniteQueryOptions({
@@ -54,7 +91,7 @@ export const galleryQuery = (input: unknown) => {
         data: { ...filters, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
       }),
-    queryKey: ['public', 'gallery', filters] as const,
+    queryKey: [...galleryKey, filters] as const,
   })
 }
 export const tagsQuery = () =>
@@ -140,13 +177,7 @@ export const collectionItemsQuery = (
           signal,
         }),
       ),
-    queryKey: [
-      'owner',
-      email,
-      'collection-items',
-      id,
-      { ...filters, sort },
-    ] as const,
+    queryKey: [...collectionItemsKey(email), id, { ...filters, sort }] as const,
   })
 }
 /** Every collection and whether an item is in it. */

@@ -3,7 +3,7 @@ import type { ParsedLocation } from '@tanstack/react-router'
 import { useHydrated, useNavigate, useSearch } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { Owner } from '@/lib/auth/owner'
-import { itemQuery } from '@/lib/queries'
+import { itemOnScreen, itemQuery } from '@/lib/queries'
 
 /**
  * The search params of the Item panel: the drawer that shows an item, or the
@@ -107,7 +107,10 @@ export function panelIdentity({ pathname, search }: ParsedLocation) {
   return JSON.stringify([pathname, item ?? null, add ?? null])
 }
 
-/** Loads the open item, if any, before its host renders. */
+/**
+ * Loads the open item, if any, before its host renders. An item whose card is
+ * on screen opens at once from what the card has, so nothing waits for it.
+ */
 export async function prefetchPanelItem(
   context: { owner: Owner | null; queryClient: QueryClient },
   id: string | undefined,
@@ -115,11 +118,15 @@ export async function prefetchPanelItem(
   if (!id) {
     return
   }
+  const { owner, queryClient } = context
   // The drawer reports a failed load itself; the host still renders.
-  await context.queryClient
+  const loaded = queryClient
     .ensureQueryData({
-      ...itemQuery(id, context.owner?.email),
+      ...itemQuery(id, owner?.email),
       revalidateIfStale: true,
     })
     .catch(() => undefined)
+  if (!itemOnScreen(queryClient, id, owner?.email)) {
+    await loaded
+  }
 }

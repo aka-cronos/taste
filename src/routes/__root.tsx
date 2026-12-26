@@ -9,6 +9,7 @@ import {
   useLocation,
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { itemPanelSearchSchema } from '@/components/gallery/item-panel'
 import { lazyPanel } from '@/components/lazy-panel'
 import { LazyToaster } from '@/components/lazy-toaster'
 import { ReloadNotices } from '@/components/reload-notice'
@@ -19,16 +20,25 @@ import {
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
-import { bootstrapQuery } from '@/lib/queries'
+import { bootstrapQuery, itemOnScreen } from '@/lib/queries'
 import { signOutMutationKey } from '@/lib/query-client'
 import { themeInitScript } from '@/lib/theme'
 import appCss from '@/styles.css?url'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
-    beforeLoad: async ({ context }) => {
-      await context.queryClient.ensureQueryData(bootstrapQuery())
-      return context.queryClient.fetchQuery(bootstrapQuery())
+    beforeLoad: async ({ context: { queryClient }, location }) => {
+      const known = await queryClient.ensureQueryData(bootstrapQuery())
+      const { item } = itemPanelSearchSchema.parse(location.search)
+      const checked = queryClient.fetchQuery(bootstrapQuery())
+      if (item && itemOnScreen(queryClient, item, known.owner?.email)) {
+        // The item opens at once, over a page this session already shows. If
+        // the check finds another session, that reruns the routes; if it
+        // fails, the next navigation repeats it.
+        checked.catch(() => undefined)
+        return known
+      }
+      return await checked
     },
     component: RootLayout,
     head: () => ({

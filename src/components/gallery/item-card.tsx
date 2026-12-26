@@ -10,6 +10,7 @@ import type { GalleryItem } from '@/lib/items/model'
 import {
   creditRepeatsSource,
   hostnameOf,
+  isInboxItem,
   itemFiles,
   itemLabel,
 } from '@/lib/items/model'
@@ -126,7 +127,7 @@ export function ItemCard({
 }: Partial<Pick<BodyProps, 'eager'>> &
   Pick<BodyProps, 'fetchPriority' | 'item'>) {
   const Body = BODIES[item.type]
-  const inInbox = 'status' in item && item.status === 'inbox'
+  const inInbox = isInboxItem(item)
   // Link cards already show the source's hostname inside the card.
   const showCredit =
     item.credit && !(item.type === 'link' && creditRepeatsSource(item))

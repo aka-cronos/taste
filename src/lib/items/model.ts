@@ -162,6 +162,11 @@ export function itemLabel(item: GalleryItem) {
   )
 }
 
+/** Whether a listed item is in the inbox, where only the owner sees it. */
+export function isInboxItem(item: GalleryItem | OwnerItem) {
+  return 'status' in item && item.status === 'inbox'
+}
+
 /** What a view needs to show an item as a thumbnail with a name. */
 export interface ItemSummary
   extends Pick<GalleryItem, 'id' | 'image' | 'type'> {

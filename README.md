@@ -38,7 +38,8 @@ Vimeo link keeps only its thumbnail and sends viewers to the original.
 Saving a PNG, JPEG or WebP image also stores two lighter WebP versions next to
 the original, each only when it is smaller: a preview (up to 600 px wide) for
 lists and a display version (up to 2048 px on its long edge) for the item's
-detail, where **Load original** shows the original. GIFs and MP4 clips keep only the original.
+detail, where **Load original** shows the original. An item opened from its card shows the
+preview until the display version is ready. GIFs and MP4 clips keep only the original.
 The [Cloudflare Images](https://developers.cloudflare.com/images/) binding
 (`IMAGES`) makes them; `pnpm dev` simulates it offline and free of charge, without
 WebP animation or the exact quality.

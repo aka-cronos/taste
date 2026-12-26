@@ -21,7 +21,11 @@ import {
 } from '@/lib/collections/model'
 import { galleryFiltersSchema } from '@/lib/items/search'
 import { loadedData } from '@/lib/loaded-data'
-import { collectionItemsQuery, collectionQuery } from '@/lib/queries'
+import {
+  collectionItemsQuery,
+  collectionQuery,
+  isOnScreen,
+} from '@/lib/queries'
 
 const SORT_LABELS: Record<CollectionSort, string> = {
   newest: 'Newest added',
@@ -69,11 +73,17 @@ export const Route = createFileRoute('/collections/$id')({
       throw notFound()
     }
     const { email } = context.owner
+    const { queryClient } = context
+    const list = collectionItemsQuery(email, params.id, deps.filters, deps.sort)
+    const onScreen = isOnScreen(queryClient, list.queryKey)
+    const details = collectionQuery(email, params.id)
     const [collection] = await Promise.all([
-      context.queryClient.fetchQuery(collectionQuery(email, params.id)),
-      context.queryClient.ensureInfiniteQueryData({
-        ...collectionItemsQuery(email, params.id, deps.filters, deps.sort),
-        revalidateIfStale: true,
+      onScreen
+        ? queryClient.ensureQueryData(details)
+        : queryClient.fetchQuery(details),
+      queryClient.ensureInfiniteQueryData({
+        ...list,
+        revalidateIfStale: !onScreen,
       }),
       prefetchPanelItem(context, deps.item),
     ])

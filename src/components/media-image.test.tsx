@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { act } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MediaImage } from '@/components/media-image'
 
 const PLACEHOLDER = 'data:image/webp;base64,UklGRg=='
@@ -119,4 +119,82 @@ it('goes back to the placeholder while another version loads', () => {
   expect(isHidden()).toBe(true)
   fireEvent.load(theImage())
   expect(isHidden()).toBe(false)
+})
+
+describe('over a preview that is already on screen', () => {
+  const PREVIEW = '/media/a/preview'
+  const overPreview = (
+    <MediaImage
+      alt='Poster'
+      className='size-full'
+      image={image}
+      preview={PREVIEW}
+      src='/media/a/display'
+    />
+  )
+  const thePreview = () =>
+    document.querySelector<HTMLImageElement>(`img[src="${PREVIEW}"]`)
+  const previewShows = () =>
+    thePreview()?.classList.contains('opacity-0') === false
+  /** The browser holds the preview in memory, and nothing else. */
+  const browserHasPreview = () =>
+    vi
+      .spyOn(HTMLImageElement.prototype, 'complete', 'get')
+      .mockImplementation(function complete(this: HTMLImageElement) {
+        return this.getAttribute('src') === PREVIEW
+      })
+
+  it('shows the preview instead of the placeholder until the image loads', () => {
+    browserHasPreview()
+    render(overPreview)
+    expect(previewShows()).toBe(true)
+    expect(blurred()).toBeNull()
+    expect(isHidden()).toBe(true)
+    // It fills the box, whose size it never decides.
+    expect(thePreview()?.classList.contains('absolute')).toBe(true)
+    fireEvent.load(theImage())
+    expect(isHidden()).toBe(false)
+  })
+
+  it('keeps the preview when the image fails', () => {
+    browserHasPreview()
+    render(overPreview)
+    fireEvent.error(theImage())
+    expect(isHidden()).toBe(true)
+    expect(previewShows()).toBe(true)
+  })
+
+  it('shows the placeholder while the preview itself loads', () => {
+    browserHasImage(false)
+    render(overPreview)
+    expect(previewShows()).toBe(false)
+    expect(blurred()).not.toBeNull()
+    const preview = thePreview()
+    if (preview) {
+      fireEvent.load(preview)
+    }
+    expect(previewShows()).toBe(true)
+    expect(blurred()).toBeNull()
+  })
+
+  it('uncovers the alt text when both fail', () => {
+    browserHasImage(false)
+    render(overPreview)
+    fireEvent.error(theImage())
+    expect(isHidden()).toBe(false)
+    const preview = thePreview()
+    if (preview) {
+      fireEvent.error(preview)
+    }
+    expect(previewShows()).toBe(false)
+    expect(isHidden()).toBe(false)
+  })
+
+  it('loads an image that is its own preview once', () => {
+    browserHasImage(true)
+    render(
+      <MediaImage alt='Poster' image={image} preview={PREVIEW} src={PREVIEW} />,
+    )
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+  })
 })

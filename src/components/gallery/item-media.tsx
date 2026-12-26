@@ -76,6 +76,7 @@ function DetailImage({
   file,
   link,
   loading: loadingMode,
+  previewed = false,
   size,
 }: {
   alt: string
@@ -83,12 +84,14 @@ function DetailImage({
   file: ItemFile
   link?: ImageLink
   loading?: 'eager' | 'lazy'
+  /** Shows the version its card has until this one loads. */
+  previewed?: boolean
   size: keyof typeof SIZES
 }) {
   const [shown, setShown] = useState<'display' | 'loading' | 'original'>(
     'display',
   )
-  const { displayUrl, originalBytes, url } = file
+  const { displayUrl, originalBytes, previewUrl, url } = file
   const loading = shown === 'loading'
   const image = (
     <MediaImage
@@ -108,6 +111,7 @@ function DetailImage({
           setShown('original')
         }
       }}
+      preview={previewed ? (previewUrl ?? url) : undefined}
       src={shown === 'display' ? (displayUrl ?? url) : url}
     />
   )
@@ -170,11 +174,13 @@ function MediaCarousel({
   coverLink,
   files,
   label,
+  previewCover,
 }: {
   /** Where the first file leads, when it is an image. */
   coverLink?: ImageLink
   files: ItemFile[]
   label: string
+  previewCover: boolean
 }) {
   const [api, setApi] = useState<CarouselApi>()
   const [selected, setSelected] = useState(0)
@@ -240,6 +246,7 @@ function MediaCarousel({
                   file={file}
                   link={index === 0 ? coverLink : undefined}
                   loading={Math.abs(index - selected) > 1 ? 'lazy' : 'eager'}
+                  previewed={previewCover && index === 0}
                   size='slide'
                 />
               )}
@@ -276,7 +283,14 @@ function MediaCarousel({
  * What an item shows large: a note's text, its one file, or a carousel of all
  * of them. The cover of a link opens the link, like the button under it does.
  */
-export function ItemMedia({ item }: { item: GalleryItem }) {
+export function ItemMedia({
+  item,
+  previewCover = false,
+}: {
+  item: GalleryItem
+  /** The cover's preview is likely on screen, so it can show first. */
+  previewCover?: boolean
+}) {
   if (item.type === 'note') {
     return (
       <div className='bg-card rounded-xl border p-6 sm:p-10'>
@@ -298,7 +312,14 @@ export function ItemMedia({ item }: { item: GalleryItem }) {
       ? { href: item.sourceUrl, video: itemVideoLink(item) !== null }
       : undefined
   if (files.length > 1) {
-    return <MediaCarousel coverLink={coverLink} files={files} label={label} />
+    return (
+      <MediaCarousel
+        coverLink={coverLink}
+        files={files}
+        label={label}
+        previewCover={previewCover}
+      />
+    )
   }
   if (file.kind === 'video') {
     return (
@@ -315,6 +336,7 @@ export function ItemMedia({ item }: { item: GalleryItem }) {
       alt={isLink ? '' : label}
       file={file}
       link={coverLink}
+      previewed={previewCover}
       size='alone'
     />
   )

@@ -81,7 +81,7 @@ export function ItemDetail({
           : 'flex flex-col gap-6'
       }
     >
-      <ItemMedia item={item} key={item.id} />
+      <ItemMedia item={item} key={item.id} previewCover={!page} />
       <div className='flex min-w-0 flex-col gap-4'>
         {page && item.title ? (
           <h1 className='font-heading text-2xl font-semibold tracking-tight wrap-anywhere'>

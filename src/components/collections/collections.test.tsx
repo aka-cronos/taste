@@ -22,6 +22,7 @@ import {
   updateCollection,
 } from '@/lib/collections/server'
 import { ownerCollections } from '@/lib/collections/store'
+import { getOwnerItem } from '@/lib/items/manage-server'
 import type { OwnerItem } from '@/lib/items/model'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
@@ -71,7 +72,9 @@ vi.mock('@/lib/items/manage-server', async () => {
   const store = () => ownerItems({ bucket: storage.bucket, db: storage.db })
   return {
     changeItemVisibility: vi.fn(),
-    getOwnerItem: ({ data }: { data: { id: string } }) => store().get(data.id),
+    getOwnerItem: vi.fn(({ data }: { data: { id: string } }) =>
+      store().get(data.id),
+    ),
     getOwnerTags: () => Promise.resolve([]),
     permanentlyDeleteItem: vi.fn(),
     saveItemEdits: vi.fn(),
@@ -125,6 +128,7 @@ afterEach(() => {
   cleanup()
   browserHistory?.destroy()
   browserHistory = undefined
+  vi.useRealTimers()
 })
 
 /** Opens a page on the window's own history, which also guards reloads. */
@@ -512,6 +516,26 @@ it('marks inbox items and offers no Share for them', async () => {
   expect(card('Beta').queryByRole('button')).toBeNull()
   expect(card('Alpha').queryByText('Inbox')).toBeNull()
   expect(card('Alpha').getByRole('button')).toBeTruthy()
+})
+
+it('opens an item from its card, without asking for the collection again', async () => {
+  const id = await seed('Posters', [alpha, beta])
+  await open(`/collections/${id}`)
+  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
+  const request = deferred<OwnerItem | null>()
+  vi.mocked(getOwnerItem).mockReturnValueOnce(request.promise)
+  fireEvent.click(screen.getByRole('link', { name: 'Beta' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' })
+  // An inbox item is private from the first moment.
+  expect(within(dialog).queryByRole('button')?.ariaLabel).toBe('Close')
+  await act(() => request.resolve(beta))
+  expect(
+    await within(dialog).findByRole('button', { name: 'Edit item' }),
+  ).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(listCollectionItems).toHaveBeenCalledOnce()
+  expect(getCollection).toHaveBeenCalledOnce()
 })
 
 it('says so when a collection does not exist', async () => {

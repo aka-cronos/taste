@@ -1,15 +1,25 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { GalleryDrawer } from '@/components/gallery/gallery-drawer'
 import { LEAVE_ACTED_ITEM, useItemPanel } from '@/components/gallery/item-panel'
 import { ItemPanelContent } from '@/components/gallery/item-panel-content'
 import type { InboxAction } from '@/components/inbox/inbox-actions'
 import { useOwner } from '@/lib/auth/use-owner'
-import { itemLabel } from '@/lib/items/model'
-import { itemQuery } from '@/lib/queries'
+import type { ItemView } from '@/lib/items/item-view'
+import type { GalleryItem } from '@/lib/items/model'
+import { isInboxItem, itemLabel } from '@/lib/items/model'
+import { itemOnScreen, itemQuery } from '@/lib/queries'
 
 function DrawerMessage({ children }: { children: string }) {
   return <p className='text-muted-foreground py-8 text-center'>{children}</p>
+}
+
+/**
+ * What the drawer can show of an item with only its card's data: everything but
+ * the owner's tools.
+ */
+function cardView(item: GalleryItem): ItemView {
+  return { editor: null, item, published: !isInboxItem(item), tags: [] }
 }
 
 /**
@@ -28,9 +38,15 @@ export function ItemDrawer({
   if (id && lastId !== id) {
     setLastId(id)
   }
+  const queryClient = useQueryClient()
+  const shownId = id ?? lastId ?? ''
   const { data: view, isError } = useQuery({
-    ...itemQuery(id ?? lastId ?? '', owner?.email),
+    ...itemQuery(shownId, owner?.email),
     enabled: Boolean(id),
+    placeholderData: () => {
+      const item = itemOnScreen(queryClient, shownId, owner?.email)
+      return item && cardView(item)
+    },
     retryOnMount: false,
   })
   let title = 'Loading…'
