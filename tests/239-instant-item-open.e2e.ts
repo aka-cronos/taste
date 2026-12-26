@@ -41,6 +41,11 @@ function svg(width: number, color: string) {
   }
 }
 
+const transparentDisplay = {
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="600" height="600" fill="#1d4ed8" fill-opacity="0.5"/></svg>',
+  contentType: 'image/svg+xml',
+}
+
 async function imageFixture(
   app: WebApp,
   browser: Browser,
@@ -98,7 +103,7 @@ function imageState(browser: Browser, container: string, source: string) {
       return {
         complete: img.complete,
         pixels: img.naturalWidth,
-        opaque: getComputedStyle(img).opacity === '1',
+        opacity: getComputedStyle(img).opacity,
         box:
           panel && box
             ? {
@@ -148,9 +153,9 @@ describe('Instant item open', { session: 'owner' }, () => {
         await expect
           .poll(
             async () =>
-              (await imageState(browser, drawerContent, preview))?.opaque,
+              (await imageState(browser, drawerContent, preview))?.opacity,
           )
-          .toBe(true)
+          .toBe('1')
         await expect(
           browser.locator(`${drawerContent} [data-placeholder]`),
         ).toHaveCount(0)
@@ -166,9 +171,12 @@ describe('Instant item open', { session: 'owner' }, () => {
     'The display version replaces the preview when it is ready, without a layout shift. If it fails to load, the preview stays.',
     async ({ app, browser, screen, ownedPaths }) => {
       await browser.setViewport({ width: 1280, height: 900 })
-      await browser.emulateMedia({ reducedMotion: 'reduce' })
       for (const sized of [true, false]) {
+        const evidencePrefix = sized ? '239-2-sized' : '239-2-unsized'
         // biome-ignore lint/performance/noAwaitInLoops: both cases use the same browser
+        await browser.emulateMedia({
+          reducedMotion: sized ? 'no-preference' : 'reduce',
+        })
         const { display, path, preview } = await imageFixture(
           app,
           browser,
@@ -197,12 +205,9 @@ describe('Instant item open', { session: 'owner' }, () => {
           await expect
             .poll(
               async () =>
-                (await imageState(browser, drawerContent, preview))?.opaque,
+                (await imageState(browser, drawerContent, preview))?.opacity,
             )
-            .toBe(true)
-          if (sized) {
-            await app.screenshot('239-2-preview')
-          }
+            .toBe('1')
           media.release()
           await expect
             .poll(async () => {
@@ -210,26 +215,24 @@ describe('Instant item open', { session: 'owner' }, () => {
               return (
                 image && {
                   complete: image.complete,
-                  opaque: image.opaque,
+                  opacity: image.opacity,
                   pixels: image.pixels,
                 }
               )
             })
-            .toEqual({ complete: true, opaque: false, pixels: 0 })
+            .toEqual({ complete: true, opacity: '0', pixels: 0 })
           await expect
             .poll(
               async () =>
-                (await imageState(browser, drawerContent, preview))?.opaque,
+                (await imageState(browser, drawerContent, preview))?.opacity,
             )
-            .toBe(true)
-          if (sized) {
-            await app.screenshot('239-2-failed-display')
-          }
+            .toBe('1')
+          await app.screenshot(`${evidencePrefix}-failed-display`)
           await browser.unroute(`**${display}`)
           const replacement = holdResponse()
           await browser.route(`**${display}`, async route => {
             await replacement.pending
-            await route.fulfill(svg(1200, '#1d4ed8'))
+            await route.fulfill(transparentDisplay)
           })
           try {
             await openCard(app, browser, path)
@@ -237,15 +240,14 @@ describe('Instant item open', { session: 'owner' }, () => {
             await expect
               .poll(
                 async () =>
-                  (await imageState(browser, drawerContent, preview))?.opaque,
+                  (await imageState(browser, drawerContent, preview))?.opacity,
               )
-              .toBe(true)
+              .toBe('1')
             await expect(screen.getByRole('button', 'Edit item')).toBeVisible()
             const before = (await imageState(browser, drawerContent, preview))
               ?.box
-            if (!sized) {
-              await app.screenshot('239-2-unsized-preview')
-            }
+            expect(before).toBeTruthy()
+            await app.screenshot(`${evidencePrefix}-held-display`)
             replacement.release()
             await expect
               .poll(
@@ -256,15 +258,19 @@ describe('Instant item open', { session: 'owner' }, () => {
             await expect
               .poll(
                 async () =>
-                  (await imageState(browser, drawerContent, display))?.opaque,
+                  (await imageState(browser, drawerContent, display))?.opacity,
               )
-              .toBe(true)
-            await app.screenshot(
-              sized ? '239-2-display' : '239-2-unsized-display',
-            )
+              .toBe('1')
+            await expect
+              .poll(
+                async () =>
+                  (await imageState(browser, drawerContent, preview))?.opacity,
+              )
+              .toBe('0')
             const after = (await imageState(browser, drawerContent, display))
               ?.box
             expect(after).toEqual(before)
+            await app.screenshot(`${evidencePrefix}-transparent-display`)
           } finally {
             replacement.release()
           }
@@ -493,9 +499,9 @@ describe('Instant item open', { session: 'owner' }, () => {
           await expect
             .poll(
               async () =>
-                (await imageState(browser, drawerContent, preview))?.opaque,
+                (await imageState(browser, drawerContent, preview))?.opacity,
             )
-            .toBe(true)
+            .toBe('1')
           await expect(drawer.getByRole('button', 'Edit item')).toHaveCount(0)
           await app.screenshot('239-7-collection')
         } finally {
