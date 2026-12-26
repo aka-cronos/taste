@@ -1,6 +1,13 @@
 import { publicItems } from '@/lib/items/store'
 
-const PRIVATE_CACHE = 'private, no-store'
+/**
+ * Browsers keep files of published items but ask before each use, so hiding
+ * an item takes effect at once. They keep nothing of inbox items.
+ */
+const CACHE_CONTROL = {
+  private: 'private, no-store',
+  public: 'private, no-cache',
+} as const
 
 interface ServeMediaOptions {
   bucket: Pick<R2Bucket, 'get' | 'head'>
@@ -55,19 +62,69 @@ async function partToServe(
   return part && { part, size: stored.size }
 }
 
+/** The headers that describe a stored file, whatever the status. */
+function fileHeaders(object: R2Object, visibility: keyof typeof CACHE_CONTROL) {
+  const headers = new Headers()
+  object.writeHttpMetadata(headers)
+  headers.set('accept-ranges', 'bytes')
+  headers.set('etag', object.httpEtag)
+  headers.set('cache-control', CACHE_CONTROL[visibility])
+  // Stored files come from the web. Never let one run as a page on this
+  // origin (an SVG with a script, an HTML file with an image extension).
+  headers.set('content-security-policy', "default-src 'none'; sandbox")
+  headers.set('x-content-type-options', 'nosniff')
+  return headers
+}
+
+/** Headers that ask for the file only if it is still the one the client knows. */
+const PRECONDITIONS = ['if-match', 'if-unmodified-since']
+
+/**
+ * Why R2 left the body out: 412 when a precondition failed, which HTTP checks
+ * first, or 304 when the client's copy is current. R2 does not say which, so
+ * this asks it again about the preconditions alone. The file can change in
+ * between, so the status comes with the object it is about: null when the file
+ * is gone, `changed` when only a new read of everything can tell. The app
+ * deletes files but never rewrites a key, so only a direct write to the bucket
+ * leads to `changed`.
+ */
+async function whySkipped(
+  bucket: ServeMediaOptions['bucket'],
+  key: string,
+  headers: Headers,
+  skipped: R2Object,
+): Promise<{ object: R2Object; status: 304 | 412 } | 'changed' | null> {
+  const onlyIf = new Headers(
+    [...headers].filter(([name]) => PRECONDITIONS.includes(name)),
+  )
+  if ([...onlyIf].length === 0) {
+    return { object: skipped, status: 304 }
+  }
+  const object = await bucket.get(key, { onlyIf })
+  if (!object) {
+    return null
+  }
+  if (!('body' in object)) {
+    return { object, status: 412 }
+  }
+  await object.body.cancel()
+  return object.version === skipped.version
+    ? { object, status: 304 }
+    : 'changed'
+}
+
 /**
  * Serves a stored file from R2, whole or the part a `Range` header asks for,
  * which browsers need to play and seek video. Files of published items are
  * public; files of inbox items are visible to the owner only, and a key no
- * item points at is not served at all.
+ * item points at is not served at all. A file replaced while this answers makes
+ * it start over, up to `restarts` times.
  */
-export async function serveMedia({
-  bucket,
-  db,
-  isOwner,
-  key,
-  request,
-}: ServeMediaOptions) {
+export async function serveMedia(
+  options: ServeMediaOptions,
+  restarts = 2,
+): Promise<Response> {
+  const { bucket, db, isOwner, key, request } = options
   const visibility = key
     ? await publicItems(db).mediaVisibility(key)
     : 'missing'
@@ -86,20 +143,24 @@ export async function serveMedia({
     return notFound()
   }
 
-  const headers = new Headers()
-  object.writeHttpMetadata(headers)
-  headers.set('accept-ranges', 'bytes')
-  headers.set('etag', object.httpEtag)
-  headers.set('cache-control', PRIVATE_CACHE)
-  // Stored files come from the web. Never let one run as a page on this
-  // origin (an SVG with a script, an HTML file with an image extension).
-  headers.set('content-security-policy', "default-src 'none'; sandbox")
-  headers.set('x-content-type-options', 'nosniff')
-
   if (!('body' in object)) {
-    // The client's copy matches (If-None-Match), so R2 skipped the body.
-    return new Response(null, { headers, status: 304 })
+    const answer = await whySkipped(bucket, key, request.headers, object)
+    if (answer === 'changed') {
+      return restarts > 0
+        ? serveMedia(options, restarts - 1)
+        : new Response('The file keeps changing', {
+            headers: { 'cache-control': 'no-store' },
+            status: 503,
+          })
+    }
+    return answer
+      ? new Response(null, {
+          headers: fileHeaders(answer.object, visibility),
+          status: answer.status,
+        })
+      : notFound()
   }
+  const headers = fileHeaders(object, visibility)
   if (!cut) {
     return new Response(object.body, { headers })
   }

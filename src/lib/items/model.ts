@@ -57,7 +57,7 @@ export interface GalleryImage {
    * the image loads.
    */
   placeholder?: string
-  /** For lists: at most 800 px wide. */
+  /** For lists: at most 600 px wide. */
   previewUrl?: string
   /** The original. */
   url: string

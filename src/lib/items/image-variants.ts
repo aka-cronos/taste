@@ -6,7 +6,7 @@ export type Images = Pick<ImagesBinding, 'info' | 'input'>
 const TRANSFORMED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 // `scale-down` never enlarges an image.
-const PREVIEW: ImageTransform = { fit: 'scale-down', width: 800 }
+const PREVIEW: ImageTransform = { fit: 'scale-down', width: 600 }
 const DISPLAY: ImageTransform = { fit: 'scale-down', height: 2048, width: 2048 }
 const PLACEHOLDER: ImageTransform = { fit: 'scale-down', height: 16, width: 16 }
 

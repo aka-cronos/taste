@@ -24,9 +24,10 @@ The maintainer renders `.dev.vars` from `.dev.vars.tpl` with 1Password
 `pnpm dev` runs the app inside the Workers runtime with local D1 (`DB`) and R2
 (`BUCKET`) bindings. `GET /api/health` reports whether both are reachable.
 Stored images and MP4 clips are served from R2 at `/media/<key>`: files of published
-items are public, files of inbox items are visible to the owner only. Media responses
-are not cached, so hiding or deleting an item takes effect on subsequent requests,
-and they support range requests, so clips can seek.
+items are public, files of inbox items are visible to the owner only. Browsers
+keep the files of published items but ask before each use, so an unchanged file costs a
+`304` and hiding or deleting an item takes effect on the next request; they keep nothing
+of inbox items. Media responses also support range requests, so clips can seek.
 
 An item holds up to 10 files, in order: PNG, JPEG, GIF or WebP images up to 10 MB and
 MP4 clips up to 15 MB. The first is its cover. For now only agents can save more than
@@ -34,7 +35,7 @@ one, and the site shows an item's first image; showing every file is
 [#77](https://github.com/aka-cronos/taste/issues/77).
 
 Saving a PNG, JPEG or WebP image also stores two lighter WebP versions next to
-the original, each only when it is smaller: a preview (up to 800 px wide) for
+the original, each only when it is smaller: a preview (up to 600 px wide) for
 lists and a display version (up to 2048 px on its long edge) for the item's
 detail, where **Load original** shows the original. GIFs and MP4 clips keep only the original.
 The [Cloudflare Images](https://developers.cloudflare.com/images/) binding
