@@ -80,36 +80,92 @@ describe('Gallery lazy panels', () => {
     await expect(screen.getByRole('button', 'Sign in')).toBeVisible()
   })
 
-  test('says that a link was copied when the toaster fails to load', async ({
+  test('pressing Sign in again loads the auth client and starts Google sign-in', async ({
     app,
     browser,
     screen,
   }) => {
-    const id = `gallery-copy-${randomUUID()}`
-    const title = `Reference ${id}`
-    await seedItems(app, [{ at: 1, id, note: 'Synthetic reference', title }])
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator.clipboard, 'writeText', {
-        value: async () => undefined,
-      })
-    })
-    try {
-      await browser.route(toasterModule, route => route.abort())
-      await app.open(`/?q=${encodeURIComponent(title)}`)
-      await waitForHydration(browser, `a[href="/items/${id}"]`)
-      await screen.getByRole('link', title, { exact: true }).tap()
-      const item = screen.getByRole('dialog', title)
-      await item.getByRole('button', 'Copy link').tap()
+    const socialSignIn = '**/api/auth/sign-in/social'
+    await browser.route(authClientModule, route => route.abort())
+    await browser.route(socialSignIn, route =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ redirect: false }),
+        status: 200,
+      }),
+    )
+    await app.open('/')
+    await waitForHydration(browser, 'header button')
+    const signIn = screen.getByRole('button', 'Sign in')
+    await signIn.tap()
+    const notice = screen.getByRole('alert')
+    await expect(notice).toContainText('Could not start the sign-in.')
+    await browser.unroute(authClientModule)
 
-      // Over the open drawer, and within reach.
-      const notice = screen.getByRole('alert')
-      await expect(notice).toContainText('Link copied.')
-      await notice.getByRole('button', 'Reload').tap()
-      await expect(notice).toHaveCount(0)
-    } finally {
-      await browser.unroute(toasterModule)
-      await executeLocalSql(app, `DELETE FROM items WHERE id = '${id}';`)
-    }
+    const [request] = await Promise.all([
+      browser.waitForRequest(socialSignIn),
+      signIn.tap(),
+    ])
+
+    expect(request.method).toBe('POST')
+    expect(JSON.parse(request.postData ?? '')).toMatchObject({
+      provider: 'google',
+    })
+    await expect(notice).toHaveCount(0)
+  })
+
+  const copyOutcomes = [
+    { message: 'Link copied.', rejects: false },
+    { message: 'Could not copy the link.', rejects: true },
+  ]
+  for (const { message, rejects } of copyOutcomes) {
+    test(`shows "${message}" when the toaster fails to load`, async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      const id = `gallery-copy-${randomUUID()}`
+      const title = `Reference ${id}`
+      await seedItems(app, [{ at: 1, id, note: 'Synthetic reference', title }])
+      await browser.addInitScript(denied => {
+        Object.defineProperty(navigator.clipboard, 'writeText', {
+          value: () =>
+            denied
+              ? Promise.reject(new Error('Test clipboard rejection'))
+              : Promise.resolve(),
+        })
+      }, rejects)
+      try {
+        await browser.route(toasterModule, route => route.abort())
+        await app.open(`/?q=${encodeURIComponent(title)}`)
+        await waitForHydration(browser, `a[href="/items/${id}"]`)
+        await screen.getByRole('link', title, { exact: true }).tap()
+        const item = screen.getByRole('dialog', title)
+        await item.getByRole('button', 'Copy link').tap()
+
+        // Over the open drawer, and within reach.
+        const notice = screen.getByRole('alert')
+        await expect(notice).toContainText(
+          `${message} Part of this page could not load.`,
+        )
+        await notice.getByRole('button', 'Reload').tap()
+        await expect(notice).toHaveCount(0)
+      } finally {
+        await browser.unroute(toasterModule)
+        await executeLocalSql(app, `DELETE FROM items WHERE id = '${id}';`)
+      }
+    })
+  }
+
+  test('warns the owner when the toaster fails to load', {
+    session: 'owner',
+  }, async ({ app, browser, screen }) => {
+    await browser.route(toasterModule, route => route.abort())
+    await app.open('/')
+
+    const notice = screen.getByRole('alert')
+    await expect(notice).toContainText('Part of this page could not load.')
+    await expect(notice.getByRole('button', 'Reload')).toBeVisible()
   })
 
   test('the settings search parameter opens the owner’s Settings drawer', {
