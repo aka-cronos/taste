@@ -136,6 +136,19 @@ const clipState = (browser: Browser, selector: string) =>
     }
   }, selector)
 
+// Cards pause off screen, and items from parallel tests can push them below the
+// fold at any time, so bring the card back into view before every read.
+async function cardClipState(browser: Browser, path: string) {
+  const selector = `a[href="${path}"] video`
+  await browser.evaluate(query => {
+    document
+      .querySelector(query)
+      ?.scrollIntoView({ behavior: 'instant', block: 'center' })
+    return true
+  }, selector)
+  return clipState(browser, selector)
+}
+
 const verifyPlayback = (browser: Browser, selector: string) =>
   expect
     .poll(() => clipState(browser, selector))
@@ -225,9 +238,9 @@ describe('Item galleries', { session: 'owner' }, () => {
         screen.getByRole('link', 'Clip only').getByText(badgeText),
       ).toHaveCount(0)
       for (const item of [multi, solo]) {
-        // biome-ignore lint/performance/noAwaitInLoops: verify both visible cards in order
+        // biome-ignore lint/performance/noAwaitInLoops: scroll to and verify each card in order
         await expect
-          .poll(() => clipState(browser, `a[href="${item.path}"] video`))
+          .poll(() => cardClipState(browser, item.path))
           .toMatchObject({
             controls: false,
             crop: 150,
@@ -267,6 +280,7 @@ describe('Item galleries', { session: 'owner' }, () => {
       const carousel = drawer.getByRole('region', 'Files')
       const next = carousel.getByRole('button', 'Next slide')
       await selected(carousel, 1)
+      await expect(next).toBeEnabled()
       await next.tap()
       await selected(carousel, 2)
       await verifyPlayback(browser, '[role="dialog"] video')
@@ -291,7 +305,7 @@ describe('Item galleries', { session: 'owner' }, () => {
       await browser.emulateMedia({ reducedMotion: 'reduce' })
       await app.open('/')
       await expect
-        .poll(() => clipState(browser, `a[href="${path}"] video`))
+        .poll(() => cardClipState(browser, path))
         .toMatchObject({
           firstFrame: true,
           paused: true,
@@ -319,13 +333,12 @@ describe('Item galleries', { session: 'owner' }, () => {
 
       await browser.emulateMedia({ reducedMotion: 'no-preference' })
       await app.open('/')
-      const cardClip = `a[href="${path}"] video`
       await expect
-        .poll(() => clipState(browser, cardClip))
+        .poll(() => cardClipState(browser, path))
         .toMatchObject({ playing: true })
       await browser.emulateMedia({ reducedMotion: 'reduce' })
       await expect
-        .poll(() => clipState(browser, cardClip))
+        .poll(() => cardClipState(browser, path))
         .toMatchObject({ firstFrame: true, paused: true, reducedMotion: true })
     },
   )
@@ -356,7 +369,9 @@ describe('Item galleries', { session: 'owner' }, () => {
       await expect(
         carousel.getByRole('group', '1 of 3').getByRole('img', 'Field notes'),
       ).toHaveAttribute('src', urls[0] ?? '')
-      await carousel.getByRole('button', 'Next slide').tap()
+      const next = carousel.getByRole('button', 'Next slide')
+      await expect(next).toBeEnabled()
+      await next.tap()
       await selected(carousel, 2)
       await verifyPlayback(browser, '[role="dialog"] video')
       await carousel.getByRole('button', 'Previous slide').tap()
