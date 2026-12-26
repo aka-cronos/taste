@@ -198,4 +198,57 @@ describe('in the detail', () => {
     expect(playMark()?.closest('a')?.getAttribute('href')).toBe(sourceUrl)
     expect(document.querySelector('iframe, video')).toBeNull()
   })
+
+  it.each([
+    ['https://youtu.be/kPr2ZfWJlbE?t=42', 1],
+    ['https://blog.example/post', 0],
+  ])(
+    'opens %s from the cover of several files only',
+    async (sourceUrl, marks) => {
+      await renderWithRouter(
+        <ItemDetail
+          item={{ ...video, sourceUrl, ...filesOf(poster, animation, clip) }}
+          published
+        />,
+      )
+      const [cover, ...others] = slides()
+      const link = cover?.querySelector('img')?.closest('a')
+      expect(link?.getAttribute('href')).toBe(sourceUrl)
+      expect(link?.querySelectorAll('[data-play-mark]')).toHaveLength(marks)
+      expect(others.map(slide => slide.querySelector('a'))).toEqual([
+        null,
+        null,
+      ])
+      expect(document.querySelectorAll('[data-play-mark]')).toHaveLength(marks)
+    },
+  )
+
+  it('links no file of a link that starts with a clip, nor of a post', async () => {
+    const view = await renderWithRouter(
+      <ItemDetail item={{ ...video, ...filesOf(clip, poster) }} published />,
+    )
+    expect(slides().some(slide => slide.querySelector('a'))).toBe(false)
+    view.unmount()
+    await renderWithRouter(
+      <ItemDetail item={{ ...post, ...filesOf(poster, clip) }} published />,
+    )
+    expect(slides().some(slide => slide.querySelector('a'))).toBe(false)
+  })
+
+  it('does not open the source when a drag starts on the cover', async () => {
+    await renderWithRouter(
+      <ItemDetail
+        item={{ ...video, ...filesOf(poster, animation) }}
+        published
+      />,
+    )
+    const cover = elementOf(HTMLImageElement, slides()[0]?.querySelector('img'))
+    // `fireEvent` is false when the event's default action was prevented.
+    expect(fireEvent.dragStart(cover)).toBe(false)
+    fireEvent.mouseDown(cover, { button: 0, clientX: 300 })
+    fireEvent.mouseMove(document, { buttons: 1, clientX: 200 })
+    fireEvent.mouseUp(document, { clientX: 200 })
+    expect(cover.closest('a')).toBeTruthy()
+    expect(fireEvent.click(cover)).toBe(false)
+  })
 })

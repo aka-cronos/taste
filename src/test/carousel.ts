@@ -24,6 +24,10 @@ export function stubCarouselLayout() {
               SLIDE_WIDTH
           : 0
       }),
+    // Without one, a carousel takes itself for hidden and ignores drags.
+    vi
+      .spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+      .mockReturnValue(document.body),
   ]
   onTestFinished(() => {
     for (const spy of spies) {

@@ -63,6 +63,12 @@ function sizeClasses(
   }
 }
 
+/** Where an image leads, and whether that is a video. */
+interface ImageLink {
+  href: string
+  video: boolean
+}
+
 /** An image, with a button for the original when it shows a lighter version. */
 function DetailImage({
   alt,
@@ -75,8 +81,7 @@ function DetailImage({
   alt: string
   fetchPriority?: 'low'
   file: ItemFile
-  /** Where the image leads, and whether that is a video. */
-  link?: { href: string; video: boolean }
+  link?: ImageLink
   loading?: 'eager' | 'lazy'
   size: keyof typeof SIZES
 }) {
@@ -157,8 +162,20 @@ function onClipControls(event: MouseEvent | TouchEvent) {
   return point.clientY > bottom - Math.min(CONTROLS_HEIGHT, height / 2)
 }
 
-/** Several files, one at a time. */
-function MediaCarousel({ files, label }: { files: ItemFile[]; label: string }) {
+/**
+ * Several files, one at a time. Dragging the linked cover moves the carousel:
+ * Embla cancels the link's own drag and the click that ends a swipe.
+ */
+function MediaCarousel({
+  coverLink,
+  files,
+  label,
+}: {
+  /** Where the first file leads, when it is an image. */
+  coverLink?: ImageLink
+  files: ItemFile[]
+  label: string
+}) {
   const [api, setApi] = useState<CarouselApi>()
   const [selected, setSelected] = useState(0)
   useEffect(() => {
@@ -221,6 +238,7 @@ function MediaCarousel({ files, label }: { files: ItemFile[]; label: string }) {
                   // The neighbors load too, after the one on screen.
                   fetchPriority={index === selected ? undefined : 'low'}
                   file={file}
+                  link={index === 0 ? coverLink : undefined}
                   loading={Math.abs(index - selected) > 1 ? 'lazy' : 'eager'}
                   size='slide'
                 />
@@ -274,8 +292,13 @@ export function ItemMedia({ item }: { item: GalleryItem }) {
   if (!file) {
     return null
   }
+  const isLink = item.type === 'link'
+  const coverLink =
+    isLink && item.sourceUrl
+      ? { href: item.sourceUrl, video: itemVideoLink(item) !== null }
+      : undefined
   if (files.length > 1) {
-    return <MediaCarousel files={files} label={label} />
+    return <MediaCarousel coverLink={coverLink} files={files} label={label} />
   }
   if (file.kind === 'video') {
     return (
@@ -287,16 +310,11 @@ export function ItemMedia({ item }: { item: GalleryItem }) {
       />
     )
   }
-  const isLink = item.type === 'link'
   return (
     <DetailImage
       alt={isLink ? '' : label}
       file={file}
-      link={
-        isLink && item.sourceUrl
-          ? { href: item.sourceUrl, video: itemVideoLink(item) !== null }
-          : undefined
-      }
+      link={coverLink}
       size='alone'
     />
   )
