@@ -22,6 +22,7 @@ import {
 } from './support/mcp'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
+import { signInAsOwner } from './support/sign-in'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 
@@ -33,16 +34,6 @@ const refreshedTokenSchema = z.object({
   access_token: z.string().min(1),
   refresh_token: z.string().min(1),
 })
-
-async function signIn({ app, browser, screen }: Ui) {
-  await app.open('/test-login')
-  await waitForHydration(browser, 'input[type="password"]')
-  await screen
-    .getByLabel('Test login password')
-    .fill(credentials.user('owner').password)
-  await screen.getByRole('button', 'Sign in as test owner').tap()
-  await screen.getByRole('heading', 'Inbox').waitFor()
-}
 
 async function openWithoutHydration(browser: Browser, url: string) {
   let blockedScript = false
@@ -194,7 +185,7 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
     browser,
     screen,
   }) => {
-    await signIn({ app, browser, screen })
+    await signInAsOwner({ app, browser, screen })
     await app.open('/?type=image')
     await waitForHydration(browser, 'header a[href="/settings"]')
     const settings = screen.getByRole('link', 'Settings')
@@ -227,7 +218,7 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
     await expect(browser).toHaveURL('/?type=image')
     await expect(drawer).toHaveCount(0)
 
-    await signIn({ app, browser, screen })
+    await signInAsOwner({ app, browser, screen })
     await app.open('/settings')
     await waitForHydration(
       browser,

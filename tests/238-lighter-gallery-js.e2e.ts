@@ -6,9 +6,12 @@ import { test } from './support/inbox'
 import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
+import { signInAsOwner } from './support/sign-in'
 
 const drawerModule = /\/src\/components\/gallery\/item-drawer\.tsx(?:\?|$)/u
 const authClientModule = /\/src\/lib\/auth\/client\.ts(?:\?|$)/u
+const settingsModule =
+  /\/src\/components\/settings\/settings-drawer\.tsx(?:\?|$)/u
 const toasterModule = /\/src\/components\/ui\/sonner\.tsx(?:\?|$)/u
 
 describe('Gallery lazy panels', () => {
@@ -166,6 +169,55 @@ describe('Gallery lazy panels', () => {
     const notice = screen.getByRole('alert')
     await expect(notice).toContainText('Part of this page could not load.')
     await expect(notice.getByRole('button', 'Reload')).toBeVisible()
+  })
+
+  test('drops the owner’s message on sign-out when the toaster fails to load', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        value: async () => undefined,
+      })
+    })
+    await signInAsOwner({ app, browser, screen })
+    await browser.route(toasterModule, route => route.abort())
+    await app.open('/settings')
+    await waitForHydration(
+      browser,
+      '[aria-labelledby="settings-account"] button',
+    )
+    const notice = screen.getByRole('alert')
+    await expect(notice).toContainText('Part of this page could not load.')
+    await screen.getByRole('button', 'Copy MCP URL').tap()
+    await expect(notice).toContainText('MCP URL copied.')
+
+    await screen
+      .getByRole('region', 'Account')
+      .getByRole('button', 'Sign out')
+      .tap()
+    await expect(screen.getByRole('button', 'Sign in')).toBeEnabled()
+    await expect(notice).toHaveCount(0)
+  })
+
+  test('shows both notices when the toaster and Settings fail to load', {
+    session: 'owner',
+  }, async ({ app, browser, screen }) => {
+    await browser.setViewport({ height: 844, width: 390 })
+    await browser.route(toasterModule, route => route.abort())
+    await browser.route(settingsModule, route => route.abort())
+    await app.open('/?settings=true')
+
+    await expect(screen.getByRole('alert')).toHaveCount(2)
+    await expect(screen.getByText('Could not open this.')).toBeVisible()
+    const gap = await browser.evaluate(() => {
+      const [upper, lower] = [...document.querySelectorAll('[role="alert"]')]
+        .map(alert => alert.getBoundingClientRect())
+        .sort((a, b) => a.top - b.top)
+      return upper && lower ? lower.top - upper.bottom : -1
+    })
+    expect(gap).toBeGreaterThan(0)
   })
 
   test('the settings search parameter opens the owner’s Settings drawer', {
