@@ -31,6 +31,10 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
   value: true,
   writable: true,
 })
+// Vitest looks up which timers there are to fake only once per worker, the first
+// time. Here no test has stubbed any yet, which later files would be left with.
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.useRealTimers()
 // jsdom has no scrolling; the router scrolls to the top on every load.
 window.scrollTo = () => undefined
 

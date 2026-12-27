@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { MediaClip } from '@/components/media-clip'
 import type { ItemFile } from '@/lib/items/model'
 import { elementOf } from '@/test/dom'
@@ -20,10 +20,44 @@ const toggle = (action: 'Pause' | 'Play') =>
   screen.getByRole('button', { name: `${action} Walkthrough` })
 const playIcon = () => document.querySelector('svg')
 
+let isFrozen: ReturnType<typeof stubPlayback>['isFrozen']
+let load: ReturnType<typeof stubPlayback>['load']
+let seeked: ReturnType<typeof stubPlayback>['seeked']
 let show: ReturnType<typeof stubPlayback>['show']
 beforeEach(() => {
-  ;({ show } = stubPlayback())
+  ;({ isFrozen, load, seeked, show } = stubPlayback())
 })
+
+const LABELED = { label: 'Walkthrough' }
+
+/** Renders the clip in view, with time in the test's hands. */
+async function renderInView(props: { label?: string } = LABELED) {
+  await renderWithRouter(<MediaClip clip={clip} {...props} />)
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  show(theClip())
+}
+
+const pass = (seconds: number) =>
+  act(() => vi.advanceTimersByTime(seconds * 1000))
+
+/** Pauses the clip as the browser does: nobody asked for it. */
+const interrupt = () => act(() => theClip().pause())
+
+const starts = () =>
+  vi.mocked(window.HTMLMediaElement.prototype.play).mock.calls.length
+
+function hidePage() {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  onTestFinished(() => hidden.mockRestore())
+  fireEvent(document, new Event('visibilitychange'))
+  return () => {
+    hidden.mockRestore()
+    fireEvent(document, new Event('visibilitychange'))
+  }
+}
 
 const reduceMotion = (reducedMotion: boolean) =>
   act(() => setViewport(DESKTOP_WIDTH, { reducedMotion }))
@@ -112,15 +146,6 @@ it('does not start once the viewer pauses it before it loads', async () => {
   show(theClip())
   expect(theClip().paused).toBe(true)
   expect(theClip().preload).toBe('metadata')
-  fireEvent.click(toggle('Play'))
-  expect(theClip().paused).toBe(false)
-})
-
-it('offers to play again when something else pauses it', async () => {
-  await render()
-  show(theClip())
-  act(() => theClip().pause())
-  expect(playIcon()).toBeTruthy()
   fireEvent.click(toggle('Play'))
   expect(theClip().paused).toBe(false)
 })
@@ -216,8 +241,198 @@ it('shows its first frame where the browser refuses to play it, until a tap', as
   show(theClip())
   await act(() => Promise.resolve())
   expect(theClip().preload).toBe('metadata')
+  load(theClip())
+  expect(theClip().currentTime).toBe(0.001)
   expect(playIcon()).toBeTruthy()
   fireEvent.click(toggle('Play'))
   expect(theClip().paused).toBe(false)
   expect(playIcon()).toBeNull()
+})
+
+it('starts on its own with no start time to seek to', async () => {
+  await render()
+  show(theClip())
+  load(theClip())
+  expect(theClip().getAttribute('src')).toBe('/media/k/clip')
+  expect(theClip().paused).toBe(false)
+  expect(theClip().seeking).toBe(false)
+  expect(isFrozen(theClip())).toBe(false)
+})
+
+it('seeks to its first frame while it waits, which Safari needs to show it', async () => {
+  setViewport(DESKTOP_WIDTH, { reducedMotion: true })
+  await render()
+  show(theClip())
+  // Asked for earlier, it would become a start time.
+  expect(theClip().currentTime).toBe(0)
+  load(theClip())
+  expect(theClip().currentTime).toBe(0.001)
+  expect(theClip().paused).toBe(true)
+})
+
+it('shows its first frame when it had its data before it had to wait', async () => {
+  await render()
+  show(theClip())
+  show(theClip(), false)
+  load(theClip())
+  expect(theClip().currentTime).toBe(0)
+  reduceMotion(true)
+  show(theClip())
+  expect(theClip().currentTime).toBe(0.001)
+})
+
+it('plays at once on a tap, also in the middle of that seek', async () => {
+  setViewport(DESKTOP_WIDTH, { reducedMotion: true })
+  await render()
+  show(theClip())
+  load(theClip())
+  expect(theClip().seeking).toBe(true)
+  // No wait in between: the browser may refuse to play after one.
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+  load(theClip())
+  expect(theClip().seeking).toBe(false)
+  expect(isFrozen(theClip())).toBe(false)
+})
+
+it('keeps the frame on screen when a tap comes after that seek', async () => {
+  setViewport(DESKTOP_WIDTH, { reducedMotion: true })
+  await render()
+  show(theClip())
+  load(theClip())
+  seeked(theClip())
+  fireEvent.click(toggle('Play'))
+  expect(theClip().currentTime).toBe(0.001)
+  expect(theClip().paused).toBe(false)
+  expect(isFrozen(theClip())).toBe(false)
+})
+
+it('plays without a freeze when reduced motion turns off during that seek', async () => {
+  await render()
+  show(theClip())
+  load(theClip())
+  theClip().currentTime = 1
+  seeked(theClip())
+  reduceMotion(true)
+  expect(theClip().seeking).toBe(true)
+  reduceMotion(false)
+  expect(theClip().paused).toBe(false)
+  expect(isFrozen(theClip())).toBe(false)
+})
+
+it.each([
+  ['an item', LABELED],
+  ['a card', {}],
+])('plays again each time the browser pauses it, on %s', async (_, props) => {
+  await renderInView(props)
+  for (let time = 0; time < 5; time += 1) {
+    pass(15)
+    interrupt()
+    expect(theClip().paused).toBe(false)
+    expect(playIcon()).toBeNull()
+  }
+})
+
+it('does not fight a browser that keeps pausing it, and plays once it stops', async () => {
+  await renderInView()
+  theClip().addEventListener('play', interrupt)
+  interrupt()
+  pass(30)
+  expect(theClip().paused).toBe(true)
+  expect(playIcon()).toBeTruthy()
+  // Every few seconds.
+  expect(starts()).toBeLessThanOrEqual(12)
+  theClip().removeEventListener('play', interrupt)
+  pass(5)
+  expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
+})
+
+it('plays at once on a tap while the browser keeps pausing it', async () => {
+  await renderInView()
+  interrupt()
+  fireEvent.click(toggle('Play'))
+  expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
+})
+
+it('stays paused when the viewer pauses it after the browser did', async () => {
+  await renderInView()
+  interrupt()
+  fireEvent.click(toggle('Play'))
+  fireEvent.click(toggle('Pause'))
+  pass(30)
+  expect(theClip().paused).toBe(true)
+  expect(playIcon()).toBeTruthy()
+})
+
+it('does not play out of view after the browser paused it', async () => {
+  await renderInView()
+  interrupt()
+  show(theClip(), false)
+  const before = starts()
+  pass(30)
+  expect(starts()).toBe(before)
+  expect(theClip().paused).toBe(true)
+})
+
+it('plays again after the browser pauses it, also with reduced motion once the viewer started it', async () => {
+  setViewport(DESKTOP_WIDTH, { reducedMotion: true })
+  await renderInView()
+  fireEvent.click(toggle('Play'))
+  pass(5)
+  interrupt()
+  expect(theClip().paused).toBe(false)
+  const showPage = hidePage()
+  interrupt()
+  expect(theClip().paused).toBe(true)
+  showPage()
+  expect(theClip().paused).toBe(false)
+})
+
+it('does not insist where the browser refuses to play it', async () => {
+  vi.mocked(window.HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+    new DOMException('Low power mode', 'NotAllowedError'),
+  )
+  await renderInView()
+  await act(() => Promise.resolve())
+  pass(30)
+  expect(starts()).toBe(1)
+  expect(playIcon()).toBeTruthy()
+})
+
+it('plays on when an earlier start is refused after the viewer started it', async () => {
+  let refuse: (reason: DOMException) => void = () => undefined
+  const refused = new Promise<void>((_resolve, reject) => {
+    refuse = reject
+  })
+  vi.mocked(window.HTMLMediaElement.prototype.play).mockReturnValueOnce(refused)
+  await render()
+  show(theClip())
+  fireEvent.click(toggle('Pause'))
+  fireEvent.click(toggle('Play'))
+  await act(async () => {
+    refuse(new DOMException('Low power mode', 'NotAllowedError'))
+    await refused.catch(() => undefined)
+  })
+  expect(theClip().paused).toBe(false)
+  expect(playIcon()).toBeNull()
+})
+
+it('stays paused in the background once the viewer pauses it', async () => {
+  await render()
+  show(theClip())
+  fireEvent.click(toggle('Pause'))
+  hidePage()()
+  expect(theClip().paused).toBe(true)
+  expect(playIcon()).toBeTruthy()
+})
+
+it('keeps its play icon when the viewer pauses it as it starts', async () => {
+  await render()
+  show(theClip())
+  fireEvent.click(toggle('Pause'))
+  // Browsers tell that it started a moment later.
+  fireEvent.play(theClip())
+  expect(playIcon()).toBeTruthy()
 })
