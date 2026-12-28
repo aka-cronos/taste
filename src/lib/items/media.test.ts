@@ -193,6 +193,71 @@ describe('serveMedia', () => {
     expect(part.status).toBe(206)
   })
 
+  describe.each(['if-match', 'if-none-match'])('with %s', name => {
+    /** Serves `pub` and returns what each read asked R2 to check. */
+    async function conditionsSent(headers: Record<string, string>) {
+      const reads = vi.spyOn(bucket, 'get')
+      const response = await serve(pub, false, headers)
+      const sent = reads.mock.calls.map(([, options]) =>
+        new Headers(
+          options?.onlyIf instanceof Headers ? options.onlyIf : undefined,
+        ).get(name),
+      )
+      return { sent, status: response.status }
+    }
+
+    it.each([
+      ['no quotes', FAKE_ETAG],
+      ['no closing quote', `"${FAKE_ETAG}`],
+      ['no opening quote', `${FAKE_ETAG}"`],
+      ['a lowercase weak prefix', `w/${ETAG}`],
+      ['a space inside the quotes', '"fake etag"'],
+      ['no comma between two', `${ETAG} "old"`],
+      ['one bad member in a list', `${ETAG}, old`],
+      ['a wildcard in a list', `*, ${ETAG}`],
+      ['only a comma', ','],
+      ['no value', ''],
+    ])('ignores a value with %s', async (_, value) => {
+      expect(await conditionsSent({ [name]: value })).toEqual({
+        sent: [null],
+        status: 200,
+      })
+      const part = await serve(pub, false, {
+        [name]: value,
+        range: 'bytes=0-4',
+      })
+      expect(part.status).toBe(206)
+    })
+
+    it.each([
+      ['a strong ETag', ETAG],
+      ['a weak ETag', `W/${ETAG}`],
+      ['an empty ETag', '""'],
+      ['a comma inside an ETag', '"a,b"'],
+      ['a list', `"old", W/"older",${ETAG}`],
+      ['a list with empty members', `, "old",, ${ETAG},`],
+      ['the wildcard', '*'],
+    ])('passes on %s as it came', async (_, value) => {
+      const { sent } = await conditionsSent({ [name]: value })
+      expect(sent.length).toBeGreaterThan(0)
+      expect(new Set(sent.filter(Boolean))).toEqual(new Set([value]))
+    })
+  })
+
+  it('still checks the other conditions when it ignores one', async () => {
+    const malformed = { 'if-match': FAKE_ETAG }
+    const known = await serve(pub, false, {
+      ...malformed,
+      'if-none-match': ETAG,
+    })
+    expect(known.status).toBe(304)
+    const failed = await serve(pub, false, {
+      'if-match': '"old"',
+      'if-none-match': FAKE_ETAG,
+    })
+    expect(failed.status).toBe(412)
+  })
+
   it('answers 404 to a copy kept from before the item was hidden', async () => {
     await test.store.setStatus([pub.replace('items/', '')], 'inbox')
     const known = { 'if-none-match': ETAG }
