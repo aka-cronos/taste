@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { foldForFts } from '@/lib/items/fts-fold'
 import type {
   GalleryImage,
   GalleryItem,
@@ -28,7 +29,8 @@ const MAX_PAGE_SIZE = 100
 const CURSOR_KEY_LENGTH = 100
 /** More than `encodeCursor` ever writes. */
 const MAX_CURSOR_LENGTH = 512
-const MAX_SEARCH_WORDS = 20
+/** Later words of a search are ignored. */
+export const MAX_SEARCH_WORDS = 20
 
 export type ItemListInput = GalleryFilters & {
   cursor?: string
@@ -198,14 +200,13 @@ export interface Condition {
 }
 
 /**
- * The first different words of a search. FTS5 ignores case too, so repeating a
- * word in another case adds work and no meaning. Accents stay: FTS5 ignores
- * them only in some scripts.
+ * The first words of a search that FTS5 tells apart. Repeating one, even in
+ * another case or with other accents, adds work and no meaning.
  */
 function searchWords(q: string) {
   const words = new Map<string, string>()
   for (const [word] of q.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
-    const key = word.toLowerCase()
+    const key = foldForFts(word)
     if (!words.has(key)) {
       words.set(key, word)
     }

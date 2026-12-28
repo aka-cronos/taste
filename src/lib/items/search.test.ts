@@ -108,6 +108,25 @@ describe('gallery search', () => {
 
   it('keeps apart words that FTS5 tells apart', async () => {
     expect(await matchFor('ａ a й и')).toBe('"ａ" AND "a" AND "й" AND "и"')
+    // JavaScript lowercases the first to the second; FTS5 does not.
+    await add({ title: 'Ა' })
+    await add({ title: 'ა' })
+    const both = await add({ title: 'Ა ა' })
+    expect(await matchFor('Ა ა')).toBe('"Ა" AND "ა"')
+    expect(await ids({ q: 'Ა ა' })).toEqual(idsOf(both))
+  })
+
+  it('searches once the words that FTS5 takes as the same', async () => {
+    const upper = await add({ createdAt: 2, title: 'Σ' })
+    const final = await add({ createdAt: 1, title: 'ς' })
+    expect(await matchFor('Σ ς σ')).toBe('"Σ"')
+    expect(await ids({ q: 'Σ ς' })).toEqual(idsOf(upper, final))
+    expect(await matchFor('Café cafe CAFE\u0301')).toBe('"Café"')
+    // They do not use up the limit either.
+    const words = numbered('w', 19)
+    expect(await matchFor(`Σ ς ${words.join(' ')}`)).toBe(
+      ['Σ', ...words].map(word => `"${word}"`).join(' AND '),
+    )
   })
 
   it('searches the first 20 distinct words', async () => {
