@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fetchPublicUrl } from '@/lib/items/fetch-url'
+import { fetchPublicUrl, MAX_PAGE_BYTES } from '@/lib/items/fetch-url'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { page, saveLink } from '@/test/links'
 
@@ -66,6 +66,7 @@ it('keeps the cover of a pin whose title is blank', async () => {
 it.each([
   () => new Response('Bad request', { status: 400 }),
   () => Response.json({ provider_name: 'Pinterest' }),
+  () => Response.json({ ...oembed, description: 'x'.repeat(MAX_PAGE_BYTES) }),
 ])('falls back to the page og: tags when oEmbed fails (%#)', async response => {
   fetcher
     .mockResolvedValueOnce(response())
@@ -78,10 +79,23 @@ it.each([
   expect(fetcher.mock.calls[1]?.[0]).toBe(pinUrl)
 })
 
+it('reads the og: tags of a pin page over the limit when oEmbed fails', async () => {
+  fetcher
+    .mockResolvedValueOnce(new Response('Blocked', { status: 429 }))
+    .mockResolvedValueOnce(
+      page(
+        `<meta property="og:title" content="Big pin">${'x'.repeat(MAX_PAGE_BYTES)}`,
+      ),
+    )
+  expect(await fetchLinkMetadata(pinUrl, fetchPublicUrl)).toMatchObject({
+    title: 'Big pin',
+  })
+})
+
 it('saves the link without metadata when oEmbed and the page both fail', async () => {
   fetcher
     .mockResolvedValueOnce(new Response('Blocked', { status: 429 }))
-    .mockResolvedValueOnce(page('x'.repeat(1024 * 1024 + 1)))
+    .mockResolvedValueOnce(page('x'.repeat(MAX_PAGE_BYTES + 1)))
   const { saved } = await saveLink(pinUrl)
   expect(saved.item).toMatchObject({
     image: null,
