@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { AddItem, LazyAddItemDrawer } from '@/components/gallery/add-item'
 import { addManualItem } from '@/lib/items/add'
+import { expectNamedWhileOpen } from '@/test/combobox'
 import { elementOf } from '@/test/dom'
 import { ownerItemFor } from '@/test/owner-item'
 import { renderWithRouter } from '@/test/router'
@@ -398,6 +399,13 @@ it('releases preview URLs when replacing images, changing type and unmounting', 
   pasteImage('third.png')
   unmount()
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:third.png')
+})
+
+it('keeps the Tags field and its list named while the list is open', async () => {
+  await renderWithRouter(<AddItem tags={['warm']} />)
+  pasteText('A note')
+  await drawerReady()
+  await expectNamedWhileOpen('Tags')
 })
 
 it.each(['warm', 'random'])(

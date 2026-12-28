@@ -29,6 +29,7 @@ import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
+import { expectNamedWhileOpen } from '@/test/combobox'
 import { deferred, elementOf } from '@/test/dom'
 import { hydrateWithRouter, renderAppRoute, stubBootstrap } from '@/test/router'
 
@@ -523,6 +524,12 @@ it('uses form submission state to disable controls and prevent duplicate saves',
   expect(saveItemEdits).toHaveBeenCalledTimes(1)
   await act(async () => finish?.())
   expect(await screen.findByRole('button', { name: 'Edit item' })).toBeTruthy()
+})
+
+it('keeps the Tags field and its list named while the list is open', async () => {
+  await open()
+  press('Edit item')
+  await expectNamedWhileOpen('Tags')
 })
 
 it.each(['poster', 'random'])(

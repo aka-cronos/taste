@@ -25,6 +25,7 @@ import {
 } from '@/lib/memories/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as MemoriesRoute } from '@/routes/memories'
+import { expectNamedWhileOpen } from '@/test/combobox'
 import { ownerItemFor } from '@/test/owner-item'
 import {
   createAppRouter,
@@ -222,6 +223,12 @@ it('publishes a memory written by hand, with the evidence picked', async () => {
   })
   expect(texts()).toEqual(['Oversized type', WARM])
   expect(toast.success).toHaveBeenCalledWith('Added to your taste profile.')
+})
+
+it('keeps the evidence field and its list named while the list is open', async () => {
+  await openMemories()
+  press('Add memory')
+  await expectNamedWhileOpen('Evidence (optional)')
 })
 
 describe('with more matches than one page of the gallery', () => {
