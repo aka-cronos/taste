@@ -1,4 +1,4 @@
-import type { MutationKey } from '@tanstack/react-query'
+import type { DataTag, MutationKey, QueryKey } from '@tanstack/react-query'
 import {
   MutationCache,
   matchMutation,
@@ -82,6 +82,24 @@ export function isRequestPending(
     .getMutationCache()
     .findAll({ mutationKey, status: 'pending' })
     .some(mutation => !answered.has(mutation))
+}
+
+/**
+ * Puts a change the server has stored into the loaded data that shows it. Call
+ * it inside `mutationFn`: the refresh in `MutationCache.onSuccess` comes after
+ * that, and can fail. Data that is not loaded, or that sign-out removed
+ * meanwhile, stays out.
+ */
+export async function storeChange<T>(
+  client: QueryClient,
+  { queryKey }: { queryKey: DataTag<QueryKey, T, Error> },
+  change: (loaded: T) => T,
+) {
+  // A refresh from before the change would overwrite it with older data.
+  await client.cancelQueries({ exact: true, queryKey })
+  client.setQueryData<T>(queryKey, loaded =>
+    loaded === undefined ? undefined : change(loaded),
+  )
 }
 
 export function createQueryClient(getRouter?: () => SessionRouter) {

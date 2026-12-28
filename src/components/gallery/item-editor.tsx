@@ -29,14 +29,15 @@ import { FieldSet } from '@/components/ui/field'
 import { useOwner } from '@/lib/auth/use-owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editItemSchema } from '@/lib/items/edit-input'
-import { ownerItemView } from '@/lib/items/item-view'
+import type { ItemView } from '@/lib/items/item-view'
+import { ownerItemView, withStatus } from '@/lib/items/item-view'
 import {
   changeItemVisibility,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
 import { itemQuery } from '@/lib/queries'
-import { isRequestPending } from '@/lib/query-client'
+import { isRequestPending, storeChange } from '@/lib/query-client'
 
 const textFields = [
   ['title', 'Title'],
@@ -130,20 +131,14 @@ export function ItemEditor({
   const queryClient = useQueryClient()
   const mutationKey = ['owner', 'item-actions', initial.id] as const
   const { status, ...defaultValues } = initial
+  const storeView = (change: (view: ItemView | null) => ItemView | null) =>
+    storeChange(queryClient, itemQuery(initial.id, owner?.email), change)
   const save = useMutation({
     mutationKey,
     mutationFn: async (value: typeof defaultValues) => {
       const saved = await saveItemEdits({ data: value })
-      const { queryKey } = itemQuery(initial.id, owner?.email)
-      // A refresh from before the save would overwrite it with older values.
-      await queryClient.cancelQueries({ exact: true, queryKey })
-      // Before MutationCache.onSuccess refetches the item, which can fail.
-      // A view that sign-out removed meanwhile stays removed.
-      queryClient.setQueryData(
-        queryKey,
-        view => view && ownerItemView(saved, view.tags),
-      )
-      // Also before the refetch: the owner can leave while it runs, and
+      await storeView(view => view && ownerItemView(saved, view.tags))
+      // Before the refresh: the owner can leave while it runs, and
       // finishing the edit after that would bring them back.
       setEditing(false)
       toast.success('Item updated.')
@@ -152,13 +147,18 @@ export function ItemEditor({
   })
   const publish = useInboxAction({
     mutationKey,
-    onDone: onActed,
+    onDone: async action => {
+      await storeView(view => withStatus(view, 'published'))
+      await onActed(action)
+    },
     subject: itemReview,
   })
   const moveToInbox = useMutation({
     mutationKey,
-    mutationFn: () =>
-      changeItemVisibility({ data: { id: initial.id, status: 'inbox' } }),
+    mutationFn: async () => {
+      await changeItemVisibility({ data: { id: initial.id, status: 'inbox' } })
+      await storeView(view => withStatus(view, 'inbox'))
+    },
     onSuccess: () => toast.success('Moved to inbox.'),
   })
   // Leave the deleted detail before MutationCache.onSuccess refetches it.

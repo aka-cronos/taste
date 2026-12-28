@@ -17,6 +17,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import type { ItemCollection } from '@/lib/collections/model'
 import { setCollectionMembership } from '@/lib/collections/server'
 import { itemCollectionsQuery } from '@/lib/queries'
+import { storeChange } from '@/lib/query-client'
 
 /**
  * The collections an item is in. Picking or removing one saves at once, apart
@@ -38,12 +39,8 @@ export function ItemCollections({
     mutationFn: async (changed: ItemCollection) => {
       const { id: collectionId, member } = changed
       await setCollectionMembership({ data: { collectionId, itemId, member } })
-      const { queryKey } = query
-      // A refresh from before the change would overwrite it with older data.
-      await queryClient.cancelQueries({ exact: true, queryKey })
-      // Before MutationCache.onSuccess refetches it, which can fail.
-      queryClient.setQueryData(queryKey, loaded =>
-        loaded?.map(collection =>
+      await storeChange(queryClient, query, loaded =>
+        loaded.map(collection =>
           collection.id === collectionId ? changed : collection,
         ),
       )
