@@ -16,6 +16,7 @@ import {
 } from './support/owned'
 import { publishNote } from './support/publish-note'
 import { seedItems } from './support/seed-items'
+import { visibleHrefs } from './support/visible-hrefs'
 
 const withCollectionFixtures = (base: typeof ownedTest) =>
   base.extend<{
@@ -243,20 +244,10 @@ describe('Private collections', { session: 'owner' }, () => {
         await app.open('/collections')
         await expect(browser.locator(`a[href="${path}"] img`)).toHaveCount(0)
 
-        const visibleHrefs = () =>
-          browser.evaluate(() =>
-            Array.from(document.querySelectorAll('main article a'))
-              .filter(
-                anchor =>
-                  anchor instanceof HTMLElement && anchor.offsetParent !== null,
-              )
-              .map(anchor => anchor.getAttribute('href')),
-          )
-
         await app.open(path)
         await waitForHydration(browser, 'select')
         await expect
-          .poll(visibleHrefs)
+          .poll(() => visibleHrefs(browser))
           .toEqual([
             `/items/${untitledId}`,
             `/items/${zetaId}`,
@@ -267,7 +258,7 @@ describe('Private collections', { session: 'owner' }, () => {
           .getByRole('combobox', 'Sort by')
           .selectOption({ label: 'Oldest added' })
         await expect
-          .poll(visibleHrefs)
+          .poll(() => visibleHrefs(browser))
           .toEqual([
             `/items/${alphaId}`,
             `/items/${zetaId}`,
@@ -278,7 +269,7 @@ describe('Private collections', { session: 'owner' }, () => {
           .getByRole('combobox', 'Sort by')
           .selectOption({ label: 'Title A–Z' })
         await expect
-          .poll(visibleHrefs)
+          .poll(() => visibleHrefs(browser))
           .toEqual([
             `/items/${alphaId}`,
             `/items/${zetaId}`,
@@ -289,7 +280,7 @@ describe('Private collections', { session: 'owner' }, () => {
           .getByRole('combobox', 'Sort by')
           .selectOption({ label: 'Title Z–A' })
         await expect
-          .poll(visibleHrefs)
+          .poll(() => visibleHrefs(browser))
           .toEqual([
             `/items/${zetaId}`,
             `/items/${alphaId}`,
@@ -300,7 +291,9 @@ describe('Private collections', { session: 'owner' }, () => {
           .getByRole('combobox', 'Tags (match all selected)')
           .fill(noteTag)
         await screen.getByRole('option', noteTag).tap()
-        await expect.poll(visibleHrefs).toEqual([`/items/${untitledId}`])
+        await expect
+          .poll(() => visibleHrefs(browser))
+          .toEqual([`/items/${untitledId}`])
 
         await app.open(path)
         await waitForHydration(browser, 'input[type="search"]')

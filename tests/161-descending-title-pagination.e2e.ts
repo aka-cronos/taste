@@ -7,18 +7,10 @@ import { waitForHydration } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
+import { visibleHrefs } from './support/visible-hrefs'
 
 const PAGE_SIZE = 48
 const NUL_TAIL = 'x'.repeat(120)
-
-const renderedHrefs = (browser: Browser) =>
-  browser.evaluate(() =>
-    Array.from(document.querySelectorAll('main article a'))
-      .filter(
-        anchor => anchor instanceof HTMLElement && anchor.offsetParent !== null,
-      )
-      .map(anchor => anchor.getAttribute('href')),
-  )
 
 const seedNulCollection = async (
   app: WebApp,
@@ -98,7 +90,7 @@ const openTitleDescPage = async (
 
   await expect
     .poll(async () => {
-      const hrefs = await renderedHrefs(browser)
+      const hrefs = await visibleHrefs(browser)
       return (
         hrefs.length === PAGE_SIZE &&
         hrefs.includes(`/items/${boundaryId}`) &&
@@ -155,12 +147,12 @@ const verifyBoundaryMutation = async (
       boundaryId,
     )
 
-    const savedHrefs = await renderedHrefs(browser)
+    const savedHrefs = await visibleHrefs(browser)
     await mutateBoundary(app, boundaryId, mutation)
 
     // A refetched list would drop the deleted item or move the renamed one to
     // the top, so the same order means the page still holds the old cursor.
-    const hrefsBeforeTap = await renderedHrefs(browser)
+    const hrefsBeforeTap = await visibleHrefs(browser)
     expect(hrefsBeforeTap).toContain(`/items/${boundaryId}`)
     expect(hrefsBeforeTap).toEqual(savedHrefs)
 
@@ -168,12 +160,12 @@ const verifyBoundaryMutation = async (
     await showMore.tap()
     await expect
       .poll(async () =>
-        (await renderedHrefs(browser)).includes(`/items/${afterId}`),
+        (await visibleHrefs(browser)).includes(`/items/${afterId}`),
       )
       .toBe(true)
     await expect(showMore).toHaveCount(0)
 
-    const finalHrefs = await renderedHrefs(browser)
+    const finalHrefs = await visibleHrefs(browser)
     expect(finalHrefs).toHaveLength(PAGE_SIZE + 1)
     expect(new Set(finalHrefs).size).toBe(PAGE_SIZE + 1)
     expect(
@@ -230,7 +222,7 @@ const verifyOrdinaryPagination = async (
 
     await expect
       .poll(async () => {
-        const hrefs = await renderedHrefs(browser)
+        const hrefs = await visibleHrefs(browser)
         return (
           hrefs.length === PAGE_SIZE &&
           !hrefs.includes(`/items/${expectedLastId}`)
@@ -242,12 +234,12 @@ const verifyOrdinaryPagination = async (
     await showMore.tap()
     await expect
       .poll(async () =>
-        (await renderedHrefs(browser)).includes(`/items/${expectedLastId}`),
+        (await visibleHrefs(browser)).includes(`/items/${expectedLastId}`),
       )
       .toBe(true)
     await expect(showMore).toHaveCount(0)
 
-    const finalHrefs = await renderedHrefs(browser)
+    const finalHrefs = await visibleHrefs(browser)
     expect(finalHrefs).toHaveLength(total)
     expect(new Set(finalHrefs).size).toBe(total)
   } finally {
