@@ -3,13 +3,9 @@ import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { Screen } from 'e2e'
 import { expect } from 'e2e'
-import { waitForEditForm, waitForHydration } from './support/hydration'
+import { waitForHydration } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
-import {
-  deleteItemFromPage,
-  ownedTest,
-  waitForItemInteractivity,
-} from './support/owned'
+import { ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
 
 const PAGE_SIZE = 48
@@ -112,6 +108,26 @@ const openTitleDescPage = async (
     .toBe(true)
 }
 
+/**
+ * Deletes or renames the item in the database, behind the open page. Leaving
+ * the page's tab to do it in the app would refetch a stale list on return,
+ * and replace the saved cursor the test is about.
+ */
+const mutateBoundary = async (
+  app: WebApp,
+  boundaryId: string,
+  mutation: 'delete' | 'rename',
+) => {
+  const changed = await executeLocalSql(
+    app,
+    mutation === 'delete'
+      ? `DELETE FROM items WHERE id = '${boundaryId}' RETURNING id;`
+      : `UPDATE items SET title = 'Zzz moved boundary', updated_at = updated_at + 1
+         WHERE id = '${boundaryId}' RETURNING id;`,
+  )
+  expect(changed).toEqual([{ id: boundaryId }])
+}
+
 const verifyBoundaryMutation = async (
   app: WebApp,
   browser: Browser,
@@ -139,24 +155,14 @@ const verifyBoundaryMutation = async (
       boundaryId,
     )
 
-    await browser.newTab()
-    const [collectionTab, mutationTab] = await browser.tabs()
-    const boundaryPath = `/items/${boundaryId}`
-    if (mutation === 'delete') {
-      await deleteItemFromPage({ app, browser, screen }, boundaryPath)
-    } else {
-      await app.open(boundaryPath)
-      await waitForItemInteractivity(browser)
-      await screen.getByRole('button', 'Edit item').tap()
-      await waitForEditForm(screen)
-      await screen.getByRole('textbox', 'Title').fill('Zzz moved boundary')
-      await screen.getByRole('button', 'Save changes').tap()
-      await expect(
-        screen.getByRole('heading', 'Zzz moved boundary'),
-      ).toBeVisible()
-    }
-    await mutationTab?.close()
-    await collectionTab?.activate()
+    const savedHrefs = await renderedHrefs(browser)
+    await mutateBoundary(app, boundaryId, mutation)
+
+    // A refetched list would drop the deleted item or move the renamed one to
+    // the top, so the same order means the page still holds the old cursor.
+    const hrefsBeforeTap = await renderedHrefs(browser)
+    expect(hrefsBeforeTap).toContain(`/items/${boundaryId}`)
+    expect(hrefsBeforeTap).toEqual(savedHrefs)
 
     const showMore = screen.getByRole('button', 'Show more')
     await showMore.tap()
