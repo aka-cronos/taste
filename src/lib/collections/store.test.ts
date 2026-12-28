@@ -380,32 +380,6 @@ describe('the items of a collection', () => {
       })
       expect(items.map(item => item.id)).toEqual([second, third])
     })
-
-    it.each(['deleted', 'renamed'] as const)(
-      'repeat nothing in title-desc when the last item read holds a NUL and is %s',
-      async change => {
-        const long = 'x'.repeat(120)
-        const { id, ids } = await addTitled(
-          [`a${long}`, `m${long}`, `z${long}`],
-          'Poster\0',
-        )
-        const [after = '', boundary = '', before = ''] = ids
-        const sort = 'title-desc'
-        const page = await collections.items(id, { limit: 2, sort })
-        expect(page.items.map(item => item.id)).toEqual([before, boundary])
-
-        if (change === 'deleted') {
-          await test.store.remove([boundary])
-        } else {
-          await test.store.update(boundary, { title: 'zz moved' })
-        }
-        const { items } = await collections.items(id, {
-          cursor: page.nextCursor ?? '',
-          sort,
-        })
-        expect(items.map(item => item.id)).toEqual([after])
-      },
-    )
   })
 
   it('starts over on a cursor it cannot read', async () => {

@@ -79,6 +79,8 @@ export async function startColdIsolate({ newDatabase = false } = {}) {
       })
       return response.text()
     },
+    /** The Worker's database, on D1's own engine. */
+    db: DB,
     /** The names of the database's tables and indexes. */
     schema: async () => {
       const { results } = await DB.prepare(
