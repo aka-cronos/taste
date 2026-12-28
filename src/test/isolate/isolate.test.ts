@@ -131,6 +131,8 @@ describe('what browsers may keep', () => {
       [{ 'if-match': '*' }, 200, 206],
       [{ 'if-match': `"old", ${etag}` }, 200, 206],
       [{ 'if-match': `W/${etag}` }, 412, 412],
+      [{ 'if-match': 'W/"none"' }, 412, 412],
+      [{ 'if-match': 'W/"none"', 'if-unmodified-since': future }, 412, 412],
     ]
     for (const [conditions, whole, part] of cases) {
       const ranged = { ...conditions, range: 'bytes=0-4' }

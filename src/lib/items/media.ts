@@ -80,16 +80,33 @@ function fileHeaders(object: R2Object, visibility: keyof typeof CACHE_CONTROL) {
 const ETAG_CONDITION =
   /^(?:\*|(?:[\t ]*,)*[\t ]*(?:W\/)?"[!#-~\x80-\xff]*"(?:[\t ]*,(?:[\t ]*(?:W\/)?"[!#-~\x80-\xff]*")?)*)$/u
 
+/** A list with no ETags in it, which is valid too (RFC 9110, 5.6.1.2). */
+const EMPTY_LIST = /^[\t ,]*$/u
+
+/** `If-Match` never matches a weak ETag, so this fails for every file. */
+const MATCHES_NOTHING = 'W/"none"'
+
 /**
  * The headers R2 checks before it reads a file. R2 throws on a malformed ETag
- * condition, so those are left out, as if the client had not sent them.
+ * condition, so those are left out, as if the client had not sent them. It
+ * throws on an empty list as well, but that one has a meaning: no file is in
+ * it, so `If-Match` fails and `If-None-Match` holds, whatever the date header
+ * of its pair says.
  */
 function conditionsFor(request: Request) {
   const conditions = new Headers(request.headers)
-  for (const name of ['if-match', 'if-none-match']) {
-    if (!ETAG_CONDITION.test(conditions.get(name) ?? '')) {
-      conditions.delete(name)
-    }
+  const match = conditions.get('if-match')
+  const noneMatch = conditions.get('if-none-match')
+  if (match !== null && EMPTY_LIST.test(match)) {
+    conditions.set('if-match', MATCHES_NOTHING)
+  } else if (match !== null && !ETAG_CONDITION.test(match)) {
+    conditions.delete('if-match')
+  }
+  if (noneMatch !== null && EMPTY_LIST.test(noneMatch)) {
+    conditions.delete('if-none-match')
+    conditions.delete('if-modified-since')
+  } else if (noneMatch !== null && !ETAG_CONDITION.test(noneMatch)) {
+    conditions.delete('if-none-match')
   }
   return conditions
 }
