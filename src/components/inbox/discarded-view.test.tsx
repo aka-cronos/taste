@@ -76,7 +76,16 @@ it("shows evening dates in the viewer's time zone after hydrating", async () => 
   vi.stubEnv('TZ', 'UTC')
   const { errors } = await hydrateWithRouter(
     <DiscardedView count={1} entries={[evening]} />,
-    () => vi.stubEnv('TZ', 'America/Monterrey'),
+    html => {
+      // The server cannot know the local day, so it must not show one.
+      expect(
+        Array.from(html.querySelectorAll('time'), time => [
+          time.dateTime,
+          time.textContent,
+        ]),
+      ).toEqual([['2026-12-25T02:00:00.000Z', '']])
+      vi.stubEnv('TZ', 'America/Monterrey')
+    },
   )
 
   expect(screen.getByText('Dec 24, 2026').getAttribute('datetime')).toBe(

@@ -34,7 +34,19 @@ it("shows evening dates in the viewer's time zone after hydrating", async () => 
         routes: { '/settings': SettingsRoute.options },
         url: '/settings',
       }),
-    () => vi.stubEnv('TZ', 'America/Monterrey'),
+    html => {
+      // The server cannot know the local day, so it must not show one.
+      expect(
+        Array.from(html.querySelectorAll('time'), time => [
+          time.dateTime,
+          time.textContent,
+        ]),
+      ).toEqual([
+        ['2026-12-24T02:00:00.000Z', ''],
+        ['2026-12-25T02:00:00.000Z', ''],
+      ])
+      vi.stubEnv('TZ', 'America/Monterrey')
+    },
   )
 
   const agents = within(screen.getByRole('list', { name: 'Connected agents' }))

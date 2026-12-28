@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { LocalDate } from '@/components/local-date'
 import { Button } from '@/components/ui/button'
-import { formatDate } from '@/lib/date'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import { itemCountLabel } from '@/lib/items/model'
 import type { DiscardEntry } from '@/lib/items/store'
@@ -86,9 +86,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
                     ) : (
                       <span>Uploaded image</span>
                     )}
-                    <time dateTime={new Date(entry.discardedAt).toISOString()}>
-                      {formatDate(entry.discardedAt)}
-                    </time>
+                    <LocalDate time={entry.discardedAt} />
                   </span>
                 </div>
                 <Button
