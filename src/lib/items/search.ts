@@ -1,9 +1,8 @@
 import { z } from 'zod'
-import { ITEM_TYPES, normalizeTagName } from '@/lib/items/model'
+import { ITEM_TYPES, MAX_TAG_LENGTH, normalizeTagName } from '@/lib/items/model'
 
 const MAX_SEARCH_LENGTH = 200
 const MAX_TAGS = 20
-const MAX_TAG_LENGTH = 100
 
 const searchSchema = z.string().trim()
 
@@ -33,7 +32,11 @@ function filtersSchema(
     }))
 }
 
-/** What the stores filter by. Callers bound it: every tag must match. */
+/**
+ * What the stores filter by, without limits. Items must have every tag, so
+ * dropping one returns items nobody asked for: that is only acceptable in a
+ * URL (`galleryFiltersSchema`). The MCP server rejects too many tags instead.
+ */
 export const itemFiltersSchema = filtersSchema(searchSchema, tagsSchema)
 
 /**
