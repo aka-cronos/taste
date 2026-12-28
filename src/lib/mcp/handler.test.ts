@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { McpAccess } from '@/lib/mcp/access'
+import type { CheckedMcpAccess } from '@/lib/mcp/access'
 import { readJsonBody } from '@/lib/mcp/body'
 import { handleMcp } from '@/lib/mcp/handler'
 import { createTestStore, fakeImages } from '@/test/items'
@@ -13,7 +13,7 @@ const MESSAGE = { id: 1, jsonrpc: '2.0', method: 'tools/list' }
 describe('handleMcp', () => {
   const steps: string[] = []
   const dispatch = vi.fn()
-  const recheck = vi.fn<McpAccess['recheck']>()
+  const recheck = vi.fn<CheckedMcpAccess['recheck']>()
   const mcpAccess = vi.fn()
   const storage = { ...createTestStore(), images: fakeImages() }
 

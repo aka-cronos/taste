@@ -10,7 +10,9 @@ describe('mcpAccess', () => {
     async (write, canWrite) => {
       const state = await setup(ORIGIN, 'direct', write)
       const { access_token } = await tokenFor(state)
-      expect(await state.mcpAccess(rpc(access_token, 'tools/list'))).toEqual({
+      expect(
+        await state.mcpAccess(rpc(access_token, 'tools/list')),
+      ).toMatchObject({
         canWrite,
       })
     },
@@ -24,7 +26,9 @@ describe('mcpAccess', () => {
         .prepare('UPDATE oauthConsent SET scopes = ?')
         .run(JSON.stringify(scopes))
     consentTo(['mcp:read'])
-    expect(await state.mcpAccess(rpc(access_token, 'tools/list'))).toEqual({
+    expect(
+      await state.mcpAccess(rpc(access_token, 'tools/list')),
+    ).toMatchObject({
       canWrite: false,
     })
     consentTo(['offline_access'])

@@ -4,6 +4,7 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import type { IntakeStorage } from '@/lib/items/intake'
 import { ITEM_TYPES } from '@/lib/items/model'
 import { ownerItems } from '@/lib/items/store'
+import { MAX_REQUEST_BYTES } from '@/lib/mcp/body'
 import {
   registerReadPrompts,
   registerWritePrompts,
@@ -35,14 +36,6 @@ function result(value: unknown, origin: string) {
   })
   return { content: [{ text, type: 'text' as const }] }
 }
-
-/**
- * The largest request, in bytes. It fits the largest single file, a 15 MB clip
- * (20 MB in base64), or 17 MB of files together, with room for the item's text.
- * Do not raise it: the SDK holds several copies of the request, so saving that
- * clip already peaks near 110 MB of the 128 MB a Worker has.
- */
-const MAX_REQUEST_BYTES = 24 * 1024 * 1024
 
 /**
  * The MCP server for the owner's items and memories. Write tools are offered
