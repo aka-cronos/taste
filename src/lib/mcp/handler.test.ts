@@ -21,7 +21,7 @@ describe('handleMcp', () => {
     steps.length = 0
     mcpAccess.mockReset().mockImplementation(() => {
       steps.push('access')
-      return Promise.resolve({ canWrite: true, recheck })
+      return Promise.resolve({ recheck })
     })
     recheck.mockReset().mockImplementation(() => {
       steps.push('recheck')
@@ -73,13 +73,15 @@ describe('handleMcp', () => {
     )
   })
 
-  it('returns a refused body without dispatching', async () => {
-    vi.mocked(readJsonBody).mockResolvedValue(
-      new Response(null, { status: 408 }),
-    )
-    expect((await call()).status).toBe(408)
-    expect(dispatch).not.toHaveBeenCalled()
-  })
+  it.each([400, 408, 413, 415])(
+    'returns a body refused with %s without dispatching',
+    async status => {
+      vi.mocked(readJsonBody).mockResolvedValue(new Response(null, { status }))
+      expect((await call()).status).toBe(status)
+      expect(recheck).not.toHaveBeenCalled()
+      expect(dispatch).not.toHaveBeenCalled()
+    },
+  )
 
   it('reads no body for a denied caller or another method', async () => {
     const get = await call('GET')

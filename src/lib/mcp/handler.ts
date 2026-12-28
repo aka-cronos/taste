@@ -20,7 +20,7 @@ export async function handleMcp(
   if (request.method !== 'POST') {
     return new Response(null, { headers: { Allow: 'POST' }, status: 405 })
   }
-  const body = await readJsonBody(request.body)
+  const body = await readJsonBody(request)
   if (body instanceof Response) {
     return body
   }

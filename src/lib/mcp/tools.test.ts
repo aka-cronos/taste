@@ -49,7 +49,10 @@ interface CallOptions {
   writes?: boolean
 }
 
-/** Calls a tool over HTTP, in the current protocol or the previous one. */
+/**
+ * Calls a tool in the current protocol or the previous one, with the message
+ * already parsed, as `handleMcp` does.
+ */
 function callTool(
   name: string,
   args: object = {},
@@ -60,7 +63,21 @@ function callTool(
     writes,
   }).fetch(
     new Request(`${ORIGIN}/mcp`, {
-      body: JSON.stringify({
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        ...(legacy
+          ? { 'MCP-Protocol-Version': LEGACY_PROTOCOL }
+          : {
+              'MCP-Protocol-Version': PROTOCOL,
+              'Mcp-Method': 'tools/call',
+              'Mcp-Name': name,
+            }),
+      },
+      method: 'POST',
+    }),
+    {
+      parsedBody: {
         id: 1,
         jsonrpc: '2.0',
         method: 'tools/call',
@@ -76,20 +93,8 @@ function callTool(
           arguments: args,
           name,
         },
-      }),
-      headers: {
-        accept: 'application/json, text/event-stream',
-        'content-type': 'application/json',
-        ...(legacy
-          ? { 'MCP-Protocol-Version': LEGACY_PROTOCOL }
-          : {
-              'MCP-Protocol-Version': PROTOCOL,
-              'Mcp-Method': 'tools/call',
-              'Mcp-Name': name,
-            }),
       },
-      method: 'POST',
-    }),
+    },
   )
 }
 
@@ -377,8 +382,6 @@ describe('MCP item tools', () => {
     const clip15 = mp4Clip({ size: 15 * MB })
     const clip15Encoded = base64File(clip15)
     const img2Encoded = base64File(imageOf('image/png', 2 * MB))
-    const img4Encoded = base64File(imageOf('image/png', 4 * MB))
-    const over24Mb = post(clip15Encoded, img4Encoded)
 
     it.each([
       ['a 3 MB GIF', gif3.bytes.byteLength, base64File(gif3)],
@@ -402,21 +405,16 @@ describe('MCP item tools', () => {
       expect(bucket.objects.size).toBe(0)
     })
 
-    it('save_item takes base64 files of up to 17 MB together, and no request over 24 MB', async () => {
+    it('save_item takes base64 files of up to 17 MB together', async () => {
       const { item } = await toolAs(
         savedSchema,
         'save_item',
         post(clip15Encoded, img2Encoded),
       )
       expect(item.media).toHaveLength(2)
-      const response = await callTool('save_item', over24Mb)
-      expect(response.status).toBe(413)
-      expect(await response.text()).toContain(
-        `must not exceed ${24 * MB} bytes`,
-      )
     })
 
-    it('accepts base64 files and enforces the 24 MB cap on the legacy protocol', async () => {
+    it('save_item takes base64 files on the legacy protocol', async () => {
       const { item } = await toolAs(
         savedSchema,
         'save_item',
@@ -424,8 +422,6 @@ describe('MCP item tools', () => {
         { legacy: true },
       )
       expect(item.media).toHaveLength(1)
-      const response = await callTool('save_item', over24Mb, { legacy: true })
-      expect(response.status).toBe(413)
     })
   })
 

@@ -4,7 +4,6 @@ import type { PublicFetcher } from '@/lib/items/fetch-url'
 import type { IntakeStorage } from '@/lib/items/intake'
 import { ITEM_TYPES } from '@/lib/items/model'
 import { ownerItems } from '@/lib/items/store'
-import { MAX_REQUEST_BYTES } from '@/lib/mcp/body'
 import {
   registerReadPrompts,
   registerWritePrompts,
@@ -179,6 +178,6 @@ export function createTools(
       }
       return server
     },
-    { legacy: 'stateless', maxRequestBodySize: MAX_REQUEST_BYTES },
+    { legacy: 'stateless' },
   )
 }
