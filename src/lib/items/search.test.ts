@@ -129,6 +129,38 @@ describe('gallery search', () => {
     )
   })
 
+  it('splits words at the marks where FTS5 does', async () => {
+    expect(await matchFor('a\u0305'.repeat(100))).toBe('"a"')
+    // One word to FTS5, whatever the mark: it leaves room for the others.
+    const marks = Array.from(
+      '\u0305\u030d\u030e\u0310\u0312\u0313\u0314\u0315\u0316\u0317' +
+        '\u0318\u0319\u031a\u031c\u031d\u031e\u031f\u0320\u0321\u0322',
+    )
+    expect(marks).toHaveLength(20)
+    await add({ title: 'alpha only' })
+    const both = await add({ title: 'alpha target' })
+    const q = `${marks.map(mark => `alpha${mark}`).join(' ')} target`
+    expect(await matchFor(q)).toBe('"alpha" AND "target"')
+    expect(await ids({ q })).toEqual(idsOf(both))
+  })
+
+  it('searches for no word where FTS5 finds none', async () => {
+    const match = await add({ title: 'alpha' })
+    // FTS5 skips the first mark inside a word and splits at the others.
+    for (const q of ['\u0301', '\u0301 \u0300\u0301', '\u0305', '\u19b0']) {
+      // biome-ignore lint/performance/noAwaitInLoops: one search at a time
+      expect(await ids({ q })).toEqual([])
+    }
+    expect(await matchFor('\u0301 alpha \u0301')).toBe('"alpha"')
+    expect(await ids({ q: '\u0301 alpha' })).toEqual(idsOf(match))
+  })
+
+  it('finds a word with a symbol that FTS5 does not split at', async () => {
+    const match = await add({ title: 'hi🤔' })
+    await add({ title: 'hi' })
+    expect(await ids({ q: 'hi🤔' })).toEqual(idsOf(match))
+  })
+
   it('searches the first 20 distinct words', async () => {
     const words = numbered('w', 21)
     const expected = words

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { foldForFts } from '@/lib/items/fts-fold'
+import { foldForFts, ftsWords } from '@/lib/items/fts-fold'
 import type {
   GalleryImage,
   GalleryItem,
@@ -200,12 +200,13 @@ export interface Condition {
 }
 
 /**
- * The first words of a search that FTS5 tells apart. Repeating one, even in
- * another case or with other accents, adds work and no meaning.
+ * The first words of a search that FTS5 tells apart, each one term to it.
+ * Repeating one, even in another case or with other accents, adds work and no
+ * meaning.
  */
 function searchWords(q: string) {
   const words = new Map<string, string>()
-  for (const [word] of q.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+  for (const word of ftsWords(q)) {
     const key = foldForFts(word)
     if (!words.has(key)) {
       words.set(key, word)
