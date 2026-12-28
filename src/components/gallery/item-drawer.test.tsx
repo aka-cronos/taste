@@ -17,6 +17,7 @@ import {
 } from '@/lib/collections/server'
 import { addManualItem } from '@/lib/items/add'
 import { editItemSchema, itemIdSchema } from '@/lib/items/edit-input'
+import { publishInbox } from '@/lib/items/inbox-server'
 import {
   changeItemVisibility,
   getOwnerItem,
@@ -977,6 +978,142 @@ describe.each(Array.from({ length: 8 }, (_, lead) => lead))(
     })
   },
 )
+
+describe('while the refresh after a stored change is still running', () => {
+  /** Holds what a refresh loads next for the item's collections. */
+  function holdRefresh() {
+    const refresh = deferred()
+    vi.mocked(getItemCollections).mockImplementation(async () => {
+      await refresh.promise
+      return []
+    })
+    return refresh
+  }
+
+  function storeTitles() {
+    vi.mocked(saveItemEdits).mockImplementation(options => {
+      const { title } = editItemSchema.parse(options?.data)
+      items.a = note('a', title)
+      return Promise.resolve(ownerItemFor(items.a))
+    })
+  }
+
+  async function saveTitle(title: string) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit item' }))
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: title },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
+  }
+
+  async function openLoadedDrawer() {
+    const { router } = await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    await within(dialog).findByText('No collections yet.', { exact: false })
+    return { dialog, queryClient: router.options.context.queryClient, router }
+  }
+
+  it('closes the form and then the drawer once the saved title shows', async () => {
+    storeTitles()
+    const { dialog, queryClient, router } = await openLoadedDrawer()
+    const refresh = holdRefresh()
+    await saveTitle('Updated')
+    expect(within(dialog).queryByLabelText('Title')).toBeNull()
+    expect(queryClient.isMutating()).toBe(1)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+    expect(queryClient.isMutating()).toBe(1)
+
+    await act(() => refresh.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(router.state.location.search).toEqual({})
+    expect(await screen.findByRole('link', { name: 'Updated' })).toBeTruthy()
+  })
+
+  it.each([
+    ['Move to inbox', 'Publish item'],
+    ['Publish item', 'Move to inbox'],
+  ])('closes after "%s" once its result shows', async (action, next) => {
+    if (action === 'Publish item') {
+      inbox.add('a')
+    }
+    vi.mocked(changeItemVisibility).mockImplementation(() => {
+      inbox.add('a')
+      return Promise.resolve()
+    })
+    vi.mocked(publishInbox).mockImplementation(() => {
+      inbox.delete('a')
+      return Promise.resolve(1)
+    })
+    const { dialog, queryClient } = await openLoadedDrawer()
+    const refresh = holdRefresh()
+    fireEvent.click(within(dialog).getByRole('button', { name: action }))
+    expect(
+      await within(dialog).findByRole('button', { name: next }),
+    ).toBeTruthy()
+    expect(queryClient.isMutating()).toBe(1)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+    await act(() => refresh.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  })
+
+  it('edits, saves and publishes the item again after reopening it', async () => {
+    inbox.add('a')
+    storeTitles()
+    vi.mocked(publishInbox).mockResolvedValue(1)
+    const { dialog, queryClient, router } = await openLoadedDrawer()
+    const refresh = holdRefresh()
+    await saveTitle('First')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+
+    await navigatePanel(router, { item: 'a' })
+    await drawer('First')
+    await saveTitle('Second')
+    expect(saveItemEdits).toHaveBeenCalledTimes(2)
+    const reopened = await drawer('Second')
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+
+    await navigatePanel(router, { item: 'a' })
+    await drawer('Second')
+    fireEvent.click(screen.getByRole('button', { name: 'Publish item' }))
+    await waitFor(() => expect(publishInbox).toHaveBeenCalledOnce())
+
+    await act(() => refresh.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(await drawer('Second')).toBeTruthy()
+  })
+
+  it('stays where the owner went after saving on the full item page', async () => {
+    storeTitles()
+    const { router } = await openApp({
+      signedIn: true,
+      url: '/items/a?edit=true',
+    })
+    const { queryClient } = router.options.context
+    await screen.findByText('No collections yet.', { exact: false })
+    const refresh = holdRefresh()
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Updated' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('heading', { name: 'Updated' })).toBeTruthy()
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+
+    fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(queryClient.isMutating()).toBe(1)
+    await act(() => refresh.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(router.state.location.pathname).toBe('/')
+  })
+})
 
 describe('when the owner signs out while a change saves', () => {
   it('does not store the saved item again', async () => {
