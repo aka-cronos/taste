@@ -18,8 +18,12 @@ const PINTEREST_HOST =
 const PINTEREST_PIN_PATH = /^\/pin\/(?:[^/]+--)?(?<id>\d+)\/?$/u
 const ATTRIBUTE =
   /(?<name>[a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+)))?/gu
-const META_OR_SKIP =
-  /<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)|<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)|<title\b[^>]*>(?<title>[\s\S]*?)(?:<\/title\s*>|$)|<meta\b(?<meta>(?:"[^"]*"|'[^']*'|[^>"'])*)>/giu
+const OPENING =
+  /<(?:!--|(?<meta>meta)\b|(?<title>title)\b|(?<script>script)\b|style\b)/giu
+const TITLE_CLOSING = /<\/title\s*>/giu
+const SCRIPT_CLOSING = /<\/script\s*>/giu
+const STYLE_CLOSING = /<\/style\s*>/giu
+const QUOTE_OR_TAG_END = /["'>]/gu
 
 const oembedSchema = z.object({
   description: z.string().catch(''),
@@ -134,6 +138,84 @@ function parseMetaAttributes(raw: string) {
   return { content, key }
 }
 
+function execFrom(pattern: RegExp, html: string, from: number) {
+  pattern.lastIndex = from
+  return pattern.exec(html)
+}
+
+/** The index of the `>` that ends a tag, ignoring any inside quotes, or -1. */
+function quotedTagEnd(html: string, from: number) {
+  let found = execFrom(QUOTE_OR_TAG_END, html, from)
+  while (found && found[0] !== '>') {
+    const closingQuote = html.indexOf(found[0], found.index + 1)
+    if (closingQuote === -1) {
+      return -1
+    }
+    found = execFrom(QUOTE_OR_TAG_END, html, closingQuote + 1)
+  }
+  return found?.index ?? -1
+}
+
+interface ScannedElement {
+  /** Where the next search starts: the end of the HTML when it never closes. */
+  end: number
+  meta?: string
+  title?: string
+}
+
+function scanElement(html: string, opening: RegExpExecArray): ScannedElement {
+  const { groups } = opening
+  const openingEnd = opening.index + opening[0].length
+  const unclosed = { end: html.length }
+
+  if (opening[0] === '<!--') {
+    const commentEnd = html.indexOf('-->', openingEnd)
+    return commentEnd === -1 ? unclosed : { end: commentEnd + '-->'.length }
+  }
+  if (groups?.meta) {
+    const tagEnd = quotedTagEnd(html, openingEnd)
+    return tagEnd === -1
+      ? unclosed
+      : { end: tagEnd + 1, meta: html.slice(openingEnd, tagEnd) }
+  }
+
+  const tagEnd = html.indexOf('>', openingEnd)
+  if (tagEnd === -1) {
+    return unclosed
+  }
+  const textStart = tagEnd + 1
+  if (groups?.title) {
+    const closing = execFrom(TITLE_CLOSING, html, textStart)
+    return {
+      end: closing ? closing.index + closing[0].length : html.length,
+      title: html.slice(textStart, closing?.index),
+    }
+  }
+  const closing = execFrom(
+    groups?.script ? SCRIPT_CLOSING : STYLE_CLOSING,
+    html,
+    textStart,
+  )
+  return closing ? { end: closing.index + closing[0].length } : unclosed
+}
+
+/**
+ * Walks the HTML and yields what it reads, carrying `meta` and `title` text only
+ * from outside comments, scripts and styles.
+ *
+ * Runs in linear time: every search starts where the last one ended, and an
+ * element that never closes takes the rest of the HTML, so no text is searched
+ * again for the same ending.
+ */
+function* scanElements(html: string) {
+  let opening = execFrom(OPENING, html, 0)
+  while (opening) {
+    const element = scanElement(html, opening)
+    yield element
+    opening = execFrom(OPENING, html, element.end)
+  }
+}
+
 /**
  * Extracts `<meta>` values and `<title>` text from HTML without depending on
  * Workers-only globals, so Workers and Node tests run the exact same parser.
@@ -141,11 +223,11 @@ function parseMetaAttributes(raw: string) {
 export function parseHtmlMetadata(html: string) {
   const values = new Map<string, string>()
   let title = ''
-  for (const { groups } of html.matchAll(META_OR_SKIP)) {
-    if (groups?.title !== undefined) {
-      title += groups.title
-    } else if (groups?.meta !== undefined) {
-      const { content, key } = parseMetaAttributes(groups.meta)
+  for (const element of scanElements(html)) {
+    if (element.title !== undefined) {
+      title += element.title
+    } else if (element.meta !== undefined) {
+      const { content, key } = parseMetaAttributes(element.meta)
       const normalized = key?.toLowerCase()
       if (normalized && content && !values.has(normalized)) {
         values.set(normalized, decodeHTMLAttribute(content))
