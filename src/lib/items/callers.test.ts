@@ -24,6 +24,7 @@ import { saveItemSchema, saveMcpItem } from '@/lib/mcp/write'
 import { createTestD1 } from '@/test/d1'
 import { fakeBucket, fakeImages, pngImage } from '@/test/items'
 import { ownerFromHeaders, storage } from '@/test/server-env'
+import { callUnchecked } from '@/test/server-functions'
 
 vi.mock('cloudflare:workers', async () =>
   (await import('@/test/server-env')).createWorkersFake(),
@@ -142,6 +143,35 @@ describe('item server function wiring', () => {
     const second = await listGallery({ data: { cursor } })
     expect(ids(second.items)).toEqual(['note-1', 'note-0'])
     expect(second.nextCursor).toBeNull()
+  })
+
+  it.each([
+    ['has no key', 'garbage'],
+    ['is too long', `1.${'x'.repeat(511)}`],
+    ['is not text', 5],
+  ])('starts from the first page when the cursor %s', async (_, cursor) => {
+    const { item } = await add({ note: 'Only one', type: 'note' })
+    expect(await callUnchecked(listGallery, { cursor })).toMatchObject({
+      items: [{ id: item.id }],
+      nextCursor: null,
+    })
+  })
+
+  it('reads a cursor of 512 characters', async () => {
+    await add({ note: 'Only one', type: 'note' })
+    const cursor = `1.${'x'.repeat(510)}`
+    expect((await listGallery({ data: { cursor } })).items).toEqual([])
+  })
+
+  it.each([
+    ['empty', { id: '' }],
+    ['too long', { id: 'x'.repeat(201) }],
+    ['not text', { id: 5 }],
+    ['missing', undefined],
+  ])('rejects an item id that is %s before reading', async (_, input) => {
+    const prepare = vi.spyOn(storage.db, 'prepare')
+    await expect(callUnchecked(getGalleryItem, input)).rejects.toThrow()
+    expect(prepare).not.toHaveBeenCalled()
   })
 
   it('opens the editor of an item without a title or credit with empty text', async () => {

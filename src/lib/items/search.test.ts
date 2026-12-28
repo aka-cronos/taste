@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OwnerItem } from '@/lib/items/model'
 import type { ItemListInput } from '@/lib/items/read'
 import {
@@ -20,6 +20,26 @@ const add = (fixture: ItemFixture) => addItem(store, fixture)
 const ids = async (filters: ItemListInput) =>
   (await publicItems(db).list(filters)).items.map(item => item.id)
 const idsOf = (...items: OwnerItem[]) => items.map(item => item.id)
+const numbered = (name: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${name}${i + 1}`)
+
+/** The FTS5 expression a search sends to the database. */
+async function matchFor(q: string) {
+  const values: unknown[] = []
+  const prepare = db.prepare.bind(db)
+  const spy = vi.spyOn(db, 'prepare').mockImplementation(sql => {
+    const statement = prepare(sql)
+    const bind = statement.bind.bind(statement)
+    statement.bind = (...bound) => {
+      values.push(...bound)
+      return bind(...bound)
+    }
+    return statement
+  })
+  await publicItems(db).list({ q })
+  spy.mockRestore()
+  return values[0]
+}
 
 describe('gallery search', () => {
   it.each(['title', 'description', 'note', 'tags'] as const)(
@@ -73,11 +93,32 @@ describe('gallery search', () => {
     expect(await ids({ tags: ['missing'] })).toEqual([])
   })
 
-  it('filters by many tags in one statement within the D1 parameter cap', async () => {
-    const tags = Array.from({ length: 120 }, (_, i) => `tag-${i}`)
+  it('filters by as many tags as the limit allows, matching all of them', async () => {
+    const tags = numbered('tag-', 20)
     const all = await add({ tags })
     await add({ tags: tags.slice(1) })
     expect(await ids({ tags })).toEqual(idsOf(all))
+  })
+
+  it('searches each word once, whatever its case', async () => {
+    expect(await matchFor('Warm poster WARM warm Poster')).toBe(
+      '"Warm" AND "poster"',
+    )
+  })
+
+  it('keeps apart words that FTS5 tells apart', async () => {
+    expect(await matchFor('ａ a й и')).toBe('"ａ" AND "a" AND "й" AND "и"')
+  })
+
+  it('searches the first 20 distinct words', async () => {
+    const words = numbered('w', 21)
+    const expected = words
+      .slice(0, 20)
+      .map(word => `"${word}"`)
+      .join(' AND ')
+    expect(await matchFor(words.join(' '))).toBe(expected)
+    // Repeats do not use up the limit.
+    expect(await matchFor(`w1 W1 ${words.join(' ')}`)).toBe(expected)
   })
 
   it('treats quotes, FTS operators and punctuation safely as plain input', async () => {
@@ -144,5 +185,42 @@ describe('galleryFiltersSchema', () => {
         unknown: 'ignored',
       }),
     ).toEqual({ q: 'warm', tags: ['poster', 'warm'] })
+  })
+
+  it('cuts a search at 200 characters, without splitting one', () => {
+    const q = 'a'.repeat(200)
+    expect(galleryFiltersSchema.parse({ q })).toEqual({ q })
+    expect(galleryFiltersSchema.parse({ q: `  ${q}b` })).toEqual({ q })
+    const start = 'a'.repeat(199)
+    expect(galleryFiltersSchema.parse({ q: `${start}🎨🎨` })).toEqual({
+      q: `${start}🎨`,
+    })
+    expect(galleryFiltersSchema.parse({ q: `${start} b` })).toEqual({
+      q: start,
+    })
+  })
+
+  it('keeps the first 20 distinct tags and drops those over 100 characters', () => {
+    const tags = numbered('tag-', 21)
+    const kept = tags.slice(0, 20).sort()
+    expect(galleryFiltersSchema.parse({ tags })).toEqual({ tags: kept })
+    const longest = 'a'.repeat(100)
+    expect(
+      galleryFiltersSchema.parse({ tags: [`${longest}a`, longest] }),
+    ).toEqual({ tags: [longest] })
+    // Repeated, empty and dropped tags do not use up the limit.
+    expect(
+      galleryFiltersSchema.parse({
+        tags: ['', `${longest}a`, 'TAG-1', ...tags],
+      }),
+    ).toEqual({ tags: kept })
+  })
+
+  it('changes nothing when it reads its own output again', () => {
+    const once = galleryFiltersSchema.parse({
+      q: `${'a'.repeat(199)} b`,
+      tags: numbered('tag-', 21),
+    })
+    expect(galleryFiltersSchema.parse(once)).toEqual(once)
   })
 })
