@@ -244,19 +244,29 @@ describe('serveMedia', () => {
     })
   })
 
-  it('still checks the other conditions when it ignores one', async () => {
-    const malformed = { 'if-match': FAKE_ETAG }
-    const known = await serve(pub, false, {
-      ...malformed,
-      'if-none-match': ETAG,
-    })
-    expect(known.status).toBe(304)
-    const failed = await serve(pub, false, {
-      'if-match': '"old"',
-      'if-none-match': FAKE_ETAG,
-    })
-    expect(failed.status).toBe(412)
-  })
+  it.each<[string, Record<string, string>, number]>([
+    ['If-None-Match', { 'if-match': FAKE_ETAG, 'if-none-match': ETAG }, 304],
+    ['If-Match', { 'if-match': '"old"', 'if-none-match': FAKE_ETAG }, 412],
+    [
+      'If-Unmodified-Since',
+      {
+        'if-match': FAKE_ETAG,
+        'if-none-match': ETAG,
+        'if-unmodified-since': BEFORE,
+      },
+      412,
+    ],
+    [
+      'If-Modified-Since',
+      { 'if-modified-since': AFTER, 'if-none-match': FAKE_ETAG },
+      304,
+    ],
+  ])(
+    'still checks %s when it ignores a malformed one',
+    async (_, headers, status) => {
+      expect((await serve(pub, false, headers)).status).toBe(status)
+    },
+  )
 
   it('answers 404 to a copy kept from before the item was hidden', async () => {
     await test.store.setStatus([pub.replace('items/', '')], 'inbox')

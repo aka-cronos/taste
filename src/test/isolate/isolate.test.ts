@@ -117,6 +117,11 @@ describe('what browsers may keep', () => {
     const cases: [Record<string, string>, number, number][] = [
       [{ 'if-none-match': etag }, 304, 304],
       [{ 'if-none-match': `"old", ${etag}` }, 304, 304],
+      [{ 'if-none-match': `W/${etag}` }, 304, 304],
+      [{ 'if-none-match': `, "old",, ${etag},` }, 304, 304],
+      [{ 'if-none-match': '"a,b"' }, 200, 206],
+      [{ 'if-none-match': '""' }, 200, 206],
+      [{ 'if-none-match': '*' }, 304, 304],
       [{ 'if-modified-since': future }, 304, 304],
       [{ 'if-match': '"old"' }, 412, 412],
       [{ 'if-unmodified-since': past }, 412, 412],
@@ -124,6 +129,8 @@ describe('what browsers may keep', () => {
       [{ 'if-match': etag, 'if-none-match': etag }, 304, 304],
       [{ 'if-match': etag, 'if-unmodified-since': past }, 200, 206],
       [{ 'if-match': '*' }, 200, 206],
+      [{ 'if-match': `"old", ${etag}` }, 200, 206],
+      [{ 'if-match': `W/${etag}` }, 412, 412],
     ]
     for (const [conditions, whole, part] of cases) {
       const ranged = { ...conditions, range: 'bytes=0-4' }
