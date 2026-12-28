@@ -30,6 +30,7 @@ import {
   listGallery,
   listGalleryTags,
 } from '@/lib/items/server'
+import { endSession } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
@@ -880,6 +881,153 @@ describe('when loading an item’s collections fails', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
     const dialog = await drawer('Alpha')
     expect(await within(dialog).findByText(loadError)).toBeTruthy()
+  })
+})
+
+/**
+ * A refresh that began before a change can answer just as the change does. Its
+ * old data is harmful only when it lands between the write of the saved values
+ * and the refresh that follows, so each lead, in microtasks, is tried.
+ */
+describe.each(Array.from({ length: 8 }, (_, lead) => lead))(
+  'when an older refresh answers %i microtasks before a change',
+  lead => {
+    async function answerBoth(
+      older: { resolve: () => void },
+      change: { resolve: () => void },
+      router: AppRouter,
+    ) {
+      await act(async () => {
+        older.resolve()
+        for (let tick = 0; tick < lead; tick += 1) {
+          // biome-ignore lint/performance/noAwaitInLoops: each turn is one microtask
+          await Promise.resolve()
+        }
+        change.resolve()
+      })
+      await waitFor(() =>
+        expect(router.options.context.queryClient.isMutating()).toBe(0),
+      )
+    }
+
+    it('keeps the saved item', async () => {
+      const older = deferred()
+      const change = deferred()
+      vi.mocked(saveItemEdits).mockImplementation(async () => {
+        await change.promise
+        return ownerItemFor(note('a', 'Updated'))
+      })
+      const { router } = await openApp({ signedIn: true })
+      fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+      const dialog = await drawer('Alpha')
+      fireEvent.click(
+        await within(dialog).findByRole('button', { name: 'Edit item' }),
+      )
+      fireEvent.change(within(dialog).getByLabelText('Title'), {
+        target: { value: 'Updated' },
+      })
+      vi.mocked(getOwnerItem)
+        .mockImplementation(offline)
+        .mockImplementationOnce(async () => {
+          await older.promise
+          return ownerItemFor(note('a', 'Alpha'))
+        })
+      const refreshed = refetch(router, 'item')
+      await waitFor(() => expect(getOwnerItem).toHaveBeenCalledTimes(2))
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Save changes' }),
+      )
+      await waitFor(() => expect(saveItemEdits).toHaveBeenCalled())
+      await answerBoth(older, change, router)
+      await refreshed
+      // The refresh after the save ran, and failed.
+      expect(vi.mocked(getOwnerItem).mock.calls.length).toBeGreaterThan(2)
+      expect(within(dialog).queryByText('Alpha')).toBeNull()
+      expect(await drawer('Updated')).toBe(dialog)
+    })
+
+    it('keeps the changed collections', async () => {
+      const older = deferred()
+      const change = deferred()
+      const posters = [{ id: 'posters', member: true, name: 'Posters' }]
+      vi.mocked(getItemCollections).mockResolvedValue(posters)
+      vi.mocked(setCollectionMembership).mockImplementation(
+        () => change.promise,
+      )
+      const { router } = await openApp({ signedIn: true })
+      fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+      const dialog = await drawer('Alpha')
+      const removePosters = await within(dialog).findByRole('button', {
+        name: 'Remove from Posters',
+      })
+      vi.mocked(getItemCollections)
+        .mockImplementation(offline)
+        .mockImplementationOnce(async () => {
+          await older.promise
+          return posters
+        })
+      const refreshed = refetch(router, 'item-collections')
+      await waitFor(() => expect(getItemCollections).toHaveBeenCalledTimes(2))
+      fireEvent.click(removePosters)
+      await waitFor(() => expect(setCollectionMembership).toHaveBeenCalled())
+      await answerBoth(older, change, router)
+      await refreshed
+      expect(getItemCollections).toHaveBeenCalledTimes(3)
+      expect(within(dialog).queryByText('Posters')).toBeNull()
+    })
+  },
+)
+
+describe('when the owner signs out while a change saves', () => {
+  it('does not store the saved item again', async () => {
+    const change = deferred()
+    vi.mocked(saveItemEdits).mockImplementation(async () => {
+      await change.promise
+      return ownerItemFor(note('a', 'Updated'))
+    })
+    const { router } = await openApp({ signedIn: true })
+    const { queryClient } = router.options.context
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Edit item' }),
+    )
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save changes' }),
+    )
+    await waitFor(() => expect(saveItemEdits).toHaveBeenCalled())
+    stubBootstrap({ owner: null })
+    await act(() => endSession(queryClient, router))
+    await act(() => change.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(
+      queryClient.getQueryData(['owner', owner.email, 'item', 'a']),
+    ).toBeUndefined()
+  })
+
+  it('does not store the changed collections again', async () => {
+    const change = deferred()
+    vi.mocked(getItemCollections).mockResolvedValue([
+      { id: 'posters', member: true, name: 'Posters' },
+    ])
+    vi.mocked(setCollectionMembership).mockImplementation(() => change.promise)
+    const { router } = await openApp({ signedIn: true })
+    const { queryClient } = router.options.context
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    fireEvent.click(
+      await within(dialog).findByRole('button', {
+        name: 'Remove from Posters',
+      }),
+    )
+    await waitFor(() => expect(setCollectionMembership).toHaveBeenCalled())
+    stubBootstrap({ owner: null })
+    await act(() => endSession(queryClient, router))
+    await act(() => change.resolve())
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(
+      queryClient.getQueryData(['owner', owner.email, 'item-collections', 'a']),
+    ).toBeUndefined()
   })
 })
 
