@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
+import { getInbox } from '@/lib/items/inbox-server'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import {
   getGalleryItem,
@@ -16,10 +17,13 @@ import {
 import {
   bootstrapQuery,
   galleryQuery,
+  inboxQuery,
+  itemOnScreen,
   itemQuery,
   tagsQuery,
 } from '@/lib/queries'
 import { bootstrapKey, createQueryClient, endSession } from '@/lib/query-client'
+import { ownerItemFor } from '@/test/owner-item'
 
 vi.mock('@/lib/bootstrap', () => ({ getBootstrap: vi.fn() }))
 vi.mock('@/lib/items/server', () => ({
@@ -27,6 +31,7 @@ vi.mock('@/lib/items/server', () => ({
   listGallery: vi.fn(),
   listGalleryTags: vi.fn(),
 }))
+vi.mock('@/lib/items/inbox-server', () => ({ getInbox: vi.fn() }))
 vi.mock('@/lib/items/manage-server', () => ({
   getOwnerItem: vi.fn(),
   getOwnerTags: vi.fn(),
@@ -226,4 +231,39 @@ it('clears the owner UI and cache when an independently authorized read returns 
     0,
   )
   expect(changed).toHaveBeenCalledOnce()
+})
+
+it('finds an inbox item only while its owner has the inbox on screen', async () => {
+  const email = 'owner@example.com'
+  const item = ownerItemFor(
+    {
+      credit: null,
+      description: '',
+      id: 'a',
+      image: null,
+      media: [],
+      note: null,
+      publishedAt: 1,
+      sourceUrl: null,
+      tags: [],
+      title: 'Alpha',
+      type: 'note',
+    },
+    { status: 'inbox' },
+  )
+  vi.mocked(getInbox).mockResolvedValue({ count: 1, items: [item] })
+  const client = createQueryClient()
+  client.setQueryData(bootstrapKey, { owner: { email } })
+  await client.ensureQueryData(inboxQuery(email))
+  expect(itemOnScreen(client, 'a', email)).toBeUndefined()
+  const unsubscribe = new QueryObserver(client, inboxQuery(email)).subscribe(
+    () => undefined,
+  )
+  expect(itemOnScreen(client, 'a', email)).toEqual(item)
+  expect(itemOnScreen(client, 'missing', email)).toBeUndefined()
+  expect(itemOnScreen(client, 'a', 'other@example.com')).toBeUndefined()
+  expect(itemOnScreen(client, 'a', undefined)).toBeUndefined()
+  unsubscribe()
+  expect(itemOnScreen(client, 'a', email)).toBeUndefined()
+  client.clear()
 })

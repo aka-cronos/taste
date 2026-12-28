@@ -8,7 +8,7 @@ import {
 import { InboxView } from '@/components/inbox/inbox-view'
 import { NotFound } from '@/components/not-found'
 import { useOwner } from '@/lib/auth/use-owner'
-import { inboxQuery } from '@/lib/queries'
+import { inboxQuery, isOnScreen } from '@/lib/queries'
 
 export const Route = createFileRoute('/inbox')({
   validateSearch: itemPanelSearchSchema,
@@ -24,10 +24,11 @@ export const Route = createFileRoute('/inbox')({
     if (!context.owner) {
       throw notFound()
     }
+    const inbox = inboxQuery(context.owner.email)
     await Promise.all([
       context.queryClient.ensureQueryData({
-        ...inboxQuery(context.owner.email),
-        revalidateIfStale: true,
+        ...inbox,
+        revalidateIfStale: !isOnScreen(context.queryClient, inbox.queryKey),
       }),
       prefetchPanelItem(context, deps.item),
     ])

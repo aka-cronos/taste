@@ -9,8 +9,9 @@ import {
   within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
+import { getBootstrap } from '@/lib/bootstrap'
 import {
   editItemSchema,
   inboxSelectionSchema,
@@ -32,7 +33,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { stubCarouselLayout } from '@/test/carousel'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf } from '@/test/dom'
 import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
 import { stubPlayback } from '@/test/playback'
@@ -478,4 +479,63 @@ it('asks for a stale inbox again when the owner comes back to the tab, with an i
   await waitFor(() =>
     expect(vi.mocked(getInbox).mock.calls.length).toBeGreaterThan(before),
   )
+})
+
+describe('from the row', () => {
+  it('shows the item at once, and the owner’s tools once the full item loads', async () => {
+    const request = deferred<OwnerItem | null>()
+    vi.mocked(getOwnerItem).mockReturnValue(request.promise)
+    await openInbox()
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = within(await drawer('Alpha'))
+    expect(dialog.getByText('Alpha description')).toBeTruthy()
+    expect(dialog.getByText('Alpha note')).toBeTruthy()
+    // An inbox item is private from the first moment: nothing to share.
+    expect(dialog.getAllByRole('button')).toEqual([
+      dialog.getByRole('button', { name: 'Close' }),
+    ])
+    await act(() => request.resolve(saved('a', 'Alpha')))
+    expect(
+      await dialog.findByRole('button', { name: 'Publish item' }),
+    ).toBeTruthy()
+    expect(dialog.getByRole('button', { name: 'Edit item' })).toBeTruthy()
+  })
+
+  it('opens and closes without asking for the inbox again', async () => {
+    await openInbox()
+    growStale()
+    const dialog = await openItem('Alpha')
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+    expect(getInbox).toHaveBeenCalledOnce()
+  })
+
+  it('opens without waiting to check who is signed in', async () => {
+    await openInbox()
+    growStale()
+    vi.mocked(getBootstrap).mockReturnValue(new Promise(() => undefined))
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    expect(await drawer('Alpha')).toBeTruthy()
+    expect(getBootstrap).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the inbox when that check finds the owner signed out', async () => {
+    await openInbox()
+    growStale()
+    stubBootstrap({ owner: null })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Alpha')).toBeNull()
+  })
+
+  it('says so when the item is gone since the inbox loaded', async () => {
+    await openInbox()
+    stored = stored.filter(item => item.id !== 'a')
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = within(await drawer('Item not found'))
+    expect(dialog.getByText('This item is no longer available.')).toBeTruthy()
+  })
 })
