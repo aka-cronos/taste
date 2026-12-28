@@ -77,7 +77,7 @@ export function ItemDetail({
     <article
       className={
         page
-          ? 'grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10'
+          ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10'
           : 'flex flex-col gap-6'
       }
     >
