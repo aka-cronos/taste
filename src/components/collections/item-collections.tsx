@@ -38,8 +38,11 @@ export function ItemCollections({
     mutationFn: async (changed: ItemCollection) => {
       const { id: collectionId, member } = changed
       await setCollectionMembership({ data: { collectionId, itemId, member } })
+      const { queryKey } = query
+      // A refresh from before the change would overwrite it with older data.
+      await queryClient.cancelQueries({ exact: true, queryKey })
       // Before MutationCache.onSuccess refetches it, which can fail.
-      queryClient.setQueryData(query.queryKey, loaded =>
+      queryClient.setQueryData(queryKey, loaded =>
         loaded?.map(collection =>
           collection.id === collectionId ? changed : collection,
         ),

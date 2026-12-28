@@ -133,10 +133,13 @@ export function ItemEditor({
     mutationKey,
     mutationFn: async (value: typeof defaultValues) => {
       const saved = await saveItemEdits({ data: value })
+      const { queryKey } = itemQuery(initial.id, owner?.email)
+      // A refresh from before the save would overwrite it with older values.
+      await queryClient.cancelQueries({ exact: true, queryKey })
       // Before MutationCache.onSuccess refetches the item, which can fail.
       // A view that sign-out removed meanwhile stays removed.
       queryClient.setQueryData(
-        itemQuery(initial.id, owner?.email).queryKey,
+        queryKey,
         view => view && ownerItemView(saved, view.tags),
       )
     },
