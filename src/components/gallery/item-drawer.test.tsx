@@ -283,7 +283,7 @@ it('lets the owner edit and save inside the drawer', async () => {
   vi.mocked(saveItemEdits).mockImplementation(options => {
     const data = editItemSchema.parse(options?.data)
     items.a = { ...note('a', 'Alpha'), title: data.title }
-    return Promise.resolve()
+    return Promise.resolve(ownerItemFor(items.a))
   })
   await openApp({ signedIn: true })
   fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
@@ -460,6 +460,7 @@ it.each(['success', 'failure'] as const)(
     vi.mocked(saveItemEdits).mockImplementation(async () => {
       await request.promise
       items.a = { ...note('a', 'Alpha'), title: 'Updated' }
+      return ownerItemFor(items.a)
     })
     const { router } = await openBrowserApp()
     fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
@@ -775,6 +776,55 @@ describe('when loading the full item fails', () => {
     // Editing again starts from what was saved.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit item' }))
     expect(titleField(dialog).value).toBe('Updated')
+  })
+})
+
+describe('when a refetch fails on the full item page', () => {
+  it('shows the saved values after a save', async () => {
+    vi.mocked(saveItemEdits).mockImplementation(options => {
+      const { title } = editItemSchema.parse(options?.data)
+      vi.mocked(getOwnerItem).mockImplementation(offline)
+      return Promise.resolve(ownerItemFor(note('a', title)))
+    })
+    const { router } = await openApp({ signedIn: true, url: '/items/a' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Updated' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(saveItemEdits).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(router.options.context.queryClient.isMutating()).toBe(0),
+    )
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Updated' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit item' })).toBeTruthy()
+  })
+
+  it('keeps unsaved edits after a collection change', async () => {
+    vi.mocked(getItemCollections).mockResolvedValue([
+      { id: 'posters', member: true, name: 'Posters' },
+    ])
+    vi.mocked(setCollectionMembership).mockImplementation(() => {
+      vi.mocked(getOwnerItem).mockImplementation(offline)
+      return Promise.resolve()
+    })
+    const { router } = await openApp({ signedIn: true, url: '/items/a' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item' }))
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Unsaved' },
+    })
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Remove from Posters' }),
+    )
+    await waitFor(() => expect(setCollectionMembership).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(router.options.context.queryClient.isMutating()).toBe(0),
+    )
+    expect(
+      elementOf(HTMLInputElement, screen.getByLabelText('Title')).value,
+    ).toBe('Unsaved')
   })
 })
 
