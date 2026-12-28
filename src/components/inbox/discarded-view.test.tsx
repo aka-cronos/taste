@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
 import { elementOf } from '@/test/dom'
-import { renderWithRouter } from '@/test/router'
+import { hydrateWithRouter, renderWithRouter } from '@/test/router'
 import { DiscardedView } from './discarded-view'
 
 vi.mock('@/lib/items/inbox-server', () => ({ forgetDiscarded: vi.fn() }))
@@ -12,6 +12,9 @@ vi.mock('@/lib/items/inbox-server', () => ({ forgetDiscarded: vi.fn() }))
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(forgetDiscarded).mockResolvedValue(true)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 const NOTHING_DISCARDED = /Nothing discarded/u
@@ -59,6 +62,28 @@ it('lists each discarded entry with its source and date', async () => {
       .getByRole('link', { name: 'Discarded' })
       .getAttribute('aria-current'),
   ).toBe('page')
+})
+
+it("shows evening dates in the viewer's time zone after hydrating", async () => {
+  const consoleError = vi.spyOn(console, 'error')
+  const evening: DiscardEntry = {
+    discardedAt: Date.UTC(2026, 11, 25, 2),
+    id: 3,
+    sourceHost: null,
+    sourceUrl: null,
+    title: 'An evening post',
+  }
+  vi.stubEnv('TZ', 'UTC')
+  const { errors } = await hydrateWithRouter(
+    <DiscardedView count={1} entries={[evening]} />,
+    () => vi.stubEnv('TZ', 'America/Monterrey'),
+  )
+
+  expect(screen.getByText('Dec 24, 2026').getAttribute('datetime')).toBe(
+    '2026-12-25T02:00:00.000Z',
+  )
+  expect(errors).toEqual([])
+  expect(consoleError).not.toHaveBeenCalled()
 })
 
 it('forgets an entry', async () => {
