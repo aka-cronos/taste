@@ -59,7 +59,8 @@ it.each(['deleted', 'renamed'] as const)(
     const { db } = isolate
     const store = ownerItems({ bucket: fakeBucket(), db })
     const collections = ownerCollections(db)
-    const name = 'Posters\0A'
+    // The second is plain text that only looks like an escaped NUL.
+    const name = 'Posters\0A \\x00'
     const { id } = await collections.create({ description: '', name })
     const titles = {
       after: `Poster\0a${TAIL}`,
