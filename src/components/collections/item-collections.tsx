@@ -30,6 +30,7 @@ export function ItemCollections({
   itemId: string
 }) {
   const id = useId()
+  const labelId = `${id}-label`
   const anchor = useComboboxAnchor()
   const { data, isError } = useQuery(itemCollectionsQuery(email, itemId))
   const change = useMutation({
@@ -63,7 +64,9 @@ export function ItemCollections({
   const members = collections.filter(({ member }) => member)
   return (
     <Field data-invalid={change.isError}>
-      <FieldLabel htmlFor={id}>Collections</FieldLabel>
+      <FieldLabel htmlFor={id} id={labelId}>
+        Collections
+      </FieldLabel>
       <Combobox
         autoHighlight
         disabled={!data}
@@ -102,13 +105,14 @@ export function ItemCollections({
           <ComboboxChipsInput
             aria-describedby={change.isError ? `${id}-error` : undefined}
             aria-invalid={change.isError}
+            aria-labelledby={labelId}
             id={id}
             placeholder={data ? 'Add to a collection' : 'Loading…'}
           />
         </ComboboxChips>
         <ComboboxContent anchor={anchor}>
           <ComboboxEmpty>No collection with that name.</ComboboxEmpty>
-          <ComboboxList>
+          <ComboboxList aria-labelledby={labelId}>
             {(collection: ItemCollection) => (
               <ComboboxItem key={collection.id} value={collection}>
                 {collection.name}

@@ -199,7 +199,7 @@ function typeDebounced(input: HTMLElement, value: string) {
 }
 
 async function pick(name: string) {
-  const picker = screen.getByLabelText('Evidence (optional)')
+  const picker = screen.getByRole('combobox', { name: 'Evidence (optional)' })
   act(() => picker.focus())
   typeDebounced(picker, name)
   fireEvent.keyDown(picker, { key: 'ArrowDown' })
@@ -242,7 +242,9 @@ describe('with more matches than one page of the gallery', () => {
       .mock.calls.map(([options]) => inputSchema.parse(options?.data))
       .filter(({ cursor }) => cursor)
   const picker = () =>
-    screen.getByLabelText<HTMLInputElement>('Evidence (optional)')
+    screen.getByRole<HTMLInputElement>('combobox', {
+      name: 'Evidence (optional)',
+    })
   const more = () => screen.findByRole('option', { name: 'Show more' })
 
   beforeEach(() => {
