@@ -417,7 +417,7 @@ it('closes the edit form after each save and keeps the drawer open', async () =>
     stored = stored.map(item =>
       item.id === edits.id ? { ...item, ...edits } : item,
     )
-    return Promise.resolve()
+    return Promise.resolve(stored.find(item => item.id === edits.id) ?? null)
   })
   await openInbox()
   let dialog = await openItem('Alpha')

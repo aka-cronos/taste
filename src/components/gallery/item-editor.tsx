@@ -26,13 +26,16 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
+import { useOwner } from '@/lib/auth/use-owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editItemSchema } from '@/lib/items/edit-input'
+import { ownerItemView } from '@/lib/items/item-view'
 import {
   changeItemVisibility,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
+import { itemQuery } from '@/lib/queries'
 
 const textFields = [
   ['title', 'Title'],
@@ -122,12 +125,21 @@ export function ItemEditor({
   const [editing, setEditing] = useState(startEditing)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
+  const owner = useOwner()
   const queryClient = useQueryClient()
   const mutationKey = ['owner', 'item-actions', initial.id] as const
   const { status, ...defaultValues } = initial
   const save = useMutation({
     mutationKey,
-    mutationFn: (value: typeof defaultValues) => saveItemEdits({ data: value }),
+    mutationFn: async (value: typeof defaultValues) => {
+      const saved = await saveItemEdits({ data: value })
+      // Before MutationCache.onSuccess refetches the item, which can fail.
+      // A view that sign-out removed meanwhile stays removed.
+      queryClient.setQueryData(
+        itemQuery(initial.id, owner?.email).queryKey,
+        view => view && ownerItemView(saved, view.tags),
+      )
+    },
     onSuccess: async () => {
       setEditing(false)
       toast.success('Item updated.')

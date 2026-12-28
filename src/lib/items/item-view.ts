@@ -1,7 +1,7 @@
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editorValues } from '@/lib/items/edit-input'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
-import type { GalleryItem } from '@/lib/items/model'
+import type { GalleryItem, OwnerItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
 
 /** What the item page and the item drawer show for one item. */
@@ -13,6 +13,21 @@ export interface ItemView {
   published: boolean
   /** Tag suggestions for the editor: every tag in use. */
   tags: string[]
+}
+
+/** What the owner sees of an item; null when there is none. */
+export function ownerItemView(
+  item: OwnerItem | null,
+  tags: string[],
+): ItemView | null {
+  return item
+    ? {
+        editor: editorValues(item),
+        item,
+        published: item.status === 'published',
+        tags,
+      }
+    : null
 }
 
 /**
@@ -33,12 +48,5 @@ export async function loadItemView(
     getOwnerItem({ data: { id }, signal }),
     getOwnerTags({ signal }),
   ])
-  return item
-    ? {
-        editor: editorValues(item),
-        item,
-        published: item.status === 'published',
-        tags,
-      }
-    : null
+  return ownerItemView(item, tags)
 }
