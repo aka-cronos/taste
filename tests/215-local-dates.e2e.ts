@@ -98,9 +98,9 @@ describe('Local dates in Settings and Discarded', { session: 'owner' }, () => {
       await app.open('/settings')
 
       const row = `li:has(button[aria-label="Disconnect ${agentName}"])`
-      await expect(browser.locator(`${row} ${timeSelector}`)).toHaveText(
-        localDay,
-      )
+      const selector = `${row} ${timeSelector}`
+      await waitForHydration(browser, selector)
+      await expect(browser.locator(selector)).toHaveText(localDay)
     },
   )
 
@@ -110,9 +110,9 @@ describe('Local dates in Settings and Discarded', { session: 'owner' }, () => {
       await app.open('/inbox/discarded')
 
       const row = `li:has(button[aria-label="Forget ${discardedTitle}"])`
-      await expect(browser.locator(`${row} ${timeSelector}`)).toHaveText(
-        localDay,
-      )
+      const selector = `${row} ${timeSelector}`
+      await waitForHydration(browser, selector)
+      await expect(browser.locator(selector)).toHaveText(localDay)
     },
   )
 
