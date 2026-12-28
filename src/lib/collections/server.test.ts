@@ -88,6 +88,11 @@ describe('the owner', () => {
     expect(
       await listCollectionItems({ data: { id, tags: ['b'] } }),
     ).toMatchObject({ items: [] })
+    expect(
+      await listCollectionItems({
+        data: { cursor: `1.${'x'.repeat(511)}`, id },
+      }),
+    ).toMatchObject({ items: [{ id: item.id }] })
     await deleteCollection({ data: { id } })
     expect(await getCollections()).toEqual([])
     expect(await items.get(item.id)).toEqual(item)

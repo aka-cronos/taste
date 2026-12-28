@@ -89,7 +89,7 @@ export function createTools(
               .max(2000)
               .optional()
               .describe(
-                'Full-text query over title, description, note and tags.',
+                'Full-text query over title, description, note and tags. Items must have every word (AND); only the first 20 different words count.',
               ),
             status: z
               .enum(['inbox', 'published'])

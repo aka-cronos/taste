@@ -163,6 +163,25 @@ describe('item server function wiring', () => {
     expect((await listGallery({ data: { cursor } })).items).toEqual([])
   })
 
+  it('drops the tags over the limit before it reads', async () => {
+    const tags = Array.from({ length: 21 }, (_, index) => `tag-${index}`)
+    const { item } = await add({
+      note: 'Has the first 20',
+      tags: tags.slice(0, 20).join(','),
+      type: 'note',
+    })
+    expect(ids((await listGallery({ data: { tags } })).items)).toEqual([
+      item.id,
+    ])
+  })
+
+  it.each([false, true])(
+    'finds nothing under an id no item can have, owner: %s',
+    async signedIn => {
+      expect(await loadItemView('x'.repeat(201), signedIn)).toBeNull()
+    },
+  )
+
   it.each([
     ['empty', { id: '' }],
     ['too long', { id: 'x'.repeat(201) }],

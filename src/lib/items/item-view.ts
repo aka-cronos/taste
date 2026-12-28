@@ -1,5 +1,5 @@
 import type { ItemEditorData } from '@/lib/items/edit-input'
-import { editorValues } from '@/lib/items/edit-input'
+import { editorValues, itemIdSchema } from '@/lib/items/edit-input'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import type { GalleryItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
@@ -24,6 +24,10 @@ export async function loadItemView(
   signedIn: boolean,
   signal?: AbortSignal,
 ): Promise<ItemView | null> {
+  // The id comes from the URL: one that no item can have is a missing item.
+  if (!itemIdSchema.safeParse({ id }).success) {
+    return null
+  }
   if (!signedIn) {
     // Visitors only ever get published items.
     const item = await getGalleryItem({ data: { id }, signal })

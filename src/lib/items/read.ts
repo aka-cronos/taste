@@ -10,7 +10,7 @@ import type {
 } from '@/lib/items/model'
 import { creditFor, mediaKind, mediaUrl, safeHttpUrl } from '@/lib/items/model'
 import type { GalleryFilters } from '@/lib/items/search'
-import { normalizeGalleryFilters } from '@/lib/items/search'
+import { itemFiltersSchema } from '@/lib/items/search'
 import { sha256Hex } from '@/lib/sha256'
 
 /**
@@ -26,6 +26,9 @@ const DEFAULT_PAGE_SIZE = 48
 const MAX_PAGE_SIZE = 100
 /** Cursors travel in GET URLs, so they carry only the start of a long key. */
 const CURSOR_KEY_LENGTH = 100
+/** More than `encodeCursor` ever writes. */
+const MAX_CURSOR_LENGTH = 512
+const MAX_SEARCH_WORDS = 20
 
 export type ItemListInput = GalleryFilters & {
   cursor?: string
@@ -194,13 +197,32 @@ export interface Condition {
   values: (string | number)[]
 }
 
+/**
+ * The first different words of a search. FTS5 ignores case too, so repeating a
+ * word in another case adds work and no meaning. Accents stay: FTS5 ignores
+ * them only in some scripts.
+ */
+function searchWords(q: string) {
+  const words = new Map<string, string>()
+  for (const [word] of q.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const key = word.toLowerCase()
+    if (!words.has(key)) {
+      words.set(key, word)
+    }
+    if (words.size === MAX_SEARCH_WORDS) {
+      break
+    }
+  }
+  return [...words.values()]
+}
+
 /** Predicates for the gallery filters, over the item alias `i`. */
 function filterConditions(input: GalleryFilters): Condition[] {
-  const { q, tags, type } = normalizeGalleryFilters(input)
+  const { q, tags, type } = itemFiltersSchema.parse(input)
   const conditions: Condition[] = []
   if (q) {
     // Treat input as words, never as FTS operators or column selectors.
-    const words = q.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []
+    const words = searchWords(q)
     conditions.push(
       words.length
         ? {
@@ -260,6 +282,9 @@ function decodeCursor(
   cursor: string,
   { keyType }: ItemOrder,
 ): DecodedCursor | null {
+  if (cursor.length > MAX_CURSOR_LENGTH) {
+    return null
+  }
   const dot = cursor.lastIndexOf('.')
   const id = cursor.slice(dot + 1)
   const text = cursor.slice(0, dot)

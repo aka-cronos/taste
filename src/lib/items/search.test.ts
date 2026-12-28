@@ -93,8 +93,8 @@ describe('gallery search', () => {
     expect(await ids({ tags: ['missing'] })).toEqual([])
   })
 
-  it('filters by as many tags as the limit allows, matching all of them', async () => {
-    const tags = numbered('tag-', 20)
+  it('filters by many tags in one statement within the D1 parameter cap', async () => {
+    const tags = Array.from({ length: 120 }, (_, i) => `tag-${i}`)
     const all = await add({ tags })
     await add({ tags: tags.slice(1) })
     expect(await ids({ tags })).toEqual(idsOf(all))
