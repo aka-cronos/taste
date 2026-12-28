@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId } from 'react'
 import {
@@ -31,12 +31,23 @@ export function ItemCollections({
 }) {
   const id = useId()
   const anchor = useComboboxAnchor()
-  const { data, isError } = useQuery(itemCollectionsQuery(email, itemId))
+  const queryClient = useQueryClient()
+  const query = itemCollectionsQuery(email, itemId)
+  const { data, isError } = useQuery(query)
   const change = useMutation({
-    mutationFn: ({ id: collectionId, member }: ItemCollection) =>
-      setCollectionMembership({ data: { collectionId, itemId, member } }),
+    mutationFn: async (changed: ItemCollection) => {
+      const { id: collectionId, member } = changed
+      await setCollectionMembership({ data: { collectionId, itemId, member } })
+      // Before MutationCache.onSuccess refetches it, which can fail.
+      queryClient.setQueryData(query.queryKey, loaded =>
+        loaded?.map(collection =>
+          collection.id === collectionId ? changed : collection,
+        ),
+      )
+    },
   })
-  if (isError) {
+  // A failed refetch keeps the loaded collections.
+  if (isError && !data) {
     return (
       <p className='text-destructive text-sm' role='alert'>
         Could not load the collections. Please try again.
