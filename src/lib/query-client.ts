@@ -1,3 +1,4 @@
+import type { MutationKey } from '@tanstack/react-query'
 import {
   MutationCache,
   matchMutation,
@@ -65,6 +66,24 @@ export function endSession(
   return router?.invalidate({ sync: true }).catch(() => undefined)
 }
 
+/** Mutations the server has answered, whose refresh may still be running. */
+const answered = new WeakSet<object>()
+
+/**
+ * Whether the server still has to answer a mutation under `mutationKey`.
+ * `isMutating` also counts the refresh that follows, when the change is
+ * already stored and there is nothing left to protect.
+ */
+export function isRequestPending(
+  client: QueryClient,
+  mutationKey: MutationKey,
+) {
+  return client
+    .getMutationCache()
+    .findAll({ mutationKey, status: 'pending' })
+    .some(mutation => !answered.has(mutation))
+}
+
 export function createQueryClient(getRouter?: () => SessionRouter) {
   let client: QueryClient
   let previousOwner: string | null | undefined
@@ -80,6 +99,7 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
     mutationCache: new MutationCache({
       onError,
       onSuccess: async (data, _variables, _onMutateResult, mutation) => {
+        answered.add(mutation)
         if (data && typeof data === 'object' && 'fieldErrors' in data) {
           return
         }

@@ -609,8 +609,8 @@ it.each(['/items/item?edit=true', '/items/item'])(
     fill('Title', 'Saved')
     press('Save changes')
     expect(await screen.findByRole('heading', { name: 'Saved' })).toBeTruthy()
-    expect(router.state.location.href).toBe(url)
     expect(queryClientOf(router).isMutating()).toBe(1)
+    expect(screen.queryByLabelText('Title')).toBeNull()
 
     await act(async () => release())
     await waitFor(() => expect(queryClientOf(router).isMutating()).toBe(0))

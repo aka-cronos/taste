@@ -36,6 +36,7 @@ import {
   saveItemEdits,
 } from '@/lib/items/manage-server'
 import { itemQuery } from '@/lib/queries'
+import { isRequestPending } from '@/lib/query-client'
 
 const textFields = [
   ['title', 'Title'],
@@ -142,8 +143,8 @@ export function ItemEditor({
         queryKey,
         view => view && ownerItemView(saved, view.tags),
       )
-    },
-    onSuccess: async () => {
+      // Also before the refetch: the owner can leave while it runs, and
+      // finishing the edit after that would bring them back.
       setEditing(false)
       toast.success('Item updated.')
       await onEditingEnd?.()
@@ -234,8 +235,11 @@ export function ItemEditor({
     form.reset(defaultValues)
     base.current = initial
   }
+  // The form keeps submitting while the app refreshes after a save, but
+  // `editing` ends once the edits are stored.
   const isBusy = () =>
-    queryClient.isMutating({ mutationKey }) > 0 || form.state.isSubmitting
+    isRequestPending(queryClient, mutationKey) ||
+    (editing && form.state.isSubmitting)
   const guard = useDiscardGuard({
     isBusy,
     isDirty: () => editing && form.state.isDirty,

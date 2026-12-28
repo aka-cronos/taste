@@ -1025,8 +1025,6 @@ describe('while the refresh after a stored change is still running', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitForNoDrawer()
-    expect(queryClient.isMutating()).toBe(1)
-
     await act(() => refresh.resolve())
     await waitFor(() => expect(queryClient.isMutating()).toBe(0))
     expect(router.state.location.search).toEqual({})
@@ -1105,10 +1103,10 @@ describe('while the refresh after a stored change is still running', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByRole('heading', { name: 'Updated' })).toBeTruthy()
     await waitFor(() => expect(router.state.location.search).toEqual({}))
+    expect(queryClient.isMutating()).toBe(1)
 
     fireEvent.click(screen.getByRole('link', { name: 'Gallery' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-    expect(queryClient.isMutating()).toBe(1)
     await act(() => refresh.resolve())
     await waitFor(() => expect(queryClient.isMutating()).toBe(0))
     expect(router.state.location.pathname).toBe('/')
