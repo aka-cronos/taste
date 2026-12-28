@@ -192,14 +192,16 @@ async function fetchPageMetadata(
   sourceUrl: string,
   fetchUrl: PublicFetcher,
 ): Promise<LinkMetadata> {
-  const page = await fetchUrl(sourceUrl, MAX_PAGE_BYTES)
+  const page = await fetchUrl(sourceUrl, MAX_PAGE_BYTES, 'truncate')
   if (
     page.contentType !== 'text/html' &&
     page.contentType !== 'application/xhtml+xml'
   ) {
     throw new Error('The URL must point to a web page.')
   }
-  const metadata = parseHtmlMetadata(new TextDecoder().decode(page.bytes))
+  // `stream` drops a character cut by the limit instead of decoding it as `�`.
+  const html = new TextDecoder().decode(page.bytes, { stream: true })
+  const metadata = parseHtmlMetadata(html)
   return {
     coverUrl: resolveCoverUrl(metadata.cover, sourceUrl),
     description: metadata.description,

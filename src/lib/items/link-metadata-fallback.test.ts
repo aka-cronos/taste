@@ -2,6 +2,7 @@ import { resolve4, resolve6 } from 'node:dns/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchPublicUrl, MAX_PAGE_BYTES } from '@/lib/items/fetch-url'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
+import { MAX_IMAGE_BYTES } from '@/lib/items/intake-schema'
 import { fetchLinkMetadata } from '@/lib/items/link-metadata'
 import { publicItems } from '@/lib/items/store'
 import { createTestD1 } from '@/test/d1'
@@ -123,6 +124,23 @@ it('saves a page over the limit with the metadata found before it', async () => 
   })
   expect(bucket.objects.get(`items/${saved.item.id}`)).toEqual(jpeg)
   expect(fetcher.mock.calls[1]?.[0]).toBe('https://example.com/cover.jpg')
+})
+
+it('saves the link without a cover over the image limit', async () => {
+  const image = new Uint8Array(MAX_IMAGE_BYTES + 1)
+  image.set([255, 216, 255])
+  fetcher
+    .mockResolvedValueOnce(
+      page(
+        '<title>Big cover</title><meta property="og:image" content="/cover.jpg">',
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(image, { headers: { 'content-type': 'image/jpeg' } }),
+    )
+  const { bucket, saved } = await saveLink(sourceUrl)
+  expect(saved.item).toMatchObject({ image: null, title: 'Big cover' })
+  expect(bucket.put).not.toHaveBeenCalled()
 })
 
 it('drops a character split by the page limit', async () => {

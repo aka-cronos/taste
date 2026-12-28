@@ -65,7 +65,14 @@ export function publicUrl(value: string) {
   return url
 }
 
-export async function readLimited(response: Response, limit: number) {
+/** What to do with a body over the limit: refuse it, or keep its first bytes. */
+export type Overflow = 'reject' | 'truncate'
+
+export async function readLimited(
+  response: Response,
+  limit: number,
+  overflow: Overflow = 'reject',
+) {
   const reader = response.body?.getReader()
   if (!reader) {
     return new Uint8Array()
@@ -75,16 +82,22 @@ export async function readLimited(response: Response, limit: number) {
   try {
     let read = await reader.read()
     while (!read.done) {
-      length += read.value.byteLength
-      if (length > limit) {
+      const room = limit - length
+      if (overflow === 'reject' && read.value.byteLength > room) {
         throw new TooLargeError('The file or page is too large.')
       }
-      chunks.push(read.value)
+      const chunk = read.value.subarray(0, room)
+      chunks.push(chunk)
+      length += chunk.byteLength
+      if (overflow === 'truncate' && length === limit) {
+        break
+      }
       // biome-ignore lint/performance/noAwaitInLoops: read the bounded stream sequentially
       read = await reader.read()
     }
   } finally {
-    await reader.cancel()
+    // A failed cancel must not replace the bytes or the error of the read.
+    await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
   const bytes = new Uint8Array(length)
@@ -104,11 +117,13 @@ export interface FetchedResource {
 export type PublicFetcher = (
   url: string,
   limit: number,
+  overflow?: Overflow,
 ) => Promise<FetchedResource>
 
 export async function fetchPublicUrl(
   value: string,
   limit: number,
+  overflow?: Overflow,
 ): Promise<FetchedResource> {
   const url = publicUrl(value)
   const host = url.hostname.replace(IP_BRACKETS, '')
@@ -139,7 +154,7 @@ export async function fetchPublicUrl(
         : `The URL could not be fetched (HTTP ${response.status}).`,
     )
   }
-  const bytes = await readLimited(response, limit)
+  const bytes = await readLimited(response, limit, overflow)
   return {
     bytes,
     contentType:
