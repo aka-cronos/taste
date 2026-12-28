@@ -28,10 +28,10 @@ export interface McpAccess {
 }
 
 /** An authorized request, whose approval may be withdrawn before it runs. */
-export interface CheckedMcpAccess extends McpAccess {
+export interface CheckedMcpAccess {
   /**
-   * Checks the owner, the client and the approval again as they are now. It
-   * keeps the verified credential: a DPoP proof is accepted only once.
+   * What the call may do now: checks the owner, the client and the approval
+   * again. It keeps the verified credential: a DPoP proof is accepted only once.
    */
   recheck: () => Promise<McpAccess | Response>
 }
@@ -50,7 +50,7 @@ interface Credential {
 }
 
 /**
- * Checks who may use the MCP server: the owner's access, or the ready 401 or
+ * Checks who may use the MCP server: the owner's request, or the ready 401 or
  * 403 response. A credential adapter verifies the request; every check after
  * it is the same for all credentials.
  */
@@ -108,7 +108,7 @@ export function createMcpAccess({
       return access
     }
     await agentUsage(db).record(credential.consentId, now())
-    return { ...access, recheck }
+    return { recheck }
   }
 }
 

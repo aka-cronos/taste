@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { listTools, ORIGIN, rpc, setup, tokenFor } from '@/test/mcp'
 
+type State = Awaited<ReturnType<typeof setup>>
+
+/** What the approval allows once a call is about to run. */
+async function currentAccess(state: State, token: string) {
+  const access = await state.mcpAccess(rpc(token, 'tools/list'))
+  return access instanceof Response ? access : access.recheck()
+}
+
 describe('mcpAccess', () => {
   it.each([
     [false, false],
@@ -10,11 +18,7 @@ describe('mcpAccess', () => {
     async (write, canWrite) => {
       const state = await setup(ORIGIN, 'direct', write)
       const { access_token } = await tokenFor(state)
-      expect(
-        await state.mcpAccess(rpc(access_token, 'tools/list')),
-      ).toMatchObject({
-        canWrite,
-      })
+      expect(await currentAccess(state, access_token)).toEqual({ canWrite })
     },
   )
 
@@ -26,9 +30,7 @@ describe('mcpAccess', () => {
         .prepare('UPDATE oauthConsent SET scopes = ?')
         .run(JSON.stringify(scopes))
     consentTo(['mcp:read'])
-    expect(
-      await state.mcpAccess(rpc(access_token, 'tools/list')),
-    ).toMatchObject({
+    expect(await currentAccess(state, access_token)).toEqual({
       canWrite: false,
     })
     consentTo(['offline_access'])
