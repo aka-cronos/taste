@@ -1,25 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { WebApp } from '@e2e-dev/web'
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { z } from 'zod'
 import { waitForHydration } from './support/hydration'
-import { executeLocalSql } from './support/local-sql'
-import { seedItems } from './support/seed-items'
-
-const removePrefix = (app: WebApp, prefix: string) =>
-  executeLocalSql(
-    app,
-    `DELETE FROM items WHERE id GLOB '${prefix}*';
-    DELETE FROM tags WHERE normalized_name GLOB '${prefix}*';`,
-  )
-
-const tagItem = (app: WebApp, itemId: string, tag: string) =>
-  executeLocalSql(
-    app,
-    `INSERT INTO tags (name, normalized_name) VALUES ('${tag}', '${tag}');
-    INSERT INTO item_tags (item_id, tag_id) SELECT '${itemId}', id FROM tags WHERE normalized_name = '${tag}';`,
-  )
+import { removePrefix, seedItems, tagItem } from './support/seed-items'
 
 describe('Public gallery input bounds (#221)', () => {
   test('bounds oversized gallery search q to 200 characters while keeping URL navigation resilient', async ({
