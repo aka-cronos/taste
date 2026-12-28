@@ -5,14 +5,12 @@ import {
 } from '@tanstack/react-query'
 import { LogOutIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { useSettingsPanel } from '@/components/settings/settings-panel'
 import { Button } from '@/components/ui/button'
 import { authClient } from '@/lib/auth/client'
 import { signOutMutationKey } from '@/lib/query-client'
 
 function SignOut() {
   const queryClient = useQueryClient()
-  const { close } = useSettingsPanel()
   const mutationKey = signOutMutationKey
   // Counted in the cache, so it holds after closing and reopening Settings.
   const isSigningOut = useIsMutating({ mutationKey }) > 0
@@ -22,9 +20,6 @@ function SignOut() {
       await authClient.signOut({ fetchOptions: { throw: true } })
     },
     onError: () => toast.error('Could not sign out. Please try again.'),
-    // Runs once the session has ended, even though that unmounts this button.
-    // The drawer went with the owner; take its URL away too.
-    onSuccess: () => close({ replace: true }),
   })
   return (
     <Button

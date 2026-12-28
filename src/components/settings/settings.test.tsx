@@ -11,9 +11,11 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
+import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
+import { bootstrapKey } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
@@ -67,6 +69,21 @@ const connected: ConnectedAgent = {
   name: 'Codex',
 }
 
+const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
+const note: GalleryItem = {
+  credit: null,
+  description: 'On restraint',
+  id: 'nte',
+  image: null,
+  media: [],
+  note: 'Fewer colors, more contrast.',
+  publishedAt: 1,
+  sourceUrl: null,
+  tags: [],
+  title: 'Restraint',
+  type: 'note',
+}
+
 let agents: ConnectedAgent[]
 let history: RouterHistory | undefined
 
@@ -107,9 +124,7 @@ function holdSignOut() {
 
 async function openApp(url = '/', signedIn = true) {
   stubBootstrap({
-    owner: signedIn
-      ? { email: 'owner@example.com', image: null, name: 'Owner' }
-      : null,
+    owner: signedIn ? owner : null,
   })
   window.history.replaceState(null, '', url)
   history = createBrowserHistory()
@@ -273,6 +288,40 @@ describe('Settings', () => {
     })
     expect(window.location.pathname).toBe('/settings')
   })
+
+  it.each([
+    { name: 'closes for a visitor', owner: null, settings: {} },
+    {
+      name: 'stays open for an owner who signed in elsewhere',
+      owner,
+      settings: { settings: true },
+    },
+  ])(
+    '$name, over an item already on screen',
+    async ({ owner: current, settings }) => {
+      vi.mocked(listGallery).mockResolvedValue({
+        items: [note],
+        nextCursor: null,
+      })
+      const router = await openApp('/', false)
+      router.options.context.queryClient.setQueryData(
+        bootstrapKey,
+        bootstrap => bootstrap,
+        // Old enough for the next navigation to ask who is signed in.
+        { updatedAt: 1 },
+      )
+      stubBootstrap({ owner: current })
+      await act(() =>
+        router.navigate({ search: { item: note.id, settings: true }, to: '.' }),
+      )
+      await waitFor(() =>
+        expect(router.state.location.search).toEqual({
+          item: note.id,
+          ...settings,
+        }),
+      )
+    },
+  )
 
   it('leaves a Settings reopened while signing out', async () => {
     const finishSignOut = holdSignOut()

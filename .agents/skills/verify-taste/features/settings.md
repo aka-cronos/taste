@@ -5,11 +5,11 @@ Where the owner signs out, sees which agents can use `/mcp` and cuts their acces
 ## Sub-features
 
 - Drawer over any page (`?settings=true`, masked to `/settings`) and the full page at `/settings`, with the same content.
-- Account: the signed-in email and `Sign out`, the app's only one. From the drawer it returns to the page under it; from `/settings` it lands on `Page not found`.
+- Account: the signed-in email and `Sign out`, the app's only one. From `/settings` it lands on `Page not found`.
 - Feedback: `Report on GitHub` and `Message on X`, each in a new tab, the same on every install.
 - MCP URL with `Copy MCP URL`, and setup steps for Claude, ChatGPT and Codex.
 - One row per OAuth consent: client name (or client ID), `Pending` or `Connected`, approved date, last used date, and `Disconnect <name>` behind a confirmation.
-- Signed-out protection: `/settings` renders `Page not found`, and `?settings=true` opens nothing.
+- Signed-out protection: `/settings` renders `Page not found`, and `?settings=true` redirects to the page under it. A session that ends with the drawer open, by `Sign out` or a `401`, goes back to that page's URL the same way.
 
 ## How to get to it (user POV)
 
