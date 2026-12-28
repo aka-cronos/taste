@@ -1,3 +1,5 @@
+import type { RouterHistory } from '@tanstack/react-router'
+import { createBrowserHistory } from '@tanstack/react-router'
 import {
   act,
   cleanup,
@@ -6,7 +8,15 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { LazyAddItemDrawer } from '@/components/gallery/add-item'
 import type { Owner } from '@/lib/auth/owner'
 import {
@@ -91,9 +101,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function openGallery() {
+async function openGallery(history?: RouterHistory) {
   stubBootstrap({ owner })
   const { router } = await renderAppRoute({
+    history,
     root: {
       beforeLoad: RootRoute.options.beforeLoad,
       component: RootRoute.options.component,
@@ -194,6 +205,27 @@ it('forgets what was pasted when the owner goes Back instead of answering', asyn
   await paste(LINK)
   await screen.findByRole('alertdialog', { name: 'Discard changes?' })
   await act(() => router.history.back())
+  expectEmpty(await pressAddItem())
+})
+
+it('forgets what was pasted when the owner discards to go Back in the browser', async () => {
+  window.history.replaceState(null, '', '/')
+  const history = createBrowserHistory()
+  onTestFinished(() => history.destroy())
+  const router = await openGallery(history)
+  await editAlpha()
+  await paste(LINK)
+  await screen.findByRole('alertdialog', { name: 'Discard changes?' })
+  // The browser moves first; the router then puts it back and asks again.
+  const moved = new Promise(resolve => {
+    window.addEventListener('popstate', resolve, { once: true })
+  })
+  await act(async () => {
+    history.back()
+    await moved
+  })
+  await answer('Discard')
+  await waitFor(() => expect(router.state.location.search).toEqual({}))
   expectEmpty(await pressAddItem())
 })
 
