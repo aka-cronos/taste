@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
 import {
   act,
@@ -125,7 +126,11 @@ beforeEach(() => {
     return Promise.resolve(ids.length)
   })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  focusManager.setFocused(undefined)
+  vi.useRealTimers()
+})
 
 interface InboxLocation {
   history?: RouterHistory
@@ -157,9 +162,21 @@ function drawer(name: string) {
   return screen.findByRole('dialog', { name })
 }
 
+/** An item's drawer once it has the owner's tools. */
+async function loadedDrawer(name: string) {
+  const dialog = within(await drawer(name))
+  await dialog.findByRole('button', { name: 'Publish item' })
+  return dialog
+}
+
 async function openItem(name: string) {
   fireEvent.click(screen.getByRole('link', { name }))
-  return within(await drawer(name))
+  return await loadedDrawer(name)
+}
+
+/** Lets everything the page has loaded so far get older than 30 seconds. */
+function growStale() {
+  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
 }
 
 async function waitForNoDrawer() {
@@ -248,7 +265,7 @@ it('counts the files of an item and previews them all from its thumbnail', async
     within(files).getByRole('button', { name: 'Pause Alpha' }),
   ).toBeTruthy()
   expect(
-    within(dialog).getByRole('button', { name: 'Publish item' }),
+    await within(dialog).findByRole('button', { name: 'Publish item' }),
   ).toBeTruthy()
 })
 
@@ -307,7 +324,7 @@ it('publishes from the drawer and advances through the inbox, closing after the 
   select('Gamma')
   let dialog = await openItem('Beta')
   fireEvent.click(dialog.getByRole('button', { name: 'Publish item' }))
-  dialog = within(await drawer('Gamma'))
+  dialog = await loadedDrawer('Gamma')
   expect(publishInbox).toHaveBeenCalledWith({ data: { ids: ['b'] } })
   expect(toast.success).toHaveBeenLastCalledWith(
     'Published 1 item to your gallery.',
@@ -435,4 +452,30 @@ it('closes the edit form after each save and keeps the drawer open', async () =>
     ).toBeTruthy()
     expect(dialog.queryByLabelText('Title')).toBeNull()
   }
+})
+
+it('asks for a stale inbox again when the owner comes back to the page', async () => {
+  const { router } = await openInbox()
+  await act(() => router.navigate({ to: '/' }))
+  growStale()
+  await act(() => router.navigate({ to: '/inbox' }))
+  await waitFor(() => expect(getInbox).toHaveBeenCalledTimes(2))
+})
+
+it('asks for a stale inbox again when the owner comes back to the tab, with an item open or not', async () => {
+  await openInbox()
+  const comeBack = () =>
+    act(() => {
+      focusManager.setFocused(false)
+      growStale()
+      focusManager.setFocused(true)
+    })
+  comeBack()
+  await waitFor(() => expect(getInbox).toHaveBeenCalledTimes(2))
+  await openItem('Alpha')
+  const before = vi.mocked(getInbox).mock.calls.length
+  comeBack()
+  await waitFor(() =>
+    expect(vi.mocked(getInbox).mock.calls.length).toBeGreaterThan(before),
+  )
 })
