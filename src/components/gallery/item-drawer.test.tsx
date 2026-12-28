@@ -11,6 +11,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
 import { getBootstrap } from '@/lib/bootstrap'
+import {
+  getItemCollections,
+  setCollectionMembership,
+} from '@/lib/collections/server'
 import { addManualItem } from '@/lib/items/add'
 import { editItemSchema, itemIdSchema } from '@/lib/items/edit-input'
 import {
@@ -100,6 +104,7 @@ beforeEach(() => {
     Promise.resolve(itemFor(options) ?? null),
   )
   vi.mocked(getOwnerTags).mockResolvedValue([])
+  vi.mocked(getItemCollections).mockResolvedValue([])
   vi.mocked(getOwnerItem).mockImplementation(options => {
     const item = itemFor(options)
     return Promise.resolve(
@@ -177,6 +182,21 @@ async function navigatePanel(
       search,
       to: '/',
     })
+  })
+}
+
+const offline = () => Promise.reject(new Error('Offline'))
+
+type AppRouter = Awaited<ReturnType<typeof openApp>>['router']
+
+/** Refetches one of the owner's queries for item `a` and renders the result. */
+async function refetch(router: AppRouter, query: 'item' | 'item-collections') {
+  await act(async () => {
+    await router.options.context.queryClient.refetchQueries({
+      queryKey: ['owner', owner.email, query, 'a'],
+    })
+    // Query observers are told on a timer.
+    await new Promise(resolve => setTimeout(resolve))
   })
 }
 
@@ -667,13 +687,7 @@ describe('from the card', () => {
 })
 
 describe('when loading the full item fails', () => {
-  const offline = () => Promise.reject(new Error('Offline'))
-  const refetchItem = (router: Awaited<ReturnType<typeof openApp>>['router']) =>
-    act(() =>
-      router.options.context.queryClient.refetchQueries({
-        queryKey: ['owner', owner.email, 'item', 'a'],
-      }),
-    )
+  const refetchItem = (router: AppRouter) => refetch(router, 'item')
   const titleField = (dialog: HTMLElement) =>
     elementOf(HTMLInputElement, within(dialog).getByLabelText('Title'))
 
@@ -761,6 +775,61 @@ describe('when loading the full item fails', () => {
     // Editing again starts from what was saved.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit item' }))
     expect(titleField(dialog).value).toBe('Updated')
+  })
+})
+
+describe('when loading an item’s collections fails', () => {
+  const loadError = 'Could not load the collections. Please try again.'
+
+  it('keeps the loaded field through a failed refetch', async () => {
+    vi.mocked(getItemCollections).mockResolvedValue([
+      { id: 'posters', member: true, name: 'Posters' },
+    ])
+    const { router } = await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    expect(await within(dialog).findByText('Posters')).toBeTruthy()
+    vi.mocked(getItemCollections).mockImplementation(offline)
+    await refetch(router, 'item-collections')
+    expect(getItemCollections).toHaveBeenCalledTimes(2)
+    expect(within(dialog).getByText('Posters')).toBeTruthy()
+    expect(within(dialog).queryByText(loadError)).toBeNull()
+  })
+
+  it('shows a saved change when the refetch after it fails', async () => {
+    vi.mocked(getItemCollections).mockResolvedValue([
+      { id: 'posters', member: true, name: 'Posters' },
+    ])
+    vi.mocked(setCollectionMembership).mockImplementation(() => {
+      vi.mocked(getItemCollections).mockImplementation(offline)
+      return Promise.resolve()
+    })
+    const { router } = await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    fireEvent.click(
+      await within(dialog).findByRole('button', {
+        name: 'Remove from Posters',
+      }),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(getItemCollections).mock.calls.length).toBeGreaterThan(
+        1,
+      ),
+    )
+    await waitFor(() =>
+      expect(router.options.context.queryClient.isMutating()).toBe(0),
+    )
+    expect(within(dialog).getByLabelText('Collections')).toBeTruthy()
+    expect(within(dialog).queryByText('Posters')).toBeNull()
+  })
+
+  it('says so when they never loaded', async () => {
+    vi.mocked(getItemCollections).mockImplementation(offline)
+    await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    expect(await within(dialog).findByText(loadError)).toBeTruthy()
   })
 })
 
