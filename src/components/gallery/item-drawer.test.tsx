@@ -666,6 +666,104 @@ describe('from the card', () => {
   })
 })
 
+describe('when loading the full item fails', () => {
+  const offline = () => Promise.reject(new Error('Offline'))
+  const refetchItem = (router: Awaited<ReturnType<typeof openApp>>['router']) =>
+    act(() =>
+      router.options.context.queryClient.refetchQueries({
+        queryKey: ['owner', owner.email, 'item', 'a'],
+      }),
+    )
+  const titleField = (dialog: HTMLElement) =>
+    elementOf(HTMLInputElement, within(dialog).getByLabelText('Title'))
+
+  it('keeps unsaved edits through a failed refetch and the next good one', async () => {
+    const { router } = await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Edit item' }),
+    )
+    const field = titleField(dialog)
+    fireEvent.change(field, { target: { value: 'Unsaved' } })
+
+    vi.mocked(getOwnerItem).mockImplementationOnce(offline)
+    await refetchItem(router)
+    expect(getOwnerItem).toHaveBeenCalledTimes(2)
+    expect(await drawer('Alpha')).toBe(dialog)
+    expect(titleField(dialog)).toBe(field)
+    expect(field.value).toBe('Unsaved')
+
+    items.a = { ...note('a', 'Alpha'), description: 'Changed elsewhere' }
+    await refetchItem(router)
+    expect(
+      await within(dialog).findByDisplayValue('Changed elsewhere'),
+    ).toBeTruthy()
+    expect(titleField(dialog)).toBe(field)
+    expect(field.value).toBe('Unsaved')
+  })
+
+  it('says so when only the card’s data was there', async () => {
+    const request = deferred()
+    vi.mocked(getOwnerItem).mockImplementation(async () => {
+      await request.promise
+      return null
+    })
+    await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    await drawer('Alpha')
+    await act(() => request.reject(new Error('Offline')))
+    const dialog = await drawer('Could not load the item')
+    expect(within(dialog).getByText('Please try again.')).toBeTruthy()
+    expect(within(dialog).queryByText('Alpha description')).toBeNull()
+  })
+
+  it('says so when nothing was there', async () => {
+    vi.mocked(getOwnerItem).mockImplementation(offline)
+    const { router } = await openApp({ signedIn: true })
+    await navigatePanel(router, { item: 'unlisted' })
+    const dialog = await drawer('Could not load the item')
+    expect(within(dialog).queryByText('Loading…')).toBeNull()
+  })
+
+  it('shows the saved values when the refetch after a save fails', async () => {
+    vi.mocked(saveItemEdits).mockImplementation(options => {
+      const { id, ...changes } = editItemSchema.parse(options?.data)
+      vi.mocked(getOwnerItem).mockImplementation(offline)
+      return Promise.resolve(
+        ownerItemFor(
+          { ...note(id, changes.title), ...changes },
+          {
+            creditAuthor: changes.creditAuthor || null,
+            creditUrl: changes.creditUrl || null,
+          },
+        ),
+      )
+    })
+    await openApp({ signedIn: true })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = await drawer('Alpha')
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Edit item' }),
+    )
+    fireEvent.change(titleField(dialog), { target: { value: 'Updated' } })
+    fireEvent.change(within(dialog).getByLabelText('Description'), {
+      target: { value: 'Updated description' },
+    })
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save changes' }),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(getOwnerItem).mock.calls.length).toBeGreaterThan(1),
+    )
+    expect(await drawer('Updated')).toBe(dialog)
+    expect(within(dialog).getByText('Updated description')).toBeTruthy()
+    // Editing again starts from what was saved.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit item' }))
+    expect(titleField(dialog).value).toBe('Updated')
+  })
+})
+
 describe('Share', () => {
   const share = vi.fn<(data: ShareData) => Promise<void>>()
   const writeText = vi.fn<(text: string) => Promise<void>>()
