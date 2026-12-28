@@ -217,6 +217,74 @@ describe('when a refetch fails on the full item page', () => {
   })
 })
 
+/** Each visibility change from the item's controls, and what it leads to. */
+const visibilityChanges = [
+  {
+    action: 'Move to inbox',
+    before: 'Published · visible to everyone',
+    next: 'Publish item',
+    result: 'Inbox · only you can see this',
+  },
+  {
+    action: 'Publish item',
+    before: 'Inbox · only you can see this',
+    next: 'Move to inbox',
+    result: 'Published · visible to everyone',
+  },
+]
+
+/** Puts item `a` where `action` applies, and stores the change it makes. */
+function storeVisibility(action: string, change = () => Promise.resolve()) {
+  if (action === 'Publish item') {
+    inbox.add('a')
+  }
+  vi.mocked(changeItemVisibility).mockImplementation(async () => {
+    await change()
+    inbox.add('a')
+  })
+  vi.mocked(publishInbox).mockImplementation(async () => {
+    await change()
+    inbox.delete('a')
+    return 1
+  })
+}
+
+describe('when the refetch after a visibility change fails', () => {
+  it.each(
+    visibilityChanges.flatMap(change => [
+      { ...change, place: 'the drawer', url: '/?item=a' },
+      { ...change, place: 'the full item page', url: '/items/a' },
+    ]),
+  )(
+    'shows the result of "$action" in $place',
+    async ({ action, before, next, result, url }) => {
+      storeVisibility(action, () => {
+        vi.mocked(getOwnerItem).mockImplementation(offline)
+        return Promise.resolve()
+      })
+      const { router } = await openApp({ signedIn: true, url })
+      expect(await screen.findByText(before)).toBeTruthy()
+      const loads = vi.mocked(getOwnerItem).mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: action }))
+      await waitFor(() =>
+        expect(vi.mocked(getOwnerItem).mock.calls.length).toBeGreaterThan(
+          loads,
+        ),
+      )
+      await waitFor(() =>
+        expect(router.options.context.queryClient.isMutating()).toBe(0),
+      )
+      expect(screen.getByText(result)).toBeTruthy()
+      expect(screen.queryByText(before)).toBeNull()
+      expect(screen.getByRole('button', { name: next })).toBeTruthy()
+      // Only a published item can be shared.
+      expect(
+        screen.queryAllByRole('button', { name: 'Copy link' }),
+      ).toHaveLength(action === 'Publish item' ? 1 : 0)
+    },
+  )
+})
+
 describe('when loading an item’s collections fails', () => {
   const loadError = 'Could not load the collections. Please try again.'
 
@@ -334,6 +402,41 @@ describe.each(Array.from({ length: 8 }, (_, lead) => lead))(
       expect(await drawer('Updated')).toBe(dialog)
     })
 
+    it.each(visibilityChanges)(
+      'keeps the result of "$action"',
+      async ({ action, before, result }) => {
+        const older = deferred()
+        const change = deferred()
+        storeVisibility(action, () => change.promise)
+        const { router } = await openApp({ signedIn: true, url: '/?item=a' })
+        expect(await screen.findByText(before)).toBeTruthy()
+        const loads = vi.mocked(getOwnerItem).mock.calls.length
+        vi.mocked(getOwnerItem)
+          .mockImplementation(offline)
+          .mockImplementationOnce(async () => {
+            await older.promise
+            return ownerItemFor(note('a', 'Alpha'), {
+              status: action === 'Publish item' ? 'inbox' : 'published',
+            })
+          })
+        const refreshed = refetch(router, 'item')
+        await waitFor(() =>
+          expect(getOwnerItem).toHaveBeenCalledTimes(loads + 1),
+        )
+        fireEvent.click(screen.getByRole('button', { name: action }))
+        await waitFor(() =>
+          expect(router.options.context.queryClient.isMutating()).toBe(1),
+        )
+        await answerBoth(older, change, router)
+        await refreshed
+        expect(vi.mocked(getOwnerItem).mock.calls.length).toBeGreaterThan(
+          loads + 1,
+        )
+        expect(screen.getByText(result)).toBeTruthy()
+        expect(screen.queryByText(before)).toBeNull()
+      },
+    )
+
     it('keeps the changed collections', async () => {
       const older = deferred()
       const change = deferred()
@@ -418,34 +521,24 @@ describe('while the refresh after a stored change is still running', () => {
     expect(await screen.findByRole('link', { name: 'Updated' })).toBeTruthy()
   })
 
-  it.each([
-    ['Move to inbox', 'Publish item'],
-    ['Publish item', 'Move to inbox'],
-  ])('closes after "%s" once its result shows', async (action, next) => {
-    if (action === 'Publish item') {
-      inbox.add('a')
-    }
-    vi.mocked(changeItemVisibility).mockImplementation(() => {
-      inbox.add('a')
-      return Promise.resolve()
-    })
-    vi.mocked(publishInbox).mockImplementation(() => {
-      inbox.delete('a')
-      return Promise.resolve(1)
-    })
-    const { dialog, queryClient } = await openLoadedDrawer()
-    const refresh = holdRefresh()
-    fireEvent.click(within(dialog).getByRole('button', { name: action }))
-    expect(
-      await within(dialog).findByRole('button', { name: next }),
-    ).toBeTruthy()
-    expect(queryClient.isMutating()).toBe(1)
+  it.each(visibilityChanges)(
+    'closes after "$action" once its result shows',
+    async ({ action, next }) => {
+      storeVisibility(action)
+      const { dialog, queryClient } = await openLoadedDrawer()
+      const refresh = holdRefresh()
+      fireEvent.click(within(dialog).getByRole('button', { name: action }))
+      expect(
+        await within(dialog).findByRole('button', { name: next }),
+      ).toBeTruthy()
+      expect(queryClient.isMutating()).toBe(1)
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-    await waitForNoDrawer()
-    await act(() => refresh.resolve())
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
-  })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      await waitForNoDrawer()
+      await act(() => refresh.resolve())
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    },
+  )
 
   it('edits, saves and publishes the item again after reopening it', async () => {
     inbox.add('a')
@@ -526,6 +619,25 @@ describe('when the owner signs out while a change saves', () => {
       queryClient.getQueryData(['owner', owner.email, 'item', 'a']),
     ).toBeUndefined()
   })
+
+  it.each(visibilityChanges)(
+    'does not store the result of "$action" again',
+    async ({ action }) => {
+      const change = deferred()
+      storeVisibility(action, () => change.promise)
+      const { router } = await openApp({ signedIn: true, url: '/?item=a' })
+      const { queryClient } = router.options.context
+      fireEvent.click(await screen.findByRole('button', { name: action }))
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1))
+      stubBootstrap({ owner: null })
+      await act(() => endSession(queryClient, router))
+      await act(() => change.resolve())
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+      expect(
+        queryClient.getQueryData(['owner', owner.email, 'item', 'a']),
+      ).toBeUndefined()
+    },
+  )
 
   it('does not store the changed collections again', async () => {
     const change = deferred()
