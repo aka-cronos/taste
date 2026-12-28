@@ -157,7 +157,13 @@ describe('Public gallery input bounds (#221)', () => {
       await app.open('/')
       await waitForHydration(browser, '#gallery-search')
       const [req] = await Promise.all([
-        browser.waitForRequest(request => request.url.includes('_serverFn')),
+        browser.waitForRequest(request => {
+          const url = new URL(request.url)
+          return (
+            url.pathname.includes('_serverFn') &&
+            (url.searchParams.get('payload')?.includes(prefix) ?? false)
+          )
+        }),
         (async () => {
           await screen.getByRole('searchbox', 'Search').fill(prefix)
           await screen.getByRole('searchbox', 'Search').press('Enter')
@@ -200,7 +206,10 @@ describe('Public gallery input bounds (#221)', () => {
         return await browser.evaluate(
           async ({ requestPath, expectedTitle }) => {
             const response = await fetch(requestPath, {
-              headers: { accept: 'application/json' },
+              headers: {
+                accept: 'application/json',
+                'x-tsr-serverFn': 'true',
+              },
             })
             const text = await response.text()
             return {
