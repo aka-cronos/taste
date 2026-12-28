@@ -1,5 +1,6 @@
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { waitForHydration } from './support/hydration'
 import { mcpClient, startAuthorization } from './support/mcp'
 
 const AUTHORIZE_URL = /\/mcp\/authorize\?/u
@@ -31,6 +32,7 @@ describe('MCP consent memory copy', { session: 'owner' }, () => {
     await expect(
       screen.getByText('Requested permissions: mcp:read'),
     ).toBeVisible()
+    await waitForHydration(browser, 'main form button')
     await expect(screen.getByRole('button', 'Allow read access')).toBeEnabled()
   })
 
@@ -54,6 +56,7 @@ describe('MCP consent memory copy', { session: 'owner' }, () => {
     await expect(
       screen.getByText('Requested permissions: mcp:read mcp:write'),
     ).toBeVisible()
+    await waitForHydration(browser, 'main form button')
     await expect(
       screen.getByRole('button', 'Allow read and write access'),
     ).toBeEnabled()
