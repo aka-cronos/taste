@@ -2,7 +2,7 @@ import type { Browser } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import type { Media } from './support/item-gallery'
-import { seedGallery, wideClip } from './support/item-gallery'
+import { seedGallery, selected, wideClip } from './support/item-gallery'
 import { ownedTest } from './support/owned'
 
 const wideImage: Media = {
@@ -38,55 +38,152 @@ const layout = (browser: Browser, selector: string) =>
     }
   }, selector)
 
-const cases = [
-  { file: wideImage, name: 'image', selector: 'main article img' },
-  { file: wideClip, name: 'clip', selector: 'main article video' },
-  {
-    file: wideImage,
-    name: 'link cover',
-    selector: 'main article img',
-    sourceUrl: 'https://example.com/wide-cover',
-  },
-] as const
+describe('Single media on its item page', { session: 'owner' }, () => {
+  ownedTest(
+    'Repro #256: a single 720x540 image fits inside the 358 px grid on a 390 px phone',
+    async ({ app, browser, ownedPaths }) => {
+      const { path } = await seedGallery({ app, ownedPaths }, 'Repro 720x540', [
+        wideImage,
+      ])
 
-describe('Single media on its item page', () => {
-  for (const { file, name, selector, ...options } of cases) {
-    ownedTest(
-      `A single wide ${name} fits a phone, and keeps its column beside the text on desktop`,
-      { session: 'owner' },
-      async ({ app, browser, ownedPaths }) => {
-        const { path } = await seedGallery(
+      await browser.setViewport({ width: 390, height: 844 })
+      await app.open(path)
+
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          fileLeft: PADDING,
+          fileRight: 390 - PADDING,
+          pageWidth: 390,
+          ratio: 133,
+          textBelow: true,
+        })
+    },
+  )
+
+  ownedTest(
+    'On a phone viewport (e.g. 390 px wide), opening /items/<id> for an item with a single wide image or clip keeps the media container and document width within the viewport (no horizontal overflow or sideways scroll)',
+    async ({ app, browser, ownedPaths }) => {
+      const [imageItem, clipItem, linkItem] = await Promise.all([
+        seedGallery({ app, ownedPaths }, 'Wide image', [wideImage]),
+        seedGallery({ app, ownedPaths }, 'Wide clip', [wideClip]),
+        seedGallery({ app, ownedPaths }, 'Wide link cover', [wideImage], {
+          sourceUrl: 'https://example.com/wide-cover',
+        }),
+      ])
+
+      await browser.setViewport({ width: 390, height: 844 })
+
+      await app.open(imageItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          fileLeft: PADDING,
+          fileRight: 390 - PADDING,
+          pageWidth: 390,
+          ratio: 133,
+          textBelow: true,
+        })
+
+      await app.open(clipItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article video'))
+        .toMatchObject({
+          fileLeft: PADDING,
+          fileRight: 390 - PADDING,
+          pageWidth: 390,
+          ratio: 178,
+          textBelow: true,
+        })
+
+      await app.open(linkItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          fileLeft: PADDING,
+          fileRight: 390 - PADDING,
+          pageWidth: 390,
+          ratio: 133,
+          textBelow: true,
+        })
+    },
+  )
+
+  ownedTest(
+    'Multi-media items and desktop layouts (lg and above) keep their existing proportions and two-column grid',
+    async ({ app, browser, ownedPaths, screen }) => {
+      const [carousel, imageItem, clipItem, linkItem] = await Promise.all([
+        seedGallery({ app, ownedPaths }, 'Wide carousel', [
+          wideImage,
+          wideClip,
+        ]),
+        seedGallery({ app, ownedPaths }, 'Desktop wide image', [wideImage]),
+        seedGallery({ app, ownedPaths }, 'Desktop wide clip', [wideClip]),
+        seedGallery(
           { app, ownedPaths },
-          `Wide ${name}`,
-          [file],
-          options,
-        )
-        const ratio = Math.round((file.width / file.height) * 100)
+          'Desktop wide link cover',
+          [wideImage],
+          { sourceUrl: 'https://example.com/wide-cover' },
+        ),
+      ])
 
-        await browser.setViewport({ width: 390, height: 844 })
-        await app.open(path)
-        await expect
-          .poll(() => layout(browser, selector))
-          .toMatchObject({
-            fileLeft: PADDING,
-            fileRight: 390 - PADDING,
-            pageWidth: 390,
-            ratio,
-            textBelow: true,
-          })
+      await browser.setViewport({ width: 390, height: 844 })
+      await app.open(carousel.path)
+      await selected(screen.getByRole('region', 'Files'), 1)
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          fileLeft: PADDING,
+          fileRight: 390 - PADDING,
+          pageWidth: 390,
+          ratio: 133,
+          textBelow: true,
+        })
 
-        await browser.setViewport({ width: 1280, height: 844 })
-        await expect
-          .poll(() => layout(browser, selector))
-          .toMatchObject({
-            pageWidth: 1280,
-            ratio,
-            textBelow: false,
-            // The page is 72rem wide and the text column 20rem.
-            textLeft: 1280 - 64 - PADDING - 320,
-            textWidth: 320,
-          })
-      },
-    )
-  }
+      await browser.setViewport({ width: 1280, height: 844 })
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          pageWidth: 1280,
+          ratio: 133,
+          textBelow: false,
+          // The page is 72rem wide and the text column 20rem.
+          textLeft: 1280 - 64 - PADDING - 320,
+          textWidth: 320,
+        })
+
+      await app.open(imageItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          pageWidth: 1280,
+          ratio: 133,
+          textBelow: false,
+          textLeft: 1280 - 64 - PADDING - 320,
+          textWidth: 320,
+        })
+
+      await app.open(clipItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article video'))
+        .toMatchObject({
+          pageWidth: 1280,
+          ratio: 178,
+          textBelow: false,
+          textLeft: 1280 - 64 - PADDING - 320,
+          textWidth: 320,
+        })
+
+      await app.open(linkItem.path)
+      await expect
+        .poll(() => layout(browser, 'main article img'))
+        .toMatchObject({
+          pageWidth: 1280,
+          ratio: 133,
+          textBelow: false,
+          textLeft: 1280 - 64 - PADDING - 320,
+          textWidth: 320,
+        })
+    },
+  )
 })
