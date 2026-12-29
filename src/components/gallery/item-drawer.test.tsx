@@ -9,14 +9,12 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Owner } from '@/lib/auth/owner'
 import { getBootstrap } from '@/lib/bootstrap'
 import { addManualItem } from '@/lib/items/add'
-import { editItemSchema, itemIdSchema } from '@/lib/items/edit-input'
+import { editItemSchema } from '@/lib/items/edit-input'
 import {
   changeItemVisibility,
   getOwnerItem,
-  getOwnerTags,
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
@@ -26,13 +24,22 @@ import {
   listGallery,
   listGalleryTags,
 } from '@/lib/items/server'
-import { Route as RootRoute } from '@/routes/__root'
-import { Route as GalleryRoute } from '@/routes/index'
-import { Route as ItemRoute } from '@/routes/items/$id'
 import { deferred, elementOf, stubClipboard } from '@/test/dom'
+import type { AppRouter } from '@/test/item-app'
+import {
+  drawer,
+  inbox,
+  itemFor,
+  items,
+  navigatePanel,
+  note,
+  openApp,
+  resetItemApp,
+  waitForNoDrawer,
+} from '@/test/item-app'
 import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
-import { renderAppRoute, stubBootstrap } from '@/test/router'
+import { stubBootstrap } from '@/test/router'
 import { DESKTOP_WIDTH, setViewport } from '@/test/viewport'
 
 /** The share button's name in either mode. */
@@ -63,54 +70,7 @@ vi.mock('@/lib/request-origin', () => ({
   getRequestOrigin: () => 'https://taste.example',
 }))
 
-const owner: Owner = { email: 'owner@example.com', image: null, name: 'Owner' }
-let items: Record<string, GalleryItem>
-/** Ids of items in the owner's inbox; the rest are published. */
-let inbox: Set<string>
-
-function note(id: string, title: string): GalleryItem {
-  return {
-    credit: null,
-    description: `${title} description`,
-    id,
-    image: null,
-    media: [],
-    note: `${title} note`,
-    publishedAt: 1,
-    sourceUrl: null,
-    tags: [],
-    title,
-    type: 'note',
-  }
-}
-
-function itemFor(options: { data?: unknown } | undefined) {
-  return items[itemIdSchema.parse(options?.data).id]
-}
-
-beforeEach(() => {
-  vi.resetAllMocks()
-  items = { a: note('a', 'Alpha'), b: note('b', 'Beta') }
-  inbox = new Set()
-  vi.mocked(listGallery).mockImplementation(() =>
-    Promise.resolve({ items: Object.values(items), nextCursor: null }),
-  )
-  vi.mocked(listGalleryTags).mockResolvedValue([])
-  vi.mocked(getGalleryItem).mockImplementation(options =>
-    Promise.resolve(itemFor(options) ?? null),
-  )
-  vi.mocked(getOwnerTags).mockResolvedValue([])
-  vi.mocked(getOwnerItem).mockImplementation(options => {
-    const item = itemFor(options)
-    return Promise.resolve(
-      item
-        ? ownerItemFor(item, {
-            status: inbox.has(item.id) ? 'inbox' : 'published',
-          })
-        : null,
-    )
-  })
-})
+beforeEach(resetItemApp)
 let browserHistory: RouterHistory | undefined
 afterEach(() => {
   cleanup()
@@ -125,9 +85,7 @@ function openBrowserApp() {
   return openApp({ history: browserHistory, signedIn: true })
 }
 
-async function blockedBack(
-  router: Awaited<ReturnType<typeof openApp>>['router'],
-) {
+async function blockedBack(router: AppRouter) {
   const rollback = new Promise<void>(resolve => {
     window.addEventListener(
       'popstate',
@@ -141,51 +99,6 @@ async function blockedBack(
     router.history.back()
     await rollback
   })
-}
-
-function openApp({
-  history,
-  signedIn = false,
-  url = '/',
-}: {
-  history?: RouterHistory
-  signedIn?: boolean
-  url?: string
-}) {
-  stubBootstrap({ owner: signedIn ? owner : null })
-  return renderAppRoute({
-    history,
-    root: {
-      beforeLoad: RootRoute.options.beforeLoad,
-      component: RootRoute.options.component,
-    },
-    routes: { '/': GalleryRoute.options, '/items/$id': ItemRoute.options },
-    url,
-  })
-}
-
-async function navigatePanel(
-  router: Awaited<ReturnType<typeof openApp>>['router'],
-  search: { add: true } | { item: string },
-) {
-  await act(() => {
-    router.navigate({
-      mask: {
-        to: 'item' in search ? `/items/${search.item}` : '/',
-        unmaskOnReload: true,
-      },
-      search,
-      to: '/',
-    })
-  })
-}
-
-function drawer(name: string) {
-  return screen.findByRole('dialog', { name })
-}
-
-async function waitForNoDrawer() {
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
 it('opens a card in a drawer over the gallery with the item URL in the address bar', async () => {
@@ -263,7 +176,7 @@ it('lets the owner edit and save inside the drawer', async () => {
   vi.mocked(saveItemEdits).mockImplementation(options => {
     const data = editItemSchema.parse(options?.data)
     items.a = { ...note('a', 'Alpha'), title: data.title }
-    return Promise.resolve()
+    return Promise.resolve(ownerItemFor(items.a))
   })
   await openApp({ signedIn: true })
   fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
@@ -360,7 +273,7 @@ it('opens Add item in a drawer and asks before discarding a draft', async () => 
 })
 
 async function tryLeavingPendingDrawer(
-  router: Awaited<ReturnType<typeof openApp>>['router'],
+  router: AppRouter,
   dialog: HTMLElement,
   search: { add: true } | { item: string },
 ) {
@@ -440,6 +353,7 @@ it.each(['success', 'failure'] as const)(
     vi.mocked(saveItemEdits).mockImplementation(async () => {
       await request.promise
       items.a = { ...note('a', 'Alpha'), title: 'Updated' }
+      return ownerItemFor(items.a)
     })
     const { router } = await openBrowserApp()
     fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
@@ -736,7 +650,7 @@ describe('Share', () => {
 })
 
 describe('item page head', () => {
-  function headTags(router: Awaited<ReturnType<typeof openApp>>['router']) {
+  function headTags(router: AppRouter) {
     const match = router.state.matches.find(
       ({ routeId }) => routeId === '/items/$id',
     )

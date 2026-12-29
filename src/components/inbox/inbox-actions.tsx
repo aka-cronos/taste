@@ -16,6 +16,7 @@ import {
   publishInbox,
 } from '@/lib/items/inbox-server'
 import { itemCountLabel } from '@/lib/items/model'
+import { isRequestPending } from '@/lib/query-client'
 
 export type InboxRemoval = 'discard' | 'delete'
 export type InboxAction = 'publish' | InboxRemoval
@@ -78,7 +79,7 @@ const FAILED: Record<InboxAction, string> = {
 
 /**
  * Publishes, discards or deletes what waits in the inbox, and reports how many the server
- * changed. One action runs at a time per `mutationKey`. `onDone` runs before
+ * changed. One request runs at a time per `mutationKey`. `onDone` runs before
  * the app's data is refreshed, so it can leave an item that is now gone.
  */
 export function useInboxAction({
@@ -110,7 +111,7 @@ export function useInboxAction({
     error: mutation.isError ? FAILED[mutation.variables.action] : '',
     reset: mutation.reset,
     run: (action: InboxAction, ids: string[]) => {
-      if (!queryClient.isMutating({ mutationKey }) && ids.length > 0) {
+      if (!isRequestPending(queryClient, mutationKey) && ids.length > 0) {
         mutation.mutate({ action, ids })
       }
     },
