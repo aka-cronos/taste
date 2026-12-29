@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import type { IntakeStorage } from '@/lib/items/intake'
 import { ITEM_TYPES } from '@/lib/items/model'
+import { MAX_SEARCH_WORDS } from '@/lib/items/read'
 import { ownerItems } from '@/lib/items/store'
 import {
   registerReadPrompts,
@@ -89,7 +90,7 @@ export function createTools(
               .max(2000)
               .optional()
               .describe(
-                'Full-text query over title, description, note and tags.',
+                `Full-text query over title, description, note and tags. Items must have every word (AND); only the first ${MAX_SEARCH_WORDS} different words count.`,
               ),
             status: z
               .enum(['inbox', 'published'])

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ITEM_TYPES, safeHttpUrl } from '@/lib/items/model'
+import { ITEM_TYPES, MAX_TAG_LENGTH, safeHttpUrl } from '@/lib/items/model'
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024
@@ -28,7 +28,7 @@ export function isAllowedImageType(value: string): value is ImageContentType {
 export const IMAGE_ERROR = 'Choose a PNG, JPEG, GIF or WebP image up to 10 MB.'
 export const GENERIC_SAVE_ERROR = 'Could not save the item. Try again.'
 const TEXT_ERROR = 'Item text must be at most 10,000 characters.'
-const TAG_ERROR = 'Use up to 50 tags, each at most 100 characters.'
+const TAG_ERROR = `Use up to 50 tags, each at most ${MAX_TAG_LENGTH} characters.`
 const IMAGE_SOURCE_ERROR =
   'Provide exactly one image source: url, base64 with contentType, or bytes with contentType.'
 export const MEDIA_ERROR =
@@ -75,7 +75,7 @@ export const itemTextSchema = z
   .max(10_000, TEXT_ERROR)
 
 export const itemTagsSchema = z
-  .array(z.string({ error: TAG_ERROR }).max(100, TAG_ERROR), {
+  .array(z.string({ error: TAG_ERROR }).max(MAX_TAG_LENGTH, TAG_ERROR), {
     error: TAG_ERROR,
   })
   .max(50, TAG_ERROR)

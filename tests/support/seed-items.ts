@@ -73,3 +73,19 @@ export const seedItems = async (app: WebApp, items: readonly SeedItem[]) => {
     `INSERT INTO items (${Object.keys(first).join(', ')}) VALUES ${values.join(', ')};`,
   )
 }
+
+/** Removes the items and tags whose id or name starts with `prefix`. */
+export const removePrefix = (app: WebApp, prefix: string) =>
+  executeLocalSql(
+    app,
+    `DELETE FROM items WHERE id GLOB '${prefix}*';
+    DELETE FROM tags WHERE normalized_name GLOB '${prefix}*';`,
+  )
+
+/** Creates `tag` and puts it on an item. */
+export const tagItem = (app: WebApp, itemId: string, tag: string) =>
+  executeLocalSql(
+    app,
+    `INSERT INTO tags (name, normalized_name) VALUES ('${tag}', '${tag}');
+    INSERT INTO item_tags (item_id, tag_id) SELECT '${itemId}', id FROM tags WHERE normalized_name = '${tag}';`,
+  )
