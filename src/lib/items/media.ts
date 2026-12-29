@@ -76,6 +76,41 @@ function fileHeaders(object: R2Object, visibility: keyof typeof CACHE_CONTROL) {
   return headers
 }
 
+/** `*`, or a list of ETags, which may have empty members (RFC 9110, 13.1). */
+const ETAG_CONDITION =
+  /^(?:\*|(?:[\t ]*,)*[\t ]*(?:W\/)?"[!#-~\x80-\xff]*"(?:[\t ]*,(?:[\t ]*(?:W\/)?"[!#-~\x80-\xff]*")?)*)$/u
+
+/** A list with no ETags in it, which is valid too (RFC 9110, 5.6.1.2). */
+const EMPTY_LIST = /^[\t ,]*$/u
+
+/** `If-Match` never matches a weak ETag, so this fails for every file. */
+const MATCHES_NOTHING = 'W/"none"'
+
+/**
+ * The headers R2 checks before it reads a file. R2 throws on a malformed ETag
+ * condition, so those are left out, as if the client had not sent them. It
+ * throws on an empty list as well, but that one has a meaning: no file is in
+ * it, so `If-Match` fails and `If-None-Match` holds, whatever the date header
+ * of its pair says.
+ */
+function conditionsFor(request: Request) {
+  const conditions = new Headers(request.headers)
+  const match = conditions.get('if-match')
+  const noneMatch = conditions.get('if-none-match')
+  if (match !== null && EMPTY_LIST.test(match)) {
+    conditions.set('if-match', MATCHES_NOTHING)
+  } else if (match !== null && !ETAG_CONDITION.test(match)) {
+    conditions.delete('if-match')
+  }
+  if (noneMatch !== null && EMPTY_LIST.test(noneMatch)) {
+    conditions.delete('if-none-match')
+    conditions.delete('if-modified-since')
+  } else if (noneMatch !== null && !ETAG_CONDITION.test(noneMatch)) {
+    conditions.delete('if-none-match')
+  }
+  return conditions
+}
+
 /** Headers that ask for the file only if it is still the one the client knows. */
 const PRECONDITIONS = ['if-match', 'if-unmodified-since']
 
@@ -91,11 +126,11 @@ const PRECONDITIONS = ['if-match', 'if-unmodified-since']
 async function whySkipped(
   bucket: ServeMediaOptions['bucket'],
   key: string,
-  headers: Headers,
+  conditions: Headers,
   skipped: R2Object,
 ): Promise<{ object: R2Object; status: 304 | 412 } | 'changed' | null> {
   const onlyIf = new Headers(
-    [...headers].filter(([name]) => PRECONDITIONS.includes(name)),
+    [...conditions].filter(([name]) => PRECONDITIONS.includes(name)),
   )
   if ([...onlyIf].length === 0) {
     return { object: skipped, status: 304 }
@@ -135,8 +170,9 @@ export async function serveMedia(
     return notFound()
   }
   const cut = await partToServe(bucket, key, request.headers)
+  const conditions = conditionsFor(request)
   const object = await bucket.get(key, {
-    onlyIf: request.headers,
+    onlyIf: conditions,
     ...(cut && cut.part !== 'unsatisfiable' ? { range: cut.part } : {}),
   })
   if (!object) {
@@ -144,7 +180,7 @@ export async function serveMedia(
   }
 
   if (!('body' in object)) {
-    const answer = await whySkipped(bucket, key, request.headers, object)
+    const answer = await whySkipped(bucket, key, conditions, object)
     if (answer === 'changed') {
       return restarts > 0
         ? serveMedia(options, restarts - 1)
