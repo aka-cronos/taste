@@ -1,14 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
+import { LocalDate } from '@/components/local-date'
 import { ConnectAgent } from '@/components/settings/connect-agent'
 import { DisconnectAgent } from '@/components/settings/disconnect-agent'
 import { Badge } from '@/components/ui/badge'
-import { formatDate } from '@/lib/date'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { agentsQuery } from '@/lib/queries'
-
-function Day({ time }: { time: number }) {
-  return <time dateTime={new Date(time).toISOString()}>{formatDate(time)}</time>
-}
 
 function AgentRow({
   agent: { approvedAt, id, lastUsedAt, name },
@@ -26,11 +22,11 @@ function AgentRow({
         </div>
         <p className='text-muted-foreground flex flex-wrap gap-x-3 text-xs'>
           <span>
-            Approved <Day time={approvedAt} />
+            Approved <LocalDate time={approvedAt} />
           </span>
           {lastUsedAt === null ? null : (
             <span>
-              Last used <Day time={lastUsedAt} />
+              Last used <LocalDate time={lastUsedAt} />
             </span>
           )}
         </p>
