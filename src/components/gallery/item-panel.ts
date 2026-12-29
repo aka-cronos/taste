@@ -108,8 +108,8 @@ export function panelIdentity({ pathname, search }: ParsedLocation) {
 }
 
 /**
- * Loads the open item, if any, before its host renders. An item whose card is
- * on screen opens at once from what the card has, so nothing waits for it.
+ * Loads the open item, if any, before its host renders. An item whose card or
+ * inbox row is on screen opens at once from it, so nothing waits for it.
  */
 export async function prefetchPanelItem(
   context: { owner: Owner | null; queryClient: QueryClient },

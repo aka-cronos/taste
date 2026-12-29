@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { WebApp, WebFixtures } from '@e2e-dev/web'
+import type { WebFixtures } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { TestFixtures } from 'e2e'
 import { expect } from 'e2e'
@@ -15,38 +15,13 @@ import {
   waitForItemInteractivity,
 } from './support/owned'
 import { publishNote } from './support/publish-note'
-import { seedItems } from './support/seed-items'
+import { seedInboxItem } from './support/seed-items'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
 type Drawer = ReturnType<Ui['screen']['getByRole']>
 
 const DISCARD_DIALOG = 'Discard 1 item?'
 const PENDING_MEMORIES_TAB = /^Memories, \d+ waiting$/u
-
-let seedClock = Date.now()
-
-async function seedInboxItem(
-  app: WebApp,
-  ownedPaths: string[],
-  label: string,
-  sourceUrl?: string,
-) {
-  const id = `inbox-${randomUUID()}`
-  seedClock += 10
-  await seedItems(app, [
-    {
-      at: seedClock,
-      description: label,
-      id,
-      status: 'inbox',
-      title: label,
-      ...(sourceUrl ? { sourceUrl, type: 'link' } : { note: label }),
-    },
-  ])
-  const path = `/items/${id}`
-  ownedPaths.push(path)
-  return { id, label, path }
-}
 
 async function openDrawer({ browser, screen }: Ui, label: string) {
   await waitForHydration(
@@ -182,12 +157,9 @@ describe('Inbox triage, drawer, count, and visitor privacy', {
         `Pub B ${randomUUID().slice(0, 8)}`,
       )
       const discLabel = `Discard ${randomUUID().slice(0, 8)}`
-      const disc = await seedInboxItem(
-        app,
-        [],
-        discLabel,
-        `https://example.com/?d=${randomUUID()}`,
-      )
+      const disc = await seedInboxItem(app, [], discLabel, {
+        sourceUrl: `https://example.com/?d=${randomUUID()}`,
+      })
       ownedItems.push({ discardedLabel: discLabel, path: disc.path })
       const del = await seedInboxItem(
         app,

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { WebApp } from '@e2e-dev/web'
 import { executeLocalSql } from './local-sql'
 
@@ -72,6 +73,42 @@ export const seedItems = async (app: WebApp, items: readonly SeedItem[]) => {
     app,
     `INSERT INTO items (${Object.keys(first).join(', ')}) VALUES ${values.join(', ')};`,
   )
+}
+
+interface InboxItemOptions {
+  /** The note text; defaults to the label. A link has none. */
+  note?: string
+  /** Seeds a link to this URL instead of a note. */
+  sourceUrl?: string
+}
+
+let inboxClock = Date.now()
+
+/**
+ * Seeds an inbox item with `label` as its title and description, newer than
+ * the ones seeded before it, and adds its path to `ownedPaths` for cleanup.
+ */
+export const seedInboxItem = async (
+  app: WebApp,
+  ownedPaths: string[],
+  label: string,
+  { note = label, sourceUrl }: InboxItemOptions = {},
+) => {
+  const id = `inbox-${randomUUID()}`
+  inboxClock += 10
+  await seedItems(app, [
+    {
+      at: inboxClock,
+      description: label,
+      id,
+      status: 'inbox',
+      title: label,
+      ...(sourceUrl ? { sourceUrl, type: 'link' } : { note }),
+    },
+  ])
+  const path = `/items/${id}`
+  ownedPaths.push(path)
+  return { id, label, path }
 }
 
 /** Removes the items and tags whose id or name starts with `prefix`. */

@@ -15,8 +15,8 @@ function DrawerMessage({ children }: { children: string }) {
 }
 
 /**
- * What the drawer can show of an item with only its card's data: everything but
- * the owner's tools.
+ * What the drawer can show of an item with only the data of its card or inbox
+ * row: everything but the owner's tools.
  */
 function cardView(item: GalleryItem): ItemView {
   return { editor: null, item, published: !isInboxItem(item), tags: [] }

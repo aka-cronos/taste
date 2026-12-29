@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import type { RouterHistory } from '@tanstack/react-router'
 import {
   act,
@@ -8,8 +9,9 @@ import {
   within,
 } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Owner } from '@/lib/auth/owner'
+import { getBootstrap } from '@/lib/bootstrap'
 import {
   editItemSchema,
   inboxSelectionSchema,
@@ -31,7 +33,8 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { stubCarouselLayout } from '@/test/carousel'
-import { elementOf } from '@/test/dom'
+import { growStale } from '@/test/clock'
+import { deferred, elementOf } from '@/test/dom'
 import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
 import { stubPlayback } from '@/test/playback'
@@ -125,7 +128,11 @@ beforeEach(() => {
     return Promise.resolve(ids.length)
   })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  focusManager.setFocused(undefined)
+  vi.useRealTimers()
+})
 
 interface InboxLocation {
   history?: RouterHistory
@@ -157,9 +164,16 @@ function drawer(name: string) {
   return screen.findByRole('dialog', { name })
 }
 
+/** An item's drawer once it has the owner's tools. */
+async function loadedDrawer(name: string) {
+  const dialog = within(await drawer(name))
+  await dialog.findByRole('button', { name: 'Publish item' })
+  return dialog
+}
+
 async function openItem(name: string) {
   fireEvent.click(screen.getByRole('link', { name }))
-  return within(await drawer(name))
+  return await loadedDrawer(name)
 }
 
 async function waitForNoDrawer() {
@@ -248,7 +262,7 @@ it('counts the files of an item and previews them all from its thumbnail', async
     within(files).getByRole('button', { name: 'Pause Alpha' }),
   ).toBeTruthy()
   expect(
-    within(dialog).getByRole('button', { name: 'Publish item' }),
+    await within(dialog).findByRole('button', { name: 'Publish item' }),
   ).toBeTruthy()
 })
 
@@ -307,7 +321,7 @@ it('publishes from the drawer and advances through the inbox, closing after the 
   select('Gamma')
   let dialog = await openItem('Beta')
   fireEvent.click(dialog.getByRole('button', { name: 'Publish item' }))
-  dialog = within(await drawer('Gamma'))
+  dialog = await loadedDrawer('Gamma')
   expect(publishInbox).toHaveBeenCalledWith({ data: { ids: ['b'] } })
   expect(toast.success).toHaveBeenLastCalledWith(
     'Published 1 item to your gallery.',
@@ -435,4 +449,89 @@ it('closes the edit form after each save and keeps the drawer open', async () =>
     ).toBeTruthy()
     expect(dialog.queryByLabelText('Title')).toBeNull()
   }
+})
+
+it('asks for a stale inbox again when the owner comes back to the page', async () => {
+  const { router } = await openInbox()
+  await act(() => router.navigate({ to: '/' }))
+  growStale()
+  await act(() => router.navigate({ to: '/inbox' }))
+  await waitFor(() => expect(getInbox).toHaveBeenCalledTimes(2))
+})
+
+it('asks for a stale inbox again when the owner comes back to the tab, with an item open or not', async () => {
+  await openInbox()
+  const comeBack = () =>
+    act(() => {
+      focusManager.setFocused(false)
+      growStale()
+      focusManager.setFocused(true)
+    })
+  comeBack()
+  await waitFor(() => expect(getInbox).toHaveBeenCalledTimes(2))
+  await openItem('Alpha')
+  const before = vi.mocked(getInbox).mock.calls.length
+  comeBack()
+  await waitFor(() =>
+    expect(vi.mocked(getInbox).mock.calls.length).toBeGreaterThan(before),
+  )
+})
+
+describe('from the row', () => {
+  it('shows the item at once, and the owner’s tools once the full item loads', async () => {
+    const request = deferred<OwnerItem | null>()
+    vi.mocked(getOwnerItem).mockReturnValue(request.promise)
+    await openInbox()
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = within(await drawer('Alpha'))
+    expect(dialog.getByText('Alpha description')).toBeTruthy()
+    expect(dialog.getByText('Alpha note')).toBeTruthy()
+    // An inbox item is private from the first moment: nothing to share.
+    expect(dialog.getAllByRole('button')).toEqual([
+      dialog.getByRole('button', { name: 'Close' }),
+    ])
+    await act(() => request.resolve(saved('a', 'Alpha')))
+    expect(
+      await dialog.findByRole('button', { name: 'Publish item' }),
+    ).toBeTruthy()
+    expect(dialog.getByRole('button', { name: 'Edit item' })).toBeTruthy()
+  })
+
+  it('opens and closes without asking for the inbox again', async () => {
+    await openInbox()
+    growStale()
+    const dialog = await openItem('Alpha')
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    await waitForNoDrawer()
+    expect(getInbox).toHaveBeenCalledOnce()
+  })
+
+  it('opens without waiting to check who is signed in', async () => {
+    await openInbox()
+    growStale()
+    vi.mocked(getBootstrap).mockReturnValue(new Promise(() => undefined))
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    expect(await drawer('Alpha')).toBeTruthy()
+    expect(getBootstrap).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the inbox when that check finds the owner signed out', async () => {
+    await openInbox()
+    growStale()
+    stubBootstrap({ owner: null })
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Alpha')).toBeNull()
+  })
+
+  it('says so when the item is gone since the inbox loaded', async () => {
+    await openInbox()
+    stored = stored.filter(item => item.id !== 'a')
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const dialog = within(await drawer('Item not found'))
+    expect(dialog.getByText('This item is no longer available.')).toBeTruthy()
+  })
 })

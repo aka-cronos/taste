@@ -60,9 +60,9 @@ export function isOnScreen(client: QueryClient, queryKey: QueryKey) {
 }
 
 /**
- * An item as its card on screen has it, to show until the full item loads.
- * Lists out of sight don't count: they can be old, and still have as published
- * an item that went back to the inbox.
+ * An item as its card or inbox row on screen has it, to show until the full
+ * item loads. Lists out of sight don't count: they can be old, and still have
+ * as published an item that went back to the inbox.
  */
 export function itemOnScreen(
   client: QueryClient,
@@ -70,7 +70,7 @@ export function itemOnScreen(
   email: string | undefined,
 ): GalleryItem | undefined {
   const keys = email ? [galleryKey, collectionItemsKey(email)] : [galleryKey]
-  return keys
+  const listed = keys
     .flatMap(queryKey =>
       client.getQueriesData<InfiniteData<GalleryPage>>({
         queryKey,
@@ -79,7 +79,20 @@ export function itemOnScreen(
     )
     .flatMap(([, list]) => list?.pages ?? [])
     .flatMap(page => page.items)
-    .find(item => item.id === id)
+  return [...inboxOnScreen(client, email), ...listed].find(
+    item => item.id === id,
+  )
+}
+
+/** The items of the inbox while the page on screen shows it. */
+function inboxOnScreen(client: QueryClient, email: string | undefined) {
+  if (!email) {
+    return []
+  }
+  const { queryKey } = inboxQuery(email)
+  return isOnScreen(client, queryKey)
+    ? (client.getQueryData(queryKey)?.items ?? [])
+    : []
 }
 
 export const galleryQuery = (input: unknown) => {

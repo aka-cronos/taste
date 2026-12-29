@@ -3,32 +3,25 @@ import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import type { QueryClient } from '@tanstack/react-query'
 import { expect } from 'e2e'
-import { z } from 'zod'
 import { holdResponse, waitForHydration } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
+import { serverFunction, serverFunctionRoute } from './support/server-functions'
 
 const label = 'Verification field notes'
-const rpc = '**/_serverFn/**'
-const serverFunctionSchema = z.object({ export: z.string() })
-
-function serverFunction(url: string) {
-  const token = new URL(url).pathname.split('/').at(-1) ?? ''
-  const { export: name } = serverFunctionSchema.parse(
-    JSON.parse(Buffer.from(token, 'base64url').toString()),
-  )
-  return name.split('_createServerFn_')[0] ?? ''
-}
 
 async function failReads(browser: Browser, ...names: string[]) {
-  await browser.route({ method: 'GET', url: rpc }, async route => {
-    if (names.includes(serverFunction(route.request.url))) {
-      await route.abort()
-    } else {
-      await route.fallback()
-    }
-  })
+  await browser.route(
+    { method: 'GET', url: serverFunctionRoute },
+    async route => {
+      if (names.includes(serverFunction(route.request.url) ?? '')) {
+        await route.abort()
+      } else {
+        await route.fallback()
+      }
+    },
+  )
 }
 
 async function refreshActiveQueries(browser: Browser) {
@@ -105,7 +98,7 @@ describe('Item refresh failures', { session: 'owner' }, () => {
       await waitForRead(browser, id, 'item', 'error')
 
       await expect(title).toHaveValue('Unsaved field notes')
-      await browser.unroute({ method: 'GET', url: rpc })
+      await browser.unroute({ method: 'GET', url: serverFunctionRoute })
       await refreshActiveQueries(browser)
       await waitForRead(browser, id, 'item', 'success')
       await expect(title).toHaveValue('Unsaved field notes')
@@ -128,7 +121,7 @@ describe('Item refresh failures', { session: 'owner' }, () => {
         drawer.getByRole('heading', 'Saved field notes'),
       ).toBeVisible()
       await expect(drawer.getByRole('button', 'Edit item')).toBeVisible()
-      await browser.unroute({ method: 'GET', url: rpc })
+      await browser.unroute({ method: 'GET', url: serverFunctionRoute })
       await app.open(path)
       await expect(
         screen.getByRole('heading', 'Saved field notes'),
@@ -228,7 +221,7 @@ describe('Item refresh failures', { session: 'owner' }, () => {
       const saveRequested = holdResponse()
       const saveResponse = holdResponse()
       const refreshResponse = holdResponse()
-      await browser.route(rpc, async route => {
+      await browser.route(serverFunctionRoute, async route => {
         const fn = serverFunction(route.request.url)
         if (fn === 'saveItemEdits') {
           saveRequested.release()
@@ -254,7 +247,7 @@ describe('Item refresh failures', { session: 'owner' }, () => {
       } finally {
         saveResponse.release()
         refreshResponse.release()
-        await browser.unroute(rpc)
+        await browser.unroute(serverFunctionRoute)
       }
     },
   )

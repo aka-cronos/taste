@@ -28,6 +28,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
 import { Route as CollectionsRoute } from '@/routes/collections/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { growStale } from '@/test/clock'
 import { expectNamedWhileOpen } from '@/test/combobox'
 import { deferred, elementOf } from '@/test/dom'
 import { addItem, createTestStore } from '@/test/items'
@@ -522,7 +523,7 @@ it('marks inbox items and offers no Share for them', async () => {
 it('opens an item from its card, without asking for the collection again', async () => {
   const id = await seed('Posters', [alpha, beta])
   await open(`/collections/${id}`)
-  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
+  growStale()
   const request = deferred<OwnerItem | null>()
   vi.mocked(getOwnerItem).mockReturnValueOnce(request.promise)
   fireEvent.click(screen.getByRole('link', { name: 'Beta' }))

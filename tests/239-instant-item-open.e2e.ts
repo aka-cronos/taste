@@ -2,37 +2,18 @@ import { randomUUID } from 'node:crypto'
 import type { Browser, WebApp } from '@e2e-dev/web'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { z } from 'zod'
 import { holdResponse, waitForHydration } from './support/hydration'
 import { executeLocalSql } from './support/local-sql'
 import { ownedInboxWriterTest, ownedTest } from './support/owned'
 import { seedItems } from './support/seed-items'
+import {
+  holdServerFunction,
+  serverFunction,
+  serverFunctionRoute,
+} from './support/server-functions'
 
 const title = 'Evening field study'
 const description = 'A synthetic study in green and blue.'
-const rpc = '**/_serverFn/**'
-const serverFunctionSchema = z.object({ export: z.string() })
-
-function serverFunction(url: string) {
-  const id = new URL(url).pathname.split('/').at(-1) ?? ''
-  const { export: name } = serverFunctionSchema.parse(
-    JSON.parse(Buffer.from(id, 'base64url').toString()),
-  )
-  return name.split('_createServerFn_')[0]
-}
-
-async function holdItem(browser: Browser, name: string) {
-  const requested = holdResponse()
-  const response = holdResponse()
-  await browser.route(rpc, async route => {
-    if (serverFunction(route.request.url) === name) {
-      requested.release()
-      await response.pending
-    }
-    await route.continue()
-  })
-  return { requested: requested.pending, release: response.release }
-}
 
 function svg(width: number, color: string) {
   return {
@@ -86,7 +67,10 @@ async function openCard(
   host = '/',
 ) {
   await app.open(host)
-  await waitForHydration(browser, `a[href="${path}"]`)
+  const link = `a[href="${path}"]`
+  await waitForHydration(browser, link)
+  // Right after hydration the grid still has one layout per breakpoint.
+  await expect(browser.locator(link)).toHaveCount(1)
 }
 
 function imageState(browser: Browser, container: string, source: string) {
@@ -143,7 +127,7 @@ describe('Instant item open', { session: 'owner' }, () => {
           async () => (await imageState(browser, galleryCard, preview))?.pixels,
         )
         .toBe(600)
-      const held = await holdItem(browser, 'getGalleryItem')
+      const held = await holdServerFunction(browser, 'getGalleryItem')
       const drawer = screen.getByRole('dialog', title)
       try {
         await browser.locator(`a[href="${path}"]`).tap()
@@ -292,7 +276,7 @@ describe('Instant item open', { session: 'owner' }, () => {
       await browser.clearCookies()
       await openCard(app, browser, path)
       const requests: string[] = []
-      await browser.route(rpc, async route => {
+      await browser.route(serverFunctionRoute, async route => {
         const name = serverFunction(route.request.url)
         if (name === 'listGallery' || name === 'listGalleryTags') {
           requests.push(name)
@@ -332,7 +316,7 @@ describe('Instant item open', { session: 'owner' }, () => {
       )
       try {
         await openCard(app, browser, path)
-        const held = await holdItem(browser, 'getOwnerItem')
+        const held = await holdServerFunction(browser, 'getOwnerItem')
         const drawer = screen.getByRole('dialog', title)
         const edit = drawer.getByRole('button', 'Edit item')
         const collections = drawer.getByRole('combobox', 'Collections')
@@ -483,8 +467,8 @@ describe('Instant item open', { session: 'owner' }, () => {
         await browser.clock.setFixedTime(
           await browser.evaluate(() => Date.now() + 31_000),
         )
-        const held = await holdItem(browser, 'getOwnerItem')
-        await browser.route(rpc, async route => {
+        const held = await holdServerFunction(browser, 'getOwnerItem')
+        await browser.route(serverFunctionRoute, async route => {
           const name = serverFunction(route.request.url)
           if (name === 'getCollection' || name === 'listCollectionItems') {
             requests.push(name)
