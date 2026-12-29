@@ -22,6 +22,7 @@ import {
 } from './support/mcp'
 import { ownedTest, waitForItemInteractivity } from './support/owned'
 import { publishNote } from './support/publish-note'
+import { serverFunctionRoute } from './support/server-functions'
 import { signInAsOwner } from './support/sign-in'
 
 type Ui = Pick<TestFixtures & WebFixtures, 'app' | 'browser' | 'screen'>
@@ -246,7 +247,7 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
       await waitForItemSettled(ui)
       await browser.clearCookies()
       const [mutationRes] = await Promise.all([
-        browser.waitForResponse('**/_serverFn/**'),
+        browser.waitForResponse(serverFunctionRoute),
         screen.getByRole('button', 'Move to inbox').tap(),
       ])
       expect(mutationRes.status).toBe(401)
@@ -260,7 +261,7 @@ test.describe('Authentication, Settings, and connected MCP agents', () => {
       await waitForItemSettled(ui)
       await browser.clearCookies()
       const [queryRes] = await Promise.all([
-        browser.waitForResponse('**/_serverFn/**'),
+        browser.waitForResponse(serverFunctionRoute),
         screen.getByRole('banner').getByRole('link', INBOX_LINK).tap(),
       ])
       expect(queryRes.status).toBe(401)

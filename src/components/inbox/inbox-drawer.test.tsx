@@ -33,6 +33,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as InboxRoute } from '@/routes/inbox'
 import { Route as ItemRoute } from '@/routes/items/$id'
 import { stubCarouselLayout } from '@/test/carousel'
+import { growStale } from '@/test/clock'
 import { deferred, elementOf } from '@/test/dom'
 import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
@@ -173,11 +174,6 @@ async function loadedDrawer(name: string) {
 async function openItem(name: string) {
   fireEvent.click(screen.getByRole('link', { name }))
   return await loadedDrawer(name)
-}
-
-/** Lets everything the page has loaded so far get older than 30 seconds. */
-function growStale() {
-  vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
 }
 
 async function waitForNoDrawer() {

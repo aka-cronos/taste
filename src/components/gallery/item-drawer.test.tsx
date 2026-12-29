@@ -29,6 +29,7 @@ import {
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { growStale } from '@/test/clock'
 import { deferred, elementOf, stubClipboard } from '@/test/dom'
 import { filesOf } from '@/test/item-files'
 import { ownerItemFor } from '@/test/owner-item'
@@ -548,10 +549,6 @@ describe('from the card', () => {
   const closeDrawer = async (dialog: HTMLElement) => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitForNoDrawer()
-  }
-  /** Lets everything the page has loaded so far get older than 30 seconds. */
-  const growStale = () => {
-    vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ['Date'] })
   }
 
   it('shows the item at once while the full one is on its way', async () => {
