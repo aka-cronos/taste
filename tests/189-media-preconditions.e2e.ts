@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { mediaAnswers } from './support/media-answers'
 import { ownedTest } from './support/owned'
 import { publishImage } from './support/publish-image'
 
@@ -37,20 +38,9 @@ describe('Media preconditions', { session: 'owner' }, () => {
         },
       ]
 
-      const results = await Promise.all(
-        cases.flatMap(({ header, value }) =>
-          [false, true].map(async range => {
-            const headers = new Headers({ [header]: value })
-            if (range) {
-              headers.set('Range', 'bytes=0-9')
-            }
-            const response = await fetch(url, { headers })
-            return {
-              status: response.status,
-              bytes: (await response.arrayBuffer()).byteLength,
-            }
-          }),
-        ),
+      const results = await mediaAnswers(
+        url,
+        cases.map(({ header, value }) => ({ [header]: value })),
       )
 
       expect(original.status).toBe(200)

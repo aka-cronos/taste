@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { mediaAnswers } from './support/media-answers'
 import { ownedTest } from './support/owned'
 import { publishImage } from './support/publish-image'
 
@@ -77,20 +78,9 @@ describe('Media ETag preconditions', { session: 'owner' }, () => {
         return status === 206 ? 10 : bodySize
       }
 
-      const results = await Promise.all(
-        cases.flatMap(({ headers }) =>
-          [false, true].map(async ranged => {
-            const requestHeaders = new Headers(headers)
-            if (ranged) {
-              requestHeaders.set('Range', 'bytes=0-9')
-            }
-            const response = await fetch(url, { headers: requestHeaders })
-            return {
-              bytes: (await response.arrayBuffer()).byteLength,
-              status: response.status,
-            }
-          }),
-        ),
+      const results = await mediaAnswers(
+        url,
+        cases.map(({ headers }) => headers),
       )
 
       expect(results).toEqual(
