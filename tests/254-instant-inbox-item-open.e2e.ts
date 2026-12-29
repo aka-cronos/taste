@@ -128,6 +128,12 @@ describe('Instant inbox item open', { session: 'owner' }, () => {
 
       await openInbox(app, browser, pub.label)
 
+      const late = await seedInboxItem(
+        app,
+        ownedPaths,
+        `Late arrival ${randomUUID().slice(0, 8)}`,
+      )
+
       const inboxRequests: string[] = []
       await browser.route(serverFunctionRoute, async route => {
         const name = serverFunction(route.request.url)
@@ -154,6 +160,9 @@ describe('Instant inbox item open', { session: 'owner' }, () => {
           return null
         })
         await expect.poll(() => inboxRequests.length).toBeGreaterThanOrEqual(1)
+        // The clock may only move on once the new list is in: a response that
+        // lands after the move counts as fresh, and coming back asks for nothing.
+        await expect(screen.getByRole('link', late.label)).toBeVisible()
 
         const beforePageReturn = inboxRequests.length
         await browser.clock.setFixedTime(
