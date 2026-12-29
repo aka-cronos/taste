@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/date'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import { itemCountLabel } from '@/lib/items/model'
 import type { DiscardEntry } from '@/lib/items/store'
+import { isRequestPending } from '@/lib/query-client'
 
 const mutationKey = ['owner', 'forget-discarded'] as const
 
@@ -34,7 +35,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
   const error = mutation.error ? 'Could not forget it. Please try again.' : ''
 
   function forget(entry: DiscardEntry) {
-    if (queryClient.isMutating({ mutationKey })) {
+    if (isRequestPending(queryClient, mutationKey)) {
       return
     }
     mutation.mutate(entry.id)

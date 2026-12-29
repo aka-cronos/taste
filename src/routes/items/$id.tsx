@@ -10,7 +10,7 @@ import type { ItemView } from '@/lib/items/item-view'
 import { itemLabel } from '@/lib/items/model'
 import { itemShareMeta } from '@/lib/items/share'
 import { loadedData } from '@/lib/loaded-data'
-import { itemQuery } from '@/lib/queries'
+import { isOnScreen, itemQuery } from '@/lib/queries'
 import { getRequestOrigin } from '@/lib/request-origin'
 
 interface ItemPageData extends ItemView {
@@ -25,9 +25,13 @@ async function loadItem({
   params: { id: string }
   context: { owner: Owner | null; queryClient: QueryClient }
 }): Promise<ItemPageData> {
+  const { queryClient } = context
   const options = itemQuery(params.id, context.owner?.email)
-  await context.queryClient.ensureQueryData(options)
-  const view = await context.queryClient.fetchQuery(options)
+  // An item on screen refreshes by itself. Loading it here too would replace
+  // the page, and any edits in its form, with an error when that fails.
+  const view = isOnScreen(queryClient, options.queryKey)
+    ? await queryClient.ensureQueryData(options)
+    : await queryClient.fetchQuery(options)
   if (!view) {
     throw notFound()
   }

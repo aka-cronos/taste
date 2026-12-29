@@ -193,6 +193,170 @@ describe('serveMedia', () => {
     expect(part.status).toBe(206)
   })
 
+  describe.each(['if-match', 'if-none-match'])('with %s', name => {
+    /** Serves `pub` and returns what each read asked R2 to check. */
+    async function conditionsSent(headers: Record<string, string>) {
+      const reads = vi.spyOn(bucket, 'get')
+      const response = await serve(pub, false, headers)
+      const sent = reads.mock.calls.map(([, options]) =>
+        new Headers(
+          options?.onlyIf instanceof Headers ? options.onlyIf : undefined,
+        ).get(name),
+      )
+      return { sent, status: response.status }
+    }
+
+    it.each([
+      ['no quotes', FAKE_ETAG],
+      ['no closing quote', `"${FAKE_ETAG}`],
+      ['no opening quote', `${FAKE_ETAG}"`],
+      ['a lowercase weak prefix', `w/${ETAG}`],
+      ['a space inside the quotes', '"fake etag"'],
+      ['no comma between two', `${ETAG} "old"`],
+      ['one bad member in a list', `${ETAG}, old`],
+      ['a wildcard in a list', `*, ${ETAG}`],
+    ])('ignores a value with %s', async (_, value) => {
+      expect(await conditionsSent({ [name]: value })).toEqual({
+        sent: [null],
+        status: 200,
+      })
+      const part = await serve(pub, false, {
+        [name]: value,
+        range: 'bytes=0-4',
+      })
+      expect(part.status).toBe(206)
+    })
+
+    it.each([
+      ['a strong ETag', ETAG],
+      ['a weak ETag', `W/${ETAG}`],
+      ['an empty ETag', '""'],
+      ['a comma inside an ETag', '"a,b"'],
+      ['a list', `"old", W/"older",${ETAG}`],
+      ['a list with empty members', `, "old",, ${ETAG},`],
+      ['the wildcard', '*'],
+    ])('passes on %s as it came', async (_, value) => {
+      const { sent } = await conditionsSent({ [name]: value })
+      expect(sent.length).toBeGreaterThan(0)
+      expect(new Set(sent.filter(Boolean))).toEqual(new Set([value]))
+    })
+  })
+
+  it.each<[string, Record<string, string>, number]>([
+    ['If-None-Match', { 'if-match': FAKE_ETAG, 'if-none-match': ETAG }, 304],
+    ['If-Match', { 'if-match': '"old"', 'if-none-match': FAKE_ETAG }, 412],
+    [
+      'If-Unmodified-Since',
+      {
+        'if-match': FAKE_ETAG,
+        'if-none-match': ETAG,
+        'if-unmodified-since': BEFORE,
+      },
+      412,
+    ],
+    [
+      'If-Modified-Since',
+      { 'if-modified-since': AFTER, 'if-none-match': FAKE_ETAG },
+      304,
+    ],
+  ])(
+    'still checks %s when it ignores a malformed one',
+    async (_, headers, status) => {
+      expect((await serve(pub, false, headers)).status).toBe(status)
+    },
+  )
+
+  describe.each([
+    ['no value', ''],
+    ['only a comma', ','],
+    ['only commas and spaces', ', ,\t,'],
+  ])('with an ETag list of %s', (_, empty) => {
+    /** The ETag conditions of every read, none of which may be an empty list. */
+    function etagsRead() {
+      const reads = vi.spyOn(bucket, 'get')
+      return () =>
+        reads.mock.calls.flatMap(([, options]) =>
+          [
+            ...new Headers(
+              options?.onlyIf instanceof Headers ? options.onlyIf : undefined,
+            ),
+          ].filter(([name]) => name.endsWith('-match')),
+        )
+    }
+
+    it.each<[string, Record<string, string>]>([
+      ['alone', {}],
+      ['when If-None-Match matches', { 'if-none-match': ETAG }],
+      ['when If-None-Match is empty too', { 'if-none-match': empty }],
+      ['when If-Unmodified-Since holds', { 'if-unmodified-since': AFTER }],
+    ])('answers 412 to If-Match %s', async (__, others) => {
+      const read = etagsRead()
+      for (const range of [null, 'bytes=0-4', 'bytes=9999-']) {
+        // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+        const response = await serve(pub, false, {
+          'if-match': empty,
+          ...others,
+          ...(range && { range }),
+        })
+        expect(response.status).toBe(412)
+        expect(response.headers.get('etag')).toBe(ETAG)
+      }
+      expect(read().filter(([, value]) => !value.includes('"'))).toEqual([])
+    })
+
+    it.each<[string, Record<string, string>, number[]]>([
+      ['serves the file', {}, [200, 206, 416]],
+      [
+        'serves the file whatever If-Modified-Since says',
+        { 'if-modified-since': AFTER },
+        [200, 206, 416],
+      ],
+      [
+        'still checks If-Unmodified-Since',
+        { 'if-modified-since': AFTER, 'if-unmodified-since': BEFORE },
+        [412, 412, 412],
+      ],
+      ['still checks If-Match', { 'if-match': '"old"' }, [412, 412, 412]],
+    ])('%s with If-None-Match', async (__, others, statuses) => {
+      const read = etagsRead()
+      const got: number[] = []
+      for (const range of [null, 'bytes=0-4', 'bytes=9999-']) {
+        // biome-ignore lint/performance/noAwaitInLoops: one request at a time
+        const response = await serve(pub, false, {
+          'if-none-match': empty,
+          ...others,
+          ...(range && { range }),
+        })
+        got.push(response.status)
+      }
+      expect(got).toEqual(statuses)
+      expect(read().filter(([name]) => name === 'if-none-match')).toEqual([])
+    })
+
+    it.each(['if-match', 'if-none-match'])(
+      'answers 404 to %s for a missing or hidden file',
+      async name => {
+        const headers = { [name]: empty }
+        expect((await serve(gone, false, headers)).status).toBe(404)
+        const reads = vi.spyOn(bucket, 'get')
+        expect((await serve(inbox, false, headers)).status).toBe(404)
+        expect(reads).not.toHaveBeenCalled()
+      },
+    )
+
+    it('answers 404 to If-Match if the file is deleted between reads', async () => {
+      const { get } = bucket
+      vi.spyOn(bucket, 'get').mockImplementationOnce(async (key, options) => {
+        const object = await get(key, options)
+        await bucket.delete(pub)
+        return object
+      })
+      const response = await serve(pub, false, { 'if-match': empty })
+      expect(response.status).toBe(404)
+      expect(response.headers.has('etag')).toBe(false)
+    })
+  })
+
   it('answers 404 to a copy kept from before the item was hidden', async () => {
     await test.store.setStatus([pub.replace('items/', '')], 'inbox')
     const known = { 'if-none-match': ETAG }

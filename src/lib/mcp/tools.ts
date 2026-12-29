@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { PublicFetcher } from '@/lib/items/fetch-url'
 import type { IntakeStorage } from '@/lib/items/intake'
 import { ITEM_TYPES } from '@/lib/items/model'
+import { MAX_SEARCH_WORDS } from '@/lib/items/read'
 import { ownerItems } from '@/lib/items/store'
 import {
   registerReadPrompts,
@@ -35,14 +36,6 @@ function result(value: unknown, origin: string) {
   })
   return { content: [{ text, type: 'text' as const }] }
 }
-
-/**
- * The largest request, in bytes. It fits the largest single file, a 15 MB clip
- * (20 MB in base64), or 17 MB of files together, with room for the item's text.
- * Do not raise it: the SDK holds several copies of the request, so saving that
- * clip already peaks near 110 MB of the 128 MB a Worker has.
- */
-const MAX_REQUEST_BYTES = 24 * 1024 * 1024
 
 /**
  * The MCP server for the owner's items and memories. Write tools are offered
@@ -89,7 +82,7 @@ export function createTools(
               .max(2000)
               .optional()
               .describe(
-                'Full-text query over title, description, note and tags.',
+                `Full-text query over title, description, note and tags. Items must have every word (AND); only the first ${MAX_SEARCH_WORDS} different words count.`,
               ),
             status: z
               .enum(['inbox', 'published'])
@@ -186,6 +179,6 @@ export function createTools(
       }
       return server
     },
-    { legacy: 'stateless', maxRequestBodySize: MAX_REQUEST_BYTES },
+    { legacy: 'stateless' },
   )
 }

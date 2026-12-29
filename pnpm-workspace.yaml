@@ -1,3 +1,8 @@
 allowBuilds:
   esbuild: true
   workerd: true
+patchedDependencies:
+  # Escapes NUL in strings: raw in an inline script, the HTML parser turns it
+  # into U+FFFD, so the browser would hydrate other text than the server sent.
+  # Drop it once the seroval in use escapes NUL (#161).
+  seroval@1.8.0: patches/seroval@1.8.0.patch

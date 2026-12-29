@@ -9,7 +9,7 @@ import { executeLocalSql } from './support/local-sql'
 import { ownedTest } from './support/owned'
 import { publishImage } from './support/publish-image'
 import { publishNote } from './support/publish-note'
-import { seedItems } from './support/seed-items'
+import { removePrefix, seedItems, tagItem } from './support/seed-items'
 
 const TAG_COMBOBOX = 'Tags (match all selected)'
 
@@ -21,20 +21,6 @@ const publishNotes = (app: WebApp, prefix: string, notes: string[]) =>
       const id = `${prefix}-${String(at).padStart(2, '0')}`
       return { at, id, note, title: id }
     }),
-  )
-
-const tagFirstNote = (app: WebApp, prefix: string) =>
-  executeLocalSql(
-    app,
-    `INSERT INTO tags (name, normalized_name) VALUES ('${prefix}', '${prefix}');
-    INSERT INTO item_tags (item_id, tag_id) SELECT '${prefix}-01', id FROM tags WHERE normalized_name = '${prefix}';`,
-  )
-
-const removeNotes = (app: WebApp, prefix: string) =>
-  executeLocalSql(
-    app,
-    `DELETE FROM items WHERE id GLOB '${prefix}*';
-    DELETE FROM tags WHERE normalized_name GLOB '${prefix}*';`,
   )
 
 const galleryTest = test.extend<{
@@ -54,23 +40,23 @@ const galleryTest = test.extend<{
             : 'A short design reference.',
         )
         await publishNotes(app, subPrefix, notes)
-        await tagFirstNote(app, subPrefix)
+        await tagItem(app, `${subPrefix}-01`, subPrefix)
         return subPrefix
       })
     } finally {
-      await removeNotes(app, prefix)
+      await removePrefix(app, prefix)
     }
   },
   unrelatedItem: async ({ app }, use) => {
     const prefix = `unrelated${randomUUID().replaceAll('-', '')}`
     const remove = async () => {
-      await removeNotes(app, prefix)
+      await removePrefix(app, prefix)
     }
     try {
       await use({
         publish: async () => {
           await publishNotes(app, prefix, ['Another flow published this.'])
-          await tagFirstNote(app, prefix)
+          await tagItem(app, `${prefix}-01`, prefix)
         },
         remove,
       })
@@ -307,7 +293,7 @@ describe('Gallery filters, masonry, tall images, and drawer', {
           screen.getByRole('link', `${prefix} ink only`),
         ).toHaveCount(0)
       } finally {
-        await removeNotes(app, prefix)
+        await removePrefix(app, prefix)
       }
     },
   )

@@ -51,10 +51,8 @@ export function ItemDrawer({
   })
   let title = 'Loading…'
   let body = <DrawerMessage>Loading…</DrawerMessage>
-  if (isError) {
-    title = 'Could not load the item'
-    body = <DrawerMessage>Please try again.</DrawerMessage>
-  } else if (view) {
+  // A failed refetch keeps the loaded item, and any edits in its form.
+  if (view) {
     title = itemLabel(view.item)
     body = (
       <ItemPanelContent
@@ -67,6 +65,9 @@ export function ItemDrawer({
         view={view}
       />
     )
+  } else if (isError) {
+    title = 'Could not load the item'
+    body = <DrawerMessage>Please try again.</DrawerMessage>
   } else if (view === null) {
     title = 'Item not found'
     body = <DrawerMessage>This item is no longer available.</DrawerMessage>

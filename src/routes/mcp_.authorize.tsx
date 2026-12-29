@@ -42,9 +42,12 @@ function Authorize() {
     <main className='mx-auto max-w-xl space-y-6 px-6 py-16'>
       <h1 className='text-2xl font-semibold'>Connect to Taste</h1>
       <p className='text-muted-foreground'>
+        Allow your MCP client to search and read your references, including your
+        private inbox, and your taste profile (published and recently discarded
+        memories).{' '}
         {canWrite
-          ? 'Allow your MCP client to search and read your references, save to your inbox, and edit metadata. It cannot publish or delete anything.'
-          : 'Allow your MCP client to search and read your references, including your private inbox. It cannot edit, publish or delete anything.'}
+          ? 'It can also save references and propose memories to your inbox, and edit metadata. It cannot publish or delete anything.'
+          : 'It cannot edit, publish or delete anything.'}
       </p>
       <p className='text-sm break-all'>
         Client: {query.get('client_id') ?? 'Continue from your MCP client'}

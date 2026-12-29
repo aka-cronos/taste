@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { createServerFn } from '@tanstack/react-start'
+import { itemIdSchema } from '@/lib/items/edit-input'
 import type { GalleryFilters } from '@/lib/items/search'
 import { galleryFiltersSchema } from '@/lib/items/search'
 import { publicItems } from '@/lib/items/store'
@@ -14,14 +15,7 @@ export const listGallery = createServerFn({ method: 'GET' })
 
 /** One published item, or null when it does not exist or is in the inbox. */
 export const getGalleryItem = createServerFn({ method: 'GET' })
-  .validator((input: { id: string }) => {
-    // The input comes from the client; check it despite its declared type.
-    const { id }: { id?: unknown } = input
-    if (typeof id !== 'string' || id.length === 0) {
-      throw new Error('Expected an item id.')
-    }
-    return { id }
-  })
+  .validator((input: { id: string }) => itemIdSchema.parse(input))
   .handler(({ data }) => publicItems(env.DB).get(data.id))
 
 export const listGalleryTags = createServerFn({ method: 'GET' }).handler(() =>

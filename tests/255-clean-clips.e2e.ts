@@ -12,8 +12,6 @@ import {
 } from './support/item-gallery'
 import { ownedInboxWriterTest, ownedTest } from './support/owned'
 
-// On its own, a clip as wide as the phone or wider overflows its page (#256).
-const loop = { ...wideClip, height: 180, width: 320 }
 const loops = [wideClip, wideClip, wideClip] as const
 
 const pageVideo = 'main video'
@@ -112,12 +110,12 @@ describe('Clean clips', { session: 'owner' }, () => {
       const published = await seedGallery(
         { app, ownedPaths },
         'Standalone loop',
-        [loop],
+        [wideClip],
       )
       const inbox = await seedGallery(
         { app, ownedPaths },
         'Inbox standalone loop',
-        [loop],
+        [wideClip],
         { status: 'inbox' },
       )
       await browser.setViewport({ width: 390, height: 844 })
@@ -188,7 +186,7 @@ describe('Clean clips', { session: 'owner' }, () => {
     'A tap pauses the clip and shows a play icon, and another tap plays it and removes the icon',
     async ({ app, browser, ownedPaths, screen }) => {
       const { path } = await seedGallery({ app, ownedPaths }, 'Tap loop', [
-        loop,
+        wideClip,
       ])
       await app.open(path)
       await verifyPlayback(browser, pageVideo)
@@ -205,7 +203,7 @@ describe('Clean clips', { session: 'owner' }, () => {
     'The clip is one focusable control with an accessible name and Enter and Space toggle it',
     async ({ app, browser, ownedPaths, screen }) => {
       const { path } = await seedGallery({ app, ownedPaths }, 'Keyboard loop', [
-        loop,
+        wideClip,
       ])
       await app.open(path)
       await verifyPlayback(browser, pageVideo)
@@ -244,7 +242,7 @@ describe('Clean clips', { session: 'owner' }, () => {
       const { path } = await seedGallery(
         { app, ownedPaths },
         'Autoplay fallback loop',
-        [loop],
+        [wideClip],
       )
       const play = screen.getByRole('button', 'Play Autoplay fallback loop')
       await browser.emulateMedia({ reducedMotion: 'reduce' })
@@ -345,7 +343,7 @@ describe('Clean clips', { session: 'owner' }, () => {
     'A tap on a clip card opens its item',
     async ({ app, browser, ownedPaths, screen }) => {
       const { path } = await seedGallery({ app, ownedPaths }, 'Card loop', [
-        loop,
+        wideClip,
       ])
       await app.open('/')
       await waitForHydration(browser, `a[href="${path}"]`)

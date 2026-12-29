@@ -1,3 +1,4 @@
+import { HeadContent, Outlet } from '@tanstack/react-router'
 import {
   cleanup,
   fireEvent,
@@ -22,6 +23,7 @@ import {
 } from '@/lib/memories/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/inbox_.memories'
+import { Route as PublishedRoute } from '@/routes/memories'
 import { ownerItemFor } from '@/test/owner-item'
 import { renderAppRoute, stubBootstrap } from '@/test/router'
 
@@ -184,6 +186,34 @@ it('shows each pending memory with its origin and its evidence, in order', async
     '/media/p/small',
   )
   expect(row(TYPE).queryByRole('list', { name: 'Evidence' })).toBeNull()
+})
+
+it.each([
+  ['/inbox/memories', 'Pending memories · Taste'],
+  ['/memories', 'Memories · Taste'],
+])('titles the browser tab of %s "%s"', async (url, title) => {
+  stubBootstrap({ owner })
+  await renderAppRoute({
+    root: {
+      beforeLoad: RootRoute.options.beforeLoad,
+      component: () => (
+        <>
+          <HeadContent />
+          <Outlet />
+        </>
+      ),
+    },
+    routes: {
+      '/': {},
+      '/inbox': {},
+      '/inbox/discarded': {},
+      '/inbox/memories': Route.options,
+      '/items/$id': {},
+      '/memories': PublishedRoute.options,
+    },
+    url,
+  })
+  expect(document.title).toBe(title)
 })
 
 it('opens an evidence item over the tab', async () => {

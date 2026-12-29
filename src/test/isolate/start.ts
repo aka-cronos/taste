@@ -2,6 +2,9 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import type { User } from 'better-auth'
+import { betterAuth } from 'better-auth'
+import { makeSignature } from 'better-auth/crypto'
 import { getMigrations } from 'better-auth/db/migration'
 import { createTestHarness } from 'wrangler'
 import { createAuthOptions } from '@/lib/auth/options'
@@ -78,6 +81,27 @@ export async function startColdIsolate({ newDatabase = false } = {}) {
         headers: { ...headers, [CANCEL_HEADER]: String(turns) },
       })
       return response.text()
+    },
+    /** The Worker's database, on D1's own engine. */
+    db: DB,
+    /** The `cookie` header of a new session of the owner. */
+    ownerCookie: async () => {
+      const auth = await betterAuth(authOptions).$context
+      // Straight to the table: the owner gate only runs inside a request.
+      const user = await auth.adapter.create<Record<string, unknown>, User>({
+        data: {
+          createdAt: new Date(),
+          email: AUTH_ENV.OWNER_EMAIL,
+          emailVerified: true,
+          name: 'Owner',
+          updatedAt: new Date(),
+        },
+        model: 'user',
+      })
+      const { token } = await auth.internalAdapter.createSession(user.id)
+      const signature = await makeSignature(token, auth.secret)
+      const value = encodeURIComponent(`${token}.${signature}`)
+      return `${auth.authCookies.sessionToken.name}=${value}`
     },
     /** The names of the database's tables and indexes. */
     schema: async () => {

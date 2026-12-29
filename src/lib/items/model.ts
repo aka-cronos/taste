@@ -121,6 +121,8 @@ export function normalizeText(text: string) {
   return text.normalize('NFKC').trim().replace(WHITESPACE, ' ').toLowerCase()
 }
 
+export const MAX_TAG_LENGTH = 100
+
 /**
  * Tags are unique per normalized name, so "Brutalism", " brutalism " and
  * "BRUTALISM" are the same tag.
