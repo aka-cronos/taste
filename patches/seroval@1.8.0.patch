@@ -1,0 +1,124 @@
+diff --git a/dist/dev/shared-Cf-Bmoy-.js b/dist/dev/shared-Cf-Bmoy-.js
+index 3817ec6d300c6ca6f643d53358faf4cf106b1a4c..450cc065594ffe5ac498d508454327819d4e09bc 100644
+--- a/dist/dev/shared-Cf-Bmoy-.js
++++ b/dist/dev/shared-Cf-Bmoy-.js
+@@ -317,7 +317,7 @@ const ERROR_CONSTRUCTOR_STRING = /* @__PURE__ */ createErrorConstructorStringTab
+ //#endregion
+ //#region src/core/string.ts
+ const MIN_JSON_STRINGIFY_LENGTH = 64;
+-const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029]/;
++const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029\0]/;
+ const JSON_ESCAPE_DIFFERENCES = /[\x00-\x07\x0b\x0e-\x1f\ud800-\udfff]/;
+ const LESS_THAN = /</g;
+ const LINE_SEPARATOR = /\u2028/g;
+@@ -332,6 +332,7 @@ function escapeCharCode(code) {
+ 		case 9: return "\\t";
+ 		case 12: return "\\f";
+ 		case 60: return "\\x3C";
++		case 0: return "\\x00";
+ 		case 8232: return "\\u2028";
+ 		case 8233: return "\\u2029";
+ 		default: return;
+@@ -398,6 +399,9 @@ function deserializeString(str) {
+ 				if (str.startsWith("3C", index + 2)) {
+ 					replacement = "<";
+ 					length = 4;
++				} else if (str.startsWith("00", index + 2)) {
++					replacement = "\0";
++					length = 4;
+ 				}
+ 				break;
+ 			case 117: if (str.startsWith("2028", index + 2)) {
+diff --git a/dist/dev/shared-DWx3Bwb6.cjs b/dist/dev/shared-DWx3Bwb6.cjs
+index 889ea94ed2c61620f6b48302c21a3171596720a3..6ac2b226df395a33cd1b0d0d608a27d075e35d04 100644
+--- a/dist/dev/shared-DWx3Bwb6.cjs
++++ b/dist/dev/shared-DWx3Bwb6.cjs
+@@ -340,7 +340,7 @@ const ERROR_CONSTRUCTOR_STRING = /* @__PURE__ */ createErrorConstructorStringTab
+ //#endregion
+ //#region src/core/string.ts
+ const MIN_JSON_STRINGIFY_LENGTH = 64;
+-const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029]/;
++const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029\0]/;
+ const JSON_ESCAPE_DIFFERENCES = /[\x00-\x07\x0b\x0e-\x1f\ud800-\udfff]/;
+ const LESS_THAN = /</g;
+ const LINE_SEPARATOR = /\u2028/g;
+@@ -355,6 +355,7 @@ function escapeCharCode(code) {
+ 		case 9: return "\\t";
+ 		case 12: return "\\f";
+ 		case 60: return "\\x3C";
++		case 0: return "\\x00";
+ 		case 8232: return "\\u2028";
+ 		case 8233: return "\\u2029";
+ 		default: return;
+@@ -421,6 +422,9 @@ function deserializeString(str) {
+ 				if (str.startsWith("3C", index + 2)) {
+ 					replacement = "<";
+ 					length = 4;
++				} else if (str.startsWith("00", index + 2)) {
++					replacement = "\0";
++					length = 4;
+ 				}
+ 				break;
+ 			case 117: if (str.startsWith("2028", index + 2)) {
+diff --git a/dist/shared-DJIVyqa9.js b/dist/shared-DJIVyqa9.js
+index f2fd2b4f24ce5e47cb38c442852bb33a4d7fc2c1..19fdb26a99d45a3105b4f348ff00dceed289c1a2 100644
+--- a/dist/shared-DJIVyqa9.js
++++ b/dist/shared-DJIVyqa9.js
+@@ -317,7 +317,7 @@ const ERROR_CONSTRUCTOR_STRING = /* @__PURE__ */ createErrorConstructorStringTab
+ //#endregion
+ //#region src/core/string.ts
+ const MIN_JSON_STRINGIFY_LENGTH = 64;
+-const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029]/;
++const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029\0]/;
+ const JSON_ESCAPE_DIFFERENCES = /[\x00-\x07\x0b\x0e-\x1f\ud800-\udfff]/;
+ const LESS_THAN = /</g;
+ const LINE_SEPARATOR = /\u2028/g;
+@@ -332,6 +332,7 @@ function escapeCharCode(code) {
+ 		case 9: return "\\t";
+ 		case 12: return "\\f";
+ 		case 60: return "\\x3C";
++		case 0: return "\\x00";
+ 		case 8232: return "\\u2028";
+ 		case 8233: return "\\u2029";
+ 		default: return;
+@@ -398,6 +399,9 @@ function deserializeString(str) {
+ 				if (str.startsWith("3C", index + 2)) {
+ 					replacement = "<";
+ 					length = 4;
++				} else if (str.startsWith("00", index + 2)) {
++					replacement = "\0";
++					length = 4;
+ 				}
+ 				break;
+ 			case 117: if (str.startsWith("2028", index + 2)) {
+diff --git a/dist/shared-u-KYXAax.cjs b/dist/shared-u-KYXAax.cjs
+index eaca5e59c5445a70f820ce8ab080d95f9f5430cb..757f8042c4e56753687f007ac9c4cbc0c2ee0184 100644
+--- a/dist/shared-u-KYXAax.cjs
++++ b/dist/shared-u-KYXAax.cjs
+@@ -340,7 +340,7 @@ const ERROR_CONSTRUCTOR_STRING = /* @__PURE__ */ createErrorConstructorStringTab
+ //#endregion
+ //#region src/core/string.ts
+ const MIN_JSON_STRINGIFY_LENGTH = 64;
+-const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029]/;
++const NEEDS_ESCAPE = /["\\\n\r\b\t\f<\u2028\u2029\0]/;
+ const JSON_ESCAPE_DIFFERENCES = /[\x00-\x07\x0b\x0e-\x1f\ud800-\udfff]/;
+ const LESS_THAN = /</g;
+ const LINE_SEPARATOR = /\u2028/g;
+@@ -355,6 +355,7 @@ function escapeCharCode(code) {
+ 		case 9: return "\\t";
+ 		case 12: return "\\f";
+ 		case 60: return "\\x3C";
++		case 0: return "\\x00";
+ 		case 8232: return "\\u2028";
+ 		case 8233: return "\\u2029";
+ 		default: return;
+@@ -421,6 +422,9 @@ function deserializeString(str) {
+ 				if (str.startsWith("3C", index + 2)) {
+ 					replacement = "<";
+ 					length = 4;
++				} else if (str.startsWith("00", index + 2)) {
++					replacement = "\0";
++					length = 4;
+ 				}
+ 				break;
+ 			case 117: if (str.startsWith("2028", index + 2)) {

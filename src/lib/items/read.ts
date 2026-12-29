@@ -333,9 +333,10 @@ async function afterCursor(
       place = item.sort_key
     } else if (descending) {
       // `after.key` sorts before the keys it starts, so compare only starts.
+      // As bytes: on text, SQLite's `substr` and `length` stop at a NUL.
       return {
-        sql: `substr(${key}, 1, ${CURSOR_KEY_LENGTH}) <= ?`,
-        values: [after.key],
+        sql: `substr(CAST(${key} AS BLOB), 1, length(CAST(? AS BLOB))) <= CAST(? AS BLOB)`,
+        values: [after.key, after.key],
       }
     }
   }
