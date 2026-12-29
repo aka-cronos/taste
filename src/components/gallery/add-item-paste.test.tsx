@@ -185,7 +185,7 @@ it.each([
 })
 
 it('forgets what was pasted while a save kept the item open', async () => {
-  const request = deferred()
+  const request = deferred<null>()
   vi.mocked(saveItemEdits).mockImplementation(() => request.promise)
   const router = await openGallery()
   const dialog = await editAlpha()
@@ -193,7 +193,7 @@ it('forgets what was pasted while a save kept the item open', async () => {
   await waitFor(() => expect(saveItemEdits).toHaveBeenCalledOnce())
   await paste(LINK)
   expect(screen.queryByRole('alertdialog')).toBeNull()
-  await act(() => request.resolve())
+  await act(() => request.resolve(null))
   await within(dialog).findByRole('button', { name: 'Edit item' })
   await act(() => router.history.back())
   expectEmpty(await pressAddItem())
