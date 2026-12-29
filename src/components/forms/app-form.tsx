@@ -3,6 +3,7 @@ import { useHydrated } from '@tanstack/react-router'
 import type { ComponentProps, ReactNode } from 'react'
 import { useId, useRef, useState } from 'react'
 import { ItemThumbnail } from '@/components/gallery/item-thumbnail'
+import { TagsComboboxContent } from '@/components/tags-combobox-content'
 import { Button } from '@/components/ui/button'
 import {
   Combobox,
@@ -56,6 +57,7 @@ function useFieldControl<T>() {
     errors,
     field,
     id,
+    labelId: `${id}-label`,
   }
 }
 type Control = ReturnType<typeof useFieldControl>
@@ -65,14 +67,16 @@ function Frame({
   description,
   children,
 }: {
-  control: Pick<Control, 'id' | 'errors'>
+  control: Pick<Control, 'id' | 'errors' | 'labelId'>
   label: string
   description?: ReactNode
   children: ReactNode
 }) {
   return (
     <Field data-invalid={control.errors.length > 0}>
-      <FieldLabel htmlFor={control.id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={control.id} id={control.labelId}>
+        {label}
+      </FieldLabel>
       {children}
       {description ? (
         <FieldDescription id={`${control.id}-description`}>
@@ -294,7 +298,6 @@ function TagsField({
           .map(tag => tag.trim())
           .filter(Boolean)
       : fieldValue
-  const anchor = useComboboxAnchor()
   const [query, setQuery] = useState('')
   const newTag = normalizeTagName(query)
   const items = [
@@ -317,33 +320,19 @@ function TagsField({
         }}
         value={tags}
       >
-        <ComboboxChips ref={anchor}>
-          <ComboboxValue>
-            {(values: string[]) =>
-              values.map(value => (
-                <ComboboxChip key={value} removeLabel={`Remove ${value}`}>
-                  {value}
-                </ComboboxChip>
-              ))
-            }
-          </ComboboxValue>
-          <ComboboxChipsInput
-            {...accessibility(control)}
-            onBlur={control.field.handleBlur}
-            placeholder='Find or create a tag'
-          />
-        </ComboboxChips>
-        <ComboboxContent anchor={anchor}>
-          <ComboboxList>
-            {(tag: string) => (
-              <ComboboxItem key={tag} value={tag}>
-                {suggestions.includes(tag) || tags.includes(tag)
-                  ? tag
-                  : `Create “${tag}”`}
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-        </ComboboxContent>
+        <TagsComboboxContent
+          inputProps={{
+            ...accessibility(control),
+            onBlur: control.field.handleBlur,
+            placeholder: 'Find or create a tag',
+          }}
+          labelId={control.labelId}
+          optionLabel={tag =>
+            suggestions.includes(tag) || tags.includes(tag)
+              ? tag
+              : `Create “${tag}”`
+          }
+        />
       </Combobox>
     </Frame>
   )
@@ -429,13 +418,14 @@ function ItemsField({
           </ComboboxValue>
           <ComboboxChipsInput
             {...accessibility(control, description)}
+            aria-labelledby={control.labelId}
             onBlur={control.field.handleBlur}
             placeholder='Find an item'
           />
         </ComboboxChips>
         <ComboboxContent anchor={anchor}>
           <ComboboxEmpty>{empty}</ComboboxEmpty>
-          <ComboboxList>
+          <ComboboxList aria-labelledby={control.labelId}>
             {(item: ItemSummary) =>
               item === SHOW_MORE ? (
                 <ComboboxItem key={item.id} value={item}>

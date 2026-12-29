@@ -26,6 +26,8 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   test: {
+    // The app shows days in the local time zone; expect the same ones anywhere.
+    env: { TZ: 'UTC' },
     projects: [
       {
         extends: true,

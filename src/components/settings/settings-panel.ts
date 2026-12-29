@@ -9,7 +9,8 @@ export const settingsSearchSchema = z
 
 type SettingsSearch = z.output<typeof settingsSearchSchema>
 
-function isSettingsOpen(search: unknown) {
+/** Whether a location's search params ask for the Settings drawer. */
+export function isSettingsOpen(search: unknown) {
   return Boolean(settingsSearchSchema.parse(search).settings)
 }
 
@@ -26,6 +27,16 @@ export function settingsPanelLink() {
   } as const
 }
 
+/**
+ * Navigation or redirect options that stay on the current page without the
+ * Settings drawer, with the page's own URL back in the address bar.
+ */
+export const settingsClosed = {
+  resetScroll: false,
+  search: ({ settings: _settings, ...host }: SettingsSearch) => host,
+  to: '.',
+} as const
+
 /** Whether the Settings drawer is open, and how to close it. */
 export function useSettingsPanel() {
   const router = useRouter()
@@ -33,16 +44,10 @@ export function useSettingsPanel() {
     /**
      * Does nothing when Settings is already closed. It asks the router when it
      * runs, because the caller may have unmounted since it last rendered.
-     * `replace` drops the open panel from the history.
      */
-    close: ({ replace }: { replace?: boolean } = {}) =>
+    close: () =>
       isSettingsOpen(router.latestLocation.search)
-        ? router.navigate({
-            replace,
-            resetScroll: false,
-            search: ({ settings: _settings, ...host }: SettingsSearch) => host,
-            to: '.',
-          })
+        ? router.navigate(settingsClosed)
         : undefined,
     open: isSettingsOpen(useSearch({ strict: false })),
   }

@@ -1,6 +1,7 @@
 import type { RouterHistory } from '@tanstack/react-router'
 import { createBrowserHistory } from '@tanstack/react-router'
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -10,9 +11,11 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
+import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
+import { bootstrapKey } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
@@ -66,6 +69,21 @@ const connected: ConnectedAgent = {
   name: 'Codex',
 }
 
+const owner = { email: 'owner@example.com', image: null, name: 'Owner' }
+const note: GalleryItem = {
+  credit: null,
+  description: 'On restraint',
+  id: 'nte',
+  image: null,
+  media: [],
+  note: 'Fewer colors, more contrast.',
+  publishedAt: 1,
+  sourceUrl: null,
+  tags: [],
+  title: 'Restraint',
+  type: 'note',
+}
+
 let agents: ConnectedAgent[]
 let history: RouterHistory | undefined
 
@@ -106,9 +124,7 @@ function holdSignOut() {
 
 async function openApp(url = '/', signedIn = true) {
   stubBootstrap({
-    owner: signedIn
-      ? { email: 'owner@example.com', image: null, name: 'Owner' }
-      : null,
+    owner: signedIn ? owner : null,
   })
   window.history.replaceState(null, '', url)
   history = createBrowserHistory()
@@ -195,6 +211,117 @@ describe('Settings', () => {
     // Back does not lead to the closed Settings.
     expect(window.history.length).toBe(entries)
   })
+
+  it('takes its URL away when a 401 ends the session, keeping the page under it', async () => {
+    agents = [connected]
+    const router = await openApp('/?q=poster&type=image')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const panel = within(await drawer())
+    fireEvent.click(
+      await panel.findByRole('button', { name: 'Disconnect Codex' }),
+    )
+    const confirm = within(await screen.findByRole('alertdialog'))
+    const entries = window.history.length
+    vi.mocked(disconnectAgent).mockImplementationOnce(() => {
+      stubBootstrap({ owner: null })
+      return Promise.reject(new Response('Sign in.', { status: 401 }))
+    })
+    fireEvent.click(confirm.getByRole('button', { name: 'Disconnect' }))
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    await waitFor(() =>
+      expect(window.location.pathname + window.location.search).toBe(
+        '/?q=poster&type=image',
+      ),
+    )
+    expect(router.state.location.search).toEqual({ q: 'poster', type: 'image' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Back does not lead to the closed Settings.
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('takes its URL away from a history entry left by an ended session', async () => {
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    fireEvent.click(
+      within(await drawer()).getByRole('button', { name: 'Close' }),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // The session ends on the page, with the Settings entry one step back.
+    stubBootstrap({ owner: null })
+    await act(() => router.options.context.queryClient.invalidateQueries())
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+
+    act(() => window.history.back())
+    await waitFor(() => expect(window.location.pathname).toBe('/'))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: 'poster' }),
+    )
+    expect(window.location.search).toBe('?q=poster')
+  })
+
+  it.each([
+    ['/?q=poster&settings=true', '/?q=poster'],
+    ['/settings?settings=true', '/settings'],
+  ])('sends visitors from %s to %s', async (url, host) => {
+    const router = await openApp(url, false)
+    await waitFor(() => expect(router.state.location.href).toBe(host))
+    expect(window.location.pathname + window.location.search).toBe(host)
+    expect(getAgents).not.toHaveBeenCalled()
+  })
+
+  it('stays open when another owner takes over the session', async () => {
+    const router = await openApp('/?q=poster')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    await drawer()
+    stubBootstrap({
+      owner: { email: 'next@example.com', image: null, name: 'Next' },
+    })
+    await act(() => router.options.context.queryClient.invalidateQueries())
+
+    expect(
+      await within(await drawer()).findByText('next@example.com'),
+    ).toBeTruthy()
+    expect(router.state.location.search).toEqual({
+      q: 'poster',
+      settings: true,
+    })
+    expect(window.location.pathname).toBe('/settings')
+  })
+
+  it.each([
+    { name: 'closes for a visitor', owner: null, settings: {} },
+    {
+      name: 'stays open for an owner who signed in elsewhere',
+      owner,
+      settings: { settings: true },
+    },
+  ])(
+    '$name, over an item already on screen',
+    async ({ owner: current, settings }) => {
+      vi.mocked(listGallery).mockResolvedValue({
+        items: [note],
+        nextCursor: null,
+      })
+      const router = await openApp('/', false)
+      router.options.context.queryClient.setQueryData(
+        bootstrapKey,
+        bootstrap => bootstrap,
+        // Old enough for the next navigation to ask who is signed in.
+        { updatedAt: 1 },
+      )
+      stubBootstrap({ owner: current })
+      await act(() =>
+        router.navigate({ search: { item: note.id, settings: true }, to: '.' }),
+      )
+      await waitFor(() =>
+        expect(router.state.location.search).toEqual({
+          item: note.id,
+          ...settings,
+        }),
+      )
+    },
+  )
 
   it('leaves a Settings reopened while signing out', async () => {
     const finishSignOut = holdSignOut()

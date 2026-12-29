@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
   HeadContent,
   Outlet,
+  redirect,
   Scripts,
   useLocation,
 } from '@tanstack/react-router'
@@ -14,6 +15,8 @@ import { lazyPanel } from '@/components/lazy-panel'
 import { LazyToaster } from '@/components/lazy-toaster'
 import { ReloadNotices } from '@/components/reload-notice'
 import {
+  isSettingsOpen,
+  settingsClosed,
   settingsSearchSchema,
   useSettingsPanel,
 } from '@/components/settings/settings-panel'
@@ -31,14 +34,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       const known = await queryClient.ensureQueryData(bootstrapQuery())
       const { item } = itemPanelSearchSchema.parse(location.search)
       const checked = queryClient.fetchQuery(bootstrapQuery())
-      if (item && itemOnScreen(queryClient, item, known.owner?.email)) {
+      // Only the owner has Settings. A cached visitor may have signed in since,
+      // so closing it waits for the check.
+      const settingsOpen = isSettingsOpen(location.search)
+      if (
+        item &&
+        (known.owner || !settingsOpen) &&
+        itemOnScreen(queryClient, item, known.owner?.email)
+      ) {
         // The item opens at once, over a page this session already shows. If
         // the check finds another session, that reruns the routes; if it
         // fails, the next navigation repeats it.
         checked.catch(() => undefined)
         return known
       }
-      return await checked
+      const session = await checked
+      if (!session.owner && settingsOpen) {
+        // However the session ended, its Settings URL goes with it.
+        throw redirect({ ...settingsClosed, replace: true })
+      }
+      return session
     },
     component: RootLayout,
     head: () => ({

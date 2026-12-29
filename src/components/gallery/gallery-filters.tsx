@@ -1,18 +1,9 @@
 import { SearchIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { startTransition, useOptimistic } from 'react'
+import { TagsComboboxContent } from '@/components/tags-combobox-content'
 import { Button } from '@/components/ui/button'
-import {
-  Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxChipsInput,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
-  useComboboxAnchor,
-} from '@/components/ui/combobox'
+import { Combobox } from '@/components/ui/combobox'
 import { Field, FieldLabel } from '@/components/ui/field'
 import {
   InputGroup,
@@ -153,7 +144,6 @@ function TagsFilter({
   options: string[]
   selected: string[]
 }) {
-  const anchor = useComboboxAnchor()
   return (
     <Field className='min-w-0 md:flex-1'>
       <FieldLabel htmlFor='gallery-tags' id='gallery-tags-label'>
@@ -168,33 +158,15 @@ function TagsFilter({
         onValueChange={onChange}
         value={selected}
       >
-        <ComboboxChips ref={anchor}>
-          {selected.map(tag => (
-            <ComboboxChip
-              className='max-w-full'
-              key={tag}
-              removeLabel={`Remove ${tag}`}
-            >
-              <span className='truncate'>{tag}</span>
-            </ComboboxChip>
-          ))}
-          {/* The open list hides the label, so `htmlFor` alone loses the name. */}
-          <ComboboxChipsInput
-            aria-labelledby='gallery-tags-label'
-            id='gallery-tags'
-            placeholder={selected.length ? undefined : 'Find a tag'}
-          />
-        </ComboboxChips>
-        <ComboboxContent anchor={anchor}>
-          <ComboboxEmpty>No tags found.</ComboboxEmpty>
-          <ComboboxList aria-labelledby='gallery-tags-label'>
-            {(tag: string) => (
-              <ComboboxItem key={tag} value={tag}>
-                {tag}
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-        </ComboboxContent>
+        <TagsComboboxContent
+          emptyMessage='No tags found.'
+          inputProps={{
+            id: 'gallery-tags',
+            placeholder: selected.length ? undefined : 'Find a tag',
+          }}
+          labelId='gallery-tags-label'
+          truncateChips
+        />
       </Combobox>
     </Field>
   )
