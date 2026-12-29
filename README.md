@@ -165,7 +165,8 @@ Open **Settings** from the header to see the agents you approved. The page also
 has the MCP URL and the steps to add it to Claude, ChatGPT and Codex. An agent is
 **Pending** until its first call to `/mcp` and **Connected** after it.
 Disconnecting an agent removes its approval and its tokens: its next call is
-rejected even if its access token had not expired. To use it again, connect it
+rejected even if its access token had not expired, and so is a call that was
+still arriving. To use it again, connect it
 and approve it like the first time. Other agents keep working.
 
 ## Account and feedback
