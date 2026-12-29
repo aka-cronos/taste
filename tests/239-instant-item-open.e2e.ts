@@ -67,7 +67,10 @@ async function openCard(
   host = '/',
 ) {
   await app.open(host)
-  await waitForHydration(browser, `a[href="${path}"]`)
+  const link = `a[href="${path}"]`
+  await waitForHydration(browser, link)
+  // Right after hydration the grid still has one layout per breakpoint.
+  await expect(browser.locator(link)).toHaveCount(1)
 }
 
 function imageState(browser: Browser, container: string, source: string) {
