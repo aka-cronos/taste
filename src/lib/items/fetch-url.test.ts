@@ -5,6 +5,7 @@ import {
   isPublicAddress,
   publicUrl,
   readLimited,
+  TooLargeError,
 } from '@/lib/items/fetch-url'
 
 const fetcher = vi.fn()
@@ -91,6 +92,52 @@ it('bounds streamed data without trusting content-length', async () => {
     new TextEncoder().encode('hello'),
   )
 })
+
+it.each([
+  ['one chunk over the limit', [12]],
+  ['a chunk crossing the limit', [6, 6]],
+  ['a chunk ending at the limit', [4, 6]],
+])('truncates at the limit and cancels the rest: %s', async (_, sizes) => {
+  const cancel = vi.fn(() => Promise.reject(new Error('Cancel failed')))
+  const stream = new ReadableStream({
+    cancel,
+    start(controller) {
+      for (const size of sizes) {
+        controller.enqueue(new Uint8Array(size).fill(size))
+      }
+    },
+  })
+  const response = new Response(stream)
+  const expected = sizes
+    .flatMap(size => new Array<number>(size).fill(size))
+    .slice(0, 10)
+  expect(await readLimited(response, 10, 'truncate')).toEqual(
+    new Uint8Array(expected),
+  )
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(response.body?.locked).toBe(false)
+})
+
+it('keeps a whole body within the limit in both modes', async () => {
+  const bytes = new Uint8Array(10).fill(1)
+  expect(await readLimited(new Response(bytes), 10)).toEqual(bytes)
+  expect(await readLimited(new Response(bytes), 10, 'truncate')).toEqual(bytes)
+  expect(await readLimited(new Response(bytes), 11, 'truncate')).toEqual(bytes)
+})
+
+it.each(['application/json', 'image/jpeg', 'video/mp4'])(
+  'rejects an oversized %s response unless asked to truncate',
+  async contentType => {
+    fetcher.mockResolvedValue(
+      new Response(new Uint8Array(101), {
+        headers: { 'content-type': contentType },
+      }),
+    )
+    await expect(
+      fetchPublicUrl('https://example.com/', 100),
+    ).rejects.toBeInstanceOf(TooLargeError)
+  },
+)
 
 it('allows public IPv6 while blocking transition and documentation ranges', () => {
   expect(isPublicAddress('2001:4860:4860::8888')).toBe(true)
