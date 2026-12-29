@@ -28,6 +28,7 @@ import { Route as RootRoute } from '@/routes/__root'
 import { Route as CollectionRoute } from '@/routes/collections/$id'
 import { Route as CollectionsRoute } from '@/routes/collections/index'
 import { Route as ItemRoute } from '@/routes/items/$id'
+import { expectNamedWhileOpen } from '@/test/combobox'
 import { deferred, elementOf } from '@/test/dom'
 import { addItem, createTestStore } from '@/test/items'
 import { componentOf, renderAppRoute, stubBootstrap } from '@/test/router'
@@ -569,6 +570,12 @@ it('adds an inbox item to two collections and removes it from one', async () => 
   )
   await waitFor(async () => expect(await members()).toEqual([two]))
   expect(await test.store.get(beta.id)).toEqual(beta)
+})
+
+it('keeps the Collections field and its list named while the list is open', async () => {
+  await seed('One')
+  await open(`/items/${alpha.id}`)
+  await expectNamedWhileOpen('Collections')
 })
 
 it('puts the stored collections back when a change fails', async () => {

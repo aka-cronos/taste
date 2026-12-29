@@ -25,6 +25,7 @@ import {
 } from '@/lib/memories/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as MemoriesRoute } from '@/routes/memories'
+import { expectNamedWhileOpen } from '@/test/combobox'
 import { ownerItemFor } from '@/test/owner-item'
 import {
   createAppRouter,
@@ -198,7 +199,7 @@ function typeDebounced(input: HTMLElement, value: string) {
 }
 
 async function pick(name: string) {
-  const picker = screen.getByLabelText('Evidence (optional)')
+  const picker = screen.getByRole('combobox', { name: 'Evidence (optional)' })
   act(() => picker.focus())
   typeDebounced(picker, name)
   fireEvent.keyDown(picker, { key: 'ArrowDown' })
@@ -224,6 +225,12 @@ it('publishes a memory written by hand, with the evidence picked', async () => {
   expect(toast.success).toHaveBeenCalledWith('Added to your taste profile.')
 })
 
+it('keeps the evidence field and its list named while the list is open', async () => {
+  await openMemories()
+  press('Add memory')
+  await expectNamedWhileOpen('Evidence (optional)')
+})
+
 describe('with more matches than one page of the gallery', () => {
   const inputSchema = z.object({
     cursor: z.string().optional(),
@@ -235,7 +242,9 @@ describe('with more matches than one page of the gallery', () => {
       .mock.calls.map(([options]) => inputSchema.parse(options?.data))
       .filter(({ cursor }) => cursor)
   const picker = () =>
-    screen.getByLabelText<HTMLInputElement>('Evidence (optional)')
+    screen.getByRole<HTMLInputElement>('combobox', {
+      name: 'Evidence (optional)',
+    })
   const more = () => screen.findByRole('option', { name: 'Show more' })
 
   beforeEach(() => {
