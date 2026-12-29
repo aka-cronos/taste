@@ -9,6 +9,7 @@ import { callTool, mcpAccessToken, toolData } from './support/mcp'
 import { deleteItemFromPage, idOf, ownedInboxWriterTest } from './support/owned'
 import { publishImage } from './support/publish-image'
 import { seedItems } from './support/seed-items'
+import { removeMemories, seedMemory } from './support/seed-memories'
 
 const MEMORY_TAB = '/inbox/memories'
 const MEMORIES_PAGE = '/memories'
@@ -75,10 +76,7 @@ const test = ownedInboxWriterTest.extend<{
           const id = `${tag}-${randomUUID()}`
           const text = label(name)
           time += 1
-          await sql(`INSERT INTO memories
-            (id, text, normalized_text, origin, status, created_at, updated_at, published_at)
-            VALUES ('${id}', '${text}', '${text.toLowerCase()}', 'agent',
-            '${status}', ${time}, ${time}, ${status === 'published' ? time : 'NULL'})`)
+          await seedMemory(app, { at: time, id, origin: 'agent', status, text })
           if (evidence) {
             await sql(
               `INSERT INTO memory_evidence VALUES ('${id}', '${evidence}', 0)`,
@@ -89,9 +87,7 @@ const test = ownedInboxWriterTest.extend<{
         tag,
       })
     } finally {
-      await sql(`DELETE FROM memory_evidence WHERE memory_id GLOB '${tag}-*'
-        OR memory_id IN (SELECT id FROM memories WHERE text GLOB '${tag} *')`)
-      await sql(`DELETE FROM memories WHERE text GLOB '${tag} *'`)
+      await removeMemories(app, tag)
       await sql(`DELETE FROM memory_discards WHERE text GLOB '${tag} *'`)
       await sql(`DELETE FROM items WHERE id GLOB '${tag}-*'`)
     }

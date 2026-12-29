@@ -4,6 +4,7 @@ import { expect } from 'e2e'
 import { waitForHydration } from './support/hydration'
 import { inboxWriterTest } from './support/inbox'
 import { executeLocalSql } from './support/local-sql'
+import { removeMemories, seedMemory } from './support/seed-memories'
 
 const INBOX_MEMORIES = '/inbox/memories'
 const MEMORIES_PAGE = '/memories'
@@ -35,17 +36,18 @@ const test = inboxWriterTest.extend<{
           const id = `${tag}-${randomUUID()}`
           const text = label(value)
           time += 1
-          await sql(`INSERT INTO memories
-            (id, text, normalized_text, origin, status, created_at, updated_at, published_at)
-            VALUES ('${id}', '${text}', '${text.toLowerCase()}', 'manual',
-            '${status}', ${time}, ${time}, ${status === 'published' ? time : 'NULL'})`)
+          await seedMemory(app, {
+            at: time,
+            id,
+            origin: 'manual',
+            status,
+            text,
+          })
           return { id, text }
         },
       })
     } finally {
-      await sql(`DELETE FROM memory_evidence WHERE memory_id GLOB '${tag}-*'
-        OR memory_id IN (SELECT id FROM memories WHERE text GLOB '${tag} *')`)
-      await sql(`DELETE FROM memories WHERE text GLOB '${tag} *'`)
+      await removeMemories(app, tag)
     }
   },
 })
