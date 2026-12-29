@@ -33,18 +33,18 @@ it.each([
   [
     'mcp:read',
     'Allow read access',
-    'It cannot edit, publish or delete anything.',
+    'Allow your MCP client to search and read your references, including your private inbox, and your taste profile (published and recently discarded memories). It cannot edit, publish or delete anything.',
   ],
   [
     'mcp:read mcp:write',
     'Allow read and write access',
-    'save to your inbox, and edit metadata.',
+    'Allow your MCP client to search and read your references, including your private inbox, and your taste profile (published and recently discarded memories). It can also save references and propose memories to your inbox, and edit metadata. It cannot publish or delete anything.',
   ],
 ])('describes consent for %s', (scope, button, description) => {
   state.searchStr = `?client_id=Test+MCP&sig=test&scope=${encodeURIComponent(scope)}`
   render(<Component />)
   expect(screen.getByRole('button', { name: button })).toBeTruthy()
-  expect(screen.getByText(description, { exact: false })).toBeTruthy()
+  expect(screen.getByText(description)).toBeTruthy()
 })
 
 it('ignores a click on Allow before hydration, then sends consent once', async () => {
