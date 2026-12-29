@@ -8,7 +8,9 @@ import { executeLocalSql } from './support/local-sql'
 import { callTool, mcpAccessToken, toolData } from './support/mcp'
 import { deleteItemFromPage, idOf, ownedInboxWriterTest } from './support/owned'
 import { publishImage } from './support/publish-image'
+import type { SeedItem } from './support/seed-items'
 import { seedItems } from './support/seed-items'
+import { removeMemories, seedMemory } from './support/seed-memories'
 
 const MEMORY_TAB = '/inbox/memories'
 const MEMORIES_PAGE = '/memories'
@@ -36,7 +38,10 @@ const profileSchema = z.strictObject({
 
 const test = ownedInboxWriterTest.extend<{
   fixtures: {
-    item: (label: string, at?: number) => Promise<string>
+    item: (
+      label: string,
+      options?: Pick<SeedItem, 'at' | 'status'>,
+    ) => Promise<string>
     label: (label: string) => string
     memory: (
       label: string,
@@ -55,16 +60,17 @@ const test = ownedInboxWriterTest.extend<{
     let time = 1000
     try {
       await use({
-        item: async (name, at) => {
+        item: async (name, options) => {
           const id = `${tag}-${randomUUID()}`
           time += 1
           await seedItems(app, [
             {
-              at: at ?? time,
+              at: time,
               id,
               note: 'Synthetic evidence',
               origin: 'agent',
               title: label(name),
+              ...options,
             },
           ])
           return id
@@ -75,10 +81,7 @@ const test = ownedInboxWriterTest.extend<{
           const id = `${tag}-${randomUUID()}`
           const text = label(name)
           time += 1
-          await sql(`INSERT INTO memories
-            (id, text, normalized_text, origin, status, created_at, updated_at, published_at)
-            VALUES ('${id}', '${text}', '${text.toLowerCase()}', 'agent',
-            '${status}', ${time}, ${time}, ${status === 'published' ? time : 'NULL'})`)
+          await seedMemory(app, { at: time, id, origin: 'agent', status, text })
           if (evidence) {
             await sql(
               `INSERT INTO memory_evidence VALUES ('${id}', '${evidence}', 0)`,
@@ -89,9 +92,7 @@ const test = ownedInboxWriterTest.extend<{
         tag,
       })
     } finally {
-      await sql(`DELETE FROM memory_evidence WHERE memory_id GLOB '${tag}-*'
-        OR memory_id IN (SELECT id FROM memories WHERE text GLOB '${tag} *')`)
-      await sql(`DELETE FROM memories WHERE text GLOB '${tag} *'`)
+      await removeMemories(app, tag)
       await sql(`DELETE FROM memory_discards WHERE text GLOB '${tag} *'`)
       await sql(`DELETE FROM items WHERE id GLOB '${tag}-*'`)
     }
@@ -226,7 +227,7 @@ describe('Memories review, management, and MCP profile', () => {
       ),
     )
     // Recent, so the picker's first page shows it however full the gallery is.
-    await fixtures.item('Unrelated', Date.now())
+    await fixtures.item('Unrelated', { at: Date.now() })
     const imageLabel = fixtures.label('Evidence image')
     const imagePath = await publishImage({ app, browser, screen }, imageLabel, {
       height: 320,
@@ -324,6 +325,40 @@ describe('Memories review, management, and MCP profile', () => {
       .getByRole('button', 'Delete')
       .tap()
     await expect(published.getByText(edited)).toHaveCount(0)
+  })
+
+  test('Pending evidence of a published memory opens in the drawer over the Memories page, and Back returns there', {
+    session: 'owner',
+  }, async ({ app, browser, screen, fixtures }) => {
+    const title = fixtures.label('Pending evidence')
+    const itemId = await fixtures.item('Pending evidence', { status: 'inbox' })
+    const memory = await fixtures.memory(
+      'Published with pending evidence',
+      'published',
+      itemId,
+    )
+    const path = `/items/${itemId}`
+
+    await app.open(MEMORIES_PAGE)
+    await waitForHydration(browser, `a[href="${path}"]`)
+    const entry = screen
+      .getByRole('list', 'Published memories')
+      .getByRole('listitem')
+      .filter({ has: screen.getByText(memory) })
+    await entry.getByRole('link', title).tap()
+
+    const drawer = screen.getByRole('dialog', title)
+    await expect(drawer.getByText('Synthetic evidence')).toBeVisible()
+    await expect(browser).toHaveURL(path)
+    // The page stays mounted under the drawer.
+    await expect(
+      browser.locator('[aria-label="Published memories"]'),
+    ).toHaveCount(1)
+
+    await browser.back()
+    await expect(drawer).toBeHidden()
+    await expect(browser).toHaveURL(MEMORIES_PAGE)
+    await expect(entry.getByRole('link', title)).toBeVisible()
   })
 
   test('MCP save_memory and get_taste_profile round-trip through publish, discard, and evidence item deletion', {

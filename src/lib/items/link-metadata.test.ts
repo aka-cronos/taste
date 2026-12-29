@@ -62,3 +62,43 @@ it('parses HTML meta tags and title while skipping comments and scripts', () => 
     title: 'First & best > all',
   })
 })
+
+it('takes values only from meta tags outside comments, scripts and styles', () => {
+  const html = `
+    <!-- <title>Commented</title> --><meta name="description" content="After comment">
+    <SCRIPT type="module">const a = '<meta property="og:image" content="/script.png">'</SCRIPT >
+    <meta property="og:image" content="/cover.png">
+    <style media="print">/* <meta property="og:title" content="Styled"> */</style
+    ><title lang="en">Page <b>title</b></title>
+    <svg><title>Icon</title></svg>
+  `
+  expect(parseHtmlMetadata(html)).toEqual({
+    cover: '/cover.png',
+    description: 'After comment',
+    title: 'Page <b>title</b>Icon',
+  })
+})
+
+it('reads quoted, multiline and repeated meta tags', () => {
+  const html = `
+    <metadata name="description" content="Another element"></metadata>
+    <meta charset="utf-8"><META
+      PROPERTY='og:title'
+      CONTENT='A "quoted" > title'
+    ><meta name="description" content="It's 5 > 4"/>
+    <meta property="og:image" content="">
+    <meta property="og:image" content="/first.png?a=1&amp;b=2">
+    <meta property="og:image" content="/second.png">
+  `
+  expect(parseHtmlMetadata(html)).toEqual({
+    cover: '/first.png?a=1&b=2',
+    description: "It's 5 > 4",
+    title: 'A "quoted" > title',
+  })
+})
+
+it('returns empty metadata for HTML without meta tags or a title', () => {
+  const empty = { cover: undefined, description: '', title: null }
+  expect(parseHtmlMetadata('')).toEqual(empty)
+  expect(parseHtmlMetadata('<p>Hello</p>')).toEqual(empty)
+})

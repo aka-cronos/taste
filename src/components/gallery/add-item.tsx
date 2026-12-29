@@ -1,3 +1,4 @@
+import { useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import type { PastedItem } from '@/components/gallery/add-item-drawer'
 import { lazyPanel } from '@/components/lazy-panel'
@@ -41,7 +42,11 @@ export function AddItem({
   tags?: string[]
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  // What the last request to open the form brought. The page may refuse that
+  // request, to keep unsaved changes, and never says so: the form only gets
+  // this once it is open, and any other way in replaces it.
   const [pasted, setPasted] = useState<PastedItem>()
+  const { history } = useRouter()
   const open = controlledOpen ?? uncontrolledOpen
   const setOpen = useCallback(
     (next: boolean, options?: { ignoreBlocker?: boolean }) => {
@@ -52,18 +57,34 @@ export function AddItem({
     },
     [onOpenChange, open],
   )
+  const openWith = useCallback(
+    (item?: PastedItem) => {
+      setPasted(item)
+      setOpen(true)
+    },
+    [setOpen],
+  )
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const item = pastedItem(event)
       if (item) {
         event.preventDefault()
-        setPasted(item)
-        setOpen(true)
+        openWith(item)
       }
     }
     document.addEventListener('paste', paste)
     return () => document.removeEventListener('paste', paste)
-  }, [setOpen])
+  }, [openWith])
+  // Back and Forward can reach an entry with the form open, but bring nothing.
+  useEffect(
+    () =>
+      history.subscribe(({ action }) => {
+        if (action.type !== 'PUSH' && action.type !== 'REPLACE') {
+          setPasted(undefined)
+        }
+      }),
+    [history],
+  )
   // Leaving before the form has loaded, as with Back, cancels the paste too.
   useEffect(() => {
     if (!open) {
@@ -77,7 +98,7 @@ export function AddItem({
     >
       <Button
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={() => openWith()}
         onFocus={LazyAddItemDrawer.preload}
         onPointerEnter={LazyAddItemDrawer.preload}
         type='button'
@@ -91,7 +112,7 @@ export function AddItem({
         needed={open}
         onOpenChange={setOpen}
         open={open}
-        pasted={pasted}
+        pasted={open ? pasted : undefined}
         tags={tags}
       />
     </section>

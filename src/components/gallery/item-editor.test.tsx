@@ -25,7 +25,7 @@ import {
   permanentlyDeleteItem,
   saveItemEdits,
 } from '@/lib/items/manage-server'
-import type { GalleryItem } from '@/lib/items/model'
+import type { GalleryItem, OwnerItem } from '@/lib/items/model'
 import { getGalleryItem } from '@/lib/items/server'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route } from '@/routes/items/$id'
@@ -56,6 +56,21 @@ let editor: ItemEditorData
 /** The store keeps empty optional text as null. */
 const orNull = (value: string) => (value === '' ? null : value)
 let item: GalleryItem
+/** The owner's item, as the store returns it after the edits so far. */
+function storedItem(): OwnerItem {
+  return {
+    ...item,
+    creditAuthor: orNull(editor.creditAuthor),
+    creditUrl: orNull(editor.creditUrl),
+    description: editor.description,
+    note: orNull(editor.note),
+    origin: 'manual',
+    status: editor.status,
+    tags: editor.tags,
+    title: orNull(editor.title),
+  }
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   editor = {
@@ -81,19 +96,8 @@ beforeEach(() => {
     title: editor.title,
     type: 'note',
   }
-  // The owner's item, as the store returns it after the edits so far.
   vi.mocked(getOwnerItem).mockImplementation(() =>
-    Promise.resolve({
-      ...item,
-      creditAuthor: orNull(editor.creditAuthor),
-      creditUrl: orNull(editor.creditUrl),
-      description: editor.description,
-      note: orNull(editor.note),
-      origin: 'manual',
-      status: editor.status,
-      tags: editor.tags,
-      title: orNull(editor.title),
-    }),
+    Promise.resolve(storedItem()),
   )
   vi.mocked(getOwnerTags).mockResolvedValue(['warm', 'poster'])
   vi.mocked(getGalleryItem).mockResolvedValue(item)
@@ -107,7 +111,7 @@ function storeSaves() {
   vi.mocked(saveItemEdits).mockImplementation(options => {
     editor = { ...editor, ...editItemSchema.parse(options?.data) }
     item = { ...item, title: editor.title }
-    return Promise.resolve()
+    return Promise.resolve(storedItem())
   })
 }
 async function open(signedIn = true, url = '/items/item') {
@@ -488,8 +492,8 @@ it('uses form submission state to disable controls and prevent duplicate saves',
   let finish: (() => void) | undefined
   vi.mocked(saveItemEdits).mockImplementation(
     () =>
-      new Promise<void>(resolve => {
-        finish = resolve
+      new Promise<OwnerItem>(resolve => {
+        finish = () => resolve(storedItem())
       }),
   )
   await open()
@@ -605,8 +609,8 @@ it.each(['/items/item?edit=true', '/items/item'])(
     fill('Title', 'Saved')
     press('Save changes')
     expect(await screen.findByRole('heading', { name: 'Saved' })).toBeTruthy()
-    expect(router.state.location.href).toBe(url)
     expect(queryClientOf(router).isMutating()).toBe(1)
+    expect(screen.queryByLabelText('Title')).toBeNull()
 
     await act(async () => release())
     await waitFor(() => expect(queryClientOf(router).isMutating()).toBe(0))

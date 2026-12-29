@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import type { DiscardEntry } from '@/lib/items/store'
-import { elementOf } from '@/test/dom'
+import { deferred, elementOf } from '@/test/dom'
 import { hydrateWithRouter, renderWithRouter } from '@/test/router'
 import { DiscardedView } from './discarded-view'
 
@@ -172,4 +173,35 @@ it('disables every forget button while a request is pending and permits retry af
   expect(forgetDiscarded).toHaveBeenCalledOnce()
   finish(true)
   await waitFor(() => expect(forget.hasAttribute('disabled')).toBe(false))
+})
+
+/** The view, and a button that opens it anew. */
+function Reopenable() {
+  const [visit, setVisit] = useState(1)
+  return (
+    <>
+      <button onClick={() => setVisit(visit + 1)} type='button'>
+        Come back
+      </button>
+      <DiscardedView count={entries.length} entries={entries} key={visit} />
+    </>
+  )
+}
+
+it('forgets another entry after coming back while the first refresh still runs', async () => {
+  const refresh = deferred()
+  const refreshed = vi.fn(() => refresh.promise)
+  await renderWithRouter(<Reopenable />, client => {
+    vi.spyOn(client, 'invalidateQueries').mockImplementation(refreshed)
+    return Promise.resolve()
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Forget A post' }))
+  await waitFor(() => expect(refreshed).toHaveBeenCalledOnce())
+
+  fireEvent.click(screen.getByRole('button', { name: 'Come back' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Forget Untitled image' }))
+  await waitFor(() =>
+    expect(forgetDiscarded).toHaveBeenLastCalledWith({ data: { id: 1 } }),
+  )
+  await act(() => refresh.resolve())
 })

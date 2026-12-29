@@ -19,7 +19,7 @@ export const Route = createFileRoute('/inbox_/memories')({
     }
   },
   component: MemoriesPage,
-  head: () => ({ meta: [{ title: 'Memories · Taste' }] }),
+  head: () => ({ meta: [{ title: 'Pending memories · Taste' }] }),
   loader: async ({ context, deps }) => {
     if (!context.owner) {
       throw notFound()

@@ -27,7 +27,18 @@ export interface McpAccess {
   canWrite: boolean
 }
 
-export type CheckMcpAccess = (request: Request) => Promise<McpAccess | Response>
+/** An authorized request, whose approval may be withdrawn before it runs. */
+export interface CheckedMcpAccess {
+  /**
+   * What the call may do now: checks the owner, the client and the approval
+   * again. It keeps the verified credential: a DPoP proof is accepted only once.
+   */
+  recheck: () => Promise<McpAccess | Response>
+}
+
+export type CheckMcpAccess = (
+  request: Request,
+) => Promise<CheckedMcpAccess | Response>
 
 /** Who a verified credential speaks for, whatever kind it is. */
 interface Credential {
@@ -39,7 +50,7 @@ interface Credential {
 }
 
 /**
- * Checks who may use the MCP server: the owner's access, or the ready 401 or
+ * Checks who may use the MCP server: the owner's request, or the ready 401 or
  * 403 response. A credential adapter verifies the request; every check after
  * it is the same for all credentials.
  */
@@ -66,28 +77,38 @@ export function createMcpAccess({
     if (!credential.scopes.includes('mcp:read')) {
       return readScopeRequired()
     }
-    const { adapter, internalAdapter } = await auth.$context
-    const [user, client, consent] = await Promise.all([
-      internalAdapter.findUserById(credential.userId),
-      adapter.findOne<{ disabled?: boolean | null }>({
-        model: 'oauthClient',
-        where: [{ field: 'clientId', value: credential.clientId }],
-      }),
-      findConsent(adapter, credential),
-    ])
-    if (!isOwnerEmail(user?.email, ownerEmail)) {
-      return Response.json({ error: 'Owner access required.' }, { status: 403 })
+    const recheck = async () => {
+      const { adapter, internalAdapter } = await auth.$context
+      const [user, client, consent] = await Promise.all([
+        internalAdapter.findUserById(credential.userId),
+        adapter.findOne<{ disabled?: boolean | null }>({
+          model: 'oauthClient',
+          where: [{ field: 'clientId', value: credential.clientId }],
+        }),
+        findConsent(adapter, credential),
+      ])
+      if (!isOwnerEmail(user?.email, ownerEmail)) {
+        return Response.json(
+          { error: 'Owner access required.' },
+          { status: 403 },
+        )
+      }
+      if (!client || client.disabled || !consent) {
+        return unauthorized(baseURL)
+      }
+      const allows = (scope: string) =>
+        credential.scopes.includes(scope) && consent.scopes.includes(scope)
+      if (!allows('mcp:read')) {
+        return readScopeRequired()
+      }
+      return { canWrite: allows('mcp:write') }
     }
-    if (!client || client.disabled || !consent) {
-      return unauthorized(baseURL)
+    const access = await recheck()
+    if (access instanceof Response) {
+      return access
     }
-    const allows = (scope: string) =>
-      credential.scopes.includes(scope) && consent.scopes.includes(scope)
-    if (!allows('mcp:read')) {
-      return readScopeRequired()
-    }
-    await agentUsage(db).record(consent.id, now())
-    return { canWrite: allows('mcp:write') }
+    await agentUsage(db).record(credential.consentId, now())
+    return { recheck }
   }
 }
 

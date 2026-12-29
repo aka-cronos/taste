@@ -21,12 +21,11 @@ export const getOwnerTags = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
   .handler(async () => (await store().tags()).map(tag => tag.name))
 
+/** Saves edits. Returns the item as stored, or null when it is gone. */
 export const saveItemEdits = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
   .validator((input: unknown) => editItemSchema.parse(input))
-  .handler(async ({ data: { id, ...changes } }) => {
-    await store().update(id, changes)
-  })
+  .handler(({ data: { id, ...changes } }) => store().update(id, changes))
 
 export const changeItemVisibility = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
