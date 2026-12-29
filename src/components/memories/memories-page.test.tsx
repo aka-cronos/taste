@@ -345,6 +345,78 @@ it('edits text and evidence in place', async () => {
   expect(texts()).toEqual(['Muted palettes'])
 })
 
+describe('where focus lands when the form closes', () => {
+  const OTHER = 'Oversized type'
+  const button = (name: string) => screen.getByRole('button', { name })
+  const closed = () =>
+    waitFor(() => expect(screen.queryByLabelText('Memory')).toBeNull())
+  const rowOf = (text: string) => screen.getByText(text).closest('li')
+
+  beforeEach(() => {
+    profile = [published('other', OTHER, []), published('warm', WARM, [])]
+  })
+
+  it('returns to the edited memory after saving', async () => {
+    await openMemories()
+    press(`Edit ${WARM}`)
+    write('Muted palettes')
+    press('Save memory')
+    await closed()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(rowOf('Muted palettes')),
+    )
+  })
+
+  it('returns to the edited memory after canceling', async () => {
+    await openMemories()
+    press(`Edit ${WARM}`)
+    press('Cancel')
+    await closed()
+    expect(document.activeElement).toBe(rowOf(WARM))
+  })
+
+  it('returns to "Add memory" after saving a new one', async () => {
+    await openMemories()
+    press('Add memory')
+    write('Muted palettes')
+    press('Save memory')
+    await closed()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(button('Add memory')),
+    )
+  })
+
+  it('returns to "Add memory" after canceling a new one', async () => {
+    await openMemories()
+    press('Add memory')
+    press('Cancel')
+    await closed()
+    expect(document.activeElement).toBe(button('Add memory'))
+  })
+
+  it('falls back to the page when the edited memory is gone', async () => {
+    const router = await openMemories()
+    press(`Edit ${WARM}`)
+    profile = [published('other', OTHER, [])]
+    await act(() => router.options.context.queryClient.invalidateQueries())
+    await closed()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('main')),
+    )
+  })
+
+  it('leaves focus alone when the owner has moved it elsewhere', async () => {
+    const router = await openMemories()
+    press(`Edit ${WARM}`)
+    const link = screen.getByRole('link', { name: 'Collections' })
+    act(() => link.focus())
+    profile = [published('other', OTHER, [])]
+    await act(() => router.options.context.queryClient.invalidateQueries())
+    await closed()
+    expect(document.activeElement).toBe(link)
+  })
+})
+
 it('needs a text, and keeps the draft with the reason it was refused', async () => {
   const refusal = 'This memory is already in the taste profile.'
   vi.mocked(createMemory).mockResolvedValueOnce({

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmAction } from '@/components/confirm-action'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
@@ -39,17 +39,34 @@ function DeleteMemory({ memory: { id, text } }: { memory: MemoryView }) {
  */
 export function MemoryList({ memories }: { memories: MemoryView[] }) {
   const main = useRef<HTMLElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const editedRow = useRef<HTMLLIElement>(null)
   const [form, setForm] = useState<{ memoryId?: string } | null>(null)
   // A memory deleted elsewhere takes its form with it.
   const isWriting = Boolean(
     form && (!form.memoryId || memories.some(({ id }) => id === form.memoryId)),
   )
   const isAdding = isWriting && !form?.memoryId
-  function closeForm() {
-    setForm(null)
-    // The form goes away with the focus.
-    main.current?.focus({ preventScroll: true })
-  }
+  const closeForm = () => setForm(null)
+  // The form goes away with the focus, however it closes. An effect, because
+  // "Add memory" cannot take the focus until it is enabled again.
+  useEffect(() => {
+    if (!isWriting) {
+      return
+    }
+    const origin = editedRow.current ?? addButton.current
+    const page = main.current
+    return () => {
+      if (document.activeElement !== document.body) {
+        return
+      }
+      if (origin?.isConnected) {
+        origin.focus()
+      } else {
+        page?.focus({ preventScroll: true })
+      }
+    }
+  }, [isWriting])
   return (
     <main
       className='mx-auto w-full max-w-4xl px-4 py-6 outline-none'
@@ -66,7 +83,11 @@ export function MemoryList({ memories }: { memories: MemoryView[] }) {
             curate. Only you and they can see them.
           </p>
         </div>
-        <Button disabled={isWriting} onClick={() => setForm({})}>
+        <Button
+          disabled={isWriting}
+          onClick={() => setForm({})}
+          ref={addButton}
+        >
           Add memory
         </Button>
       </header>
@@ -79,8 +100,10 @@ export function MemoryList({ memories }: { memories: MemoryView[] }) {
         <ul aria-label='Published memories' className='flex flex-col gap-3'>
           {memories.map(memory => (
             <li
-              className='bg-card text-card-foreground flex flex-col gap-2 rounded-xl border p-3'
+              className='bg-card text-card-foreground flex flex-col gap-2 rounded-xl border p-3 outline-none'
               key={memory.id}
+              ref={memory.id === form?.memoryId ? editedRow : undefined}
+              tabIndex={-1}
             >
               {form?.memoryId === memory.id ? (
                 <MemoryForm memory={memory} onClose={closeForm} />
