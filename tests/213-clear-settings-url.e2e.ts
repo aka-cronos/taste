@@ -1,6 +1,7 @@
 import { describe, test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { waitForHydration } from './support/hydration'
+import { serverFunctionRoute } from './support/server-functions'
 import { signInAsOwner } from './support/sign-in'
 
 const INBOX_LINK = /^Inbox,/u
@@ -12,14 +13,14 @@ describe('Settings URL cleanup when session ends', () => {
     screen,
   }) => {
     await signInAsOwner({ app, browser, screen })
-    const initialOwnerQuery = browser.waitForResponse('**/_serverFn/**')
+    const initialOwnerQuery = browser.waitForResponse(serverFunctionRoute)
     await app.open('/?type=image')
     await waitForHydration(browser, 'header a[href="/settings"]')
     await initialOwnerQuery
 
     await browser.clearCookies()
     const [response] = await Promise.all([
-      browser.waitForResponse('**/_serverFn/**'),
+      browser.waitForResponse(serverFunctionRoute),
       screen.getByRole('link', 'Settings').tap(),
     ])
 
