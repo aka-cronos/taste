@@ -1,3 +1,5 @@
+import type { z } from 'zod'
+
 /**
  * Calls a server function with input its types forbid, as a client that
  * ignores them could.
@@ -7,6 +9,20 @@ export async function callUnchecked(serverFunction: unknown, data: unknown) {
     throw new Error('Expected a server function.')
   }
   return await serverFunction({ data })
+}
+
+type Validator = z.ZodType | ((input: unknown) => unknown)
+
+/** Checks input as Start does: a schema's issues become the error's text. */
+async function runValidator(validator: Validator, input: unknown) {
+  if (typeof validator === 'function') {
+    return validator(input)
+  }
+  const result = await validator['~standard'].validate(input)
+  if (result.issues) {
+    throw new Error(JSON.stringify(result.issues, undefined, 2))
+  }
+  return result.value
 }
 
 type Context = Record<string, unknown>
@@ -36,7 +52,7 @@ export function createServerFunctionFake() {
     }),
     createServerFn: () => {
       let chain: readonly Middleware[] = []
-      let validate = (input: unknown): unknown => input
+      let validator: Validator = input => input
       const builder = {
         handler:
           (handler: (args: { context: Context; data: unknown }) => unknown) =>
@@ -47,7 +63,10 @@ export function createServerFunctionFake() {
             ): Promise<unknown> => {
               const middleware = chain[index]
               if (!middleware) {
-                return handler({ context, data: validate(args?.data) })
+                return handler({
+                  context,
+                  data: await runValidator(validator, args?.data),
+                })
               }
               return await middleware({
                 context,
@@ -61,8 +80,8 @@ export function createServerFunctionFake() {
           chain = value
           return builder
         },
-        validator: (value: (input: unknown) => unknown) => {
-          validate = value
+        validator: (value: Validator) => {
+          validator = value
           return builder
         },
       }

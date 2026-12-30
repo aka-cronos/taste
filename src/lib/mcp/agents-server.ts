@@ -19,7 +19,5 @@ export const getAgents = createServerFn({ method: 'GET' })
 
 export const disconnectAgent = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) =>
-    z.object({ id: z.string().min(1) }).parse(input),
-  )
+  .validator(z.object({ id: z.string().min(1) }))
   .handler(({ data }) => agents().disconnect(data.id))
