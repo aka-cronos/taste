@@ -14,8 +14,7 @@ import {
   CarouselPrevious,
 } from '@/components/ui/carousel'
 import type { GalleryItem, ItemFile } from '@/lib/items/model'
-import { itemFiles, itemLabel } from '@/lib/items/model'
-import { SOURCE_LINK } from '@/lib/items/source-link'
+import { itemFiles, itemLabel, SOURCE_LINK } from '@/lib/items/model'
 import { itemVideoLink } from '@/lib/items/video-link'
 
 function fileSize(bytes: number) {

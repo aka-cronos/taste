@@ -4,8 +4,7 @@ import type { ReactNode } from 'react'
 import { ItemMedia } from '@/components/gallery/item-media'
 import { ShareButton } from '@/components/gallery/share-button'
 import type { GalleryItem } from '@/lib/items/model'
-import { creditRepeatsSource, hostnameOf } from '@/lib/items/model'
-import { SOURCE_LINK } from '@/lib/items/source-link'
+import { creditRepeatsSource, hostnameOf, SOURCE_LINK } from '@/lib/items/model'
 import { itemVideoLink } from '@/lib/items/video-link'
 
 function CreditLine({ item }: { item: GalleryItem }) {

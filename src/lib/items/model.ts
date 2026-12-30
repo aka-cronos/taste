@@ -158,6 +158,15 @@ export function safeHttpUrl(value: string | null | undefined) {
   }
 }
 
+/**
+ * How a link to an item's source or credit opens. Here because every view that
+ * has one loads this module: one of its own would be one more request.
+ */
+export const SOURCE_LINK = {
+  rel: 'noopener noreferrer nofollow',
+  target: '_blank',
+} as const
+
 export function hostnameOf(url: string) {
   return new URL(url).hostname.replace(LEADING_WWW, '')
 }

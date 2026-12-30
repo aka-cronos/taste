@@ -19,8 +19,12 @@ import { ListEmpty } from '@/components/list-empty'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import type { OwnerItem } from '@/lib/items/model'
-import { hostnameOf, itemCountLabel, itemLabel } from '@/lib/items/model'
-import { SOURCE_LINK } from '@/lib/items/source-link'
+import {
+  hostnameOf,
+  itemCountLabel,
+  itemLabel,
+  SOURCE_LINK,
+} from '@/lib/items/model'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
