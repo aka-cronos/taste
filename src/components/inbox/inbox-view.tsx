@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import type { OwnerItem } from '@/lib/items/model'
 import { hostnameOf, itemCountLabel, itemLabel } from '@/lib/items/model'
+import { SOURCE_LINK } from '@/lib/items/source-link'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
@@ -61,8 +62,7 @@ function InboxItem({ item }: { item: OwnerItem }) {
         <a
           className='text-muted-foreground w-fit truncate text-xs underline-offset-4 hover:underline'
           href={item.sourceUrl}
-          rel='noopener noreferrer nofollow'
-          target='_blank'
+          {...SOURCE_LINK}
         >
           {hostnameOf(item.sourceUrl)}
         </a>

@@ -6,6 +6,7 @@ import { LocalDate } from '@/components/local-date'
 import { Button } from '@/components/ui/button'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
 import { itemCountLabel } from '@/lib/items/model'
+import { SOURCE_LINK } from '@/lib/items/source-link'
 import type { DiscardEntry } from '@/lib/items/store'
 import { isRequestPending } from '@/lib/query-client'
 
@@ -80,8 +81,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
                       <a
                         className='max-w-full truncate underline-offset-4 hover:underline'
                         href={entry.sourceUrl}
-                        rel='noopener noreferrer nofollow'
-                        target='_blank'
+                        {...SOURCE_LINK}
                       >
                         {entry.sourceHost ?? entry.sourceUrl}
                       </a>
