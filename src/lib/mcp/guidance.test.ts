@@ -195,3 +195,11 @@ describe('MCP agent guidance', () => {
     )
   })
 })
+
+// Agents cache what `tools/list` returns, so a refactor must not change it.
+it('advertises the same tools and input schemas', async () => {
+  const listed = await call(z.unknown(), true, 'tools/list')
+  await expect(JSON.stringify(listed, null, 2)).toMatchFileSnapshot(
+    '__snapshots__/tools-list.snap',
+  )
+})

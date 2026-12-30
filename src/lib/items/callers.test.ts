@@ -1,6 +1,7 @@
 // Verifies how item server functions and loadItemView wire callers to D1/R2.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addManualItem } from '@/lib/items/add'
+import { itemIdSchema } from '@/lib/items/edit-input'
 import {
   deleteInbox,
   discardInbox,
@@ -191,6 +192,15 @@ describe('item server function wiring', () => {
     const prepare = vi.spyOn(storage.db, 'prepare')
     await expect(callUnchecked(getGalleryItem, input)).rejects.toThrow()
     expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('reports what is wrong with the input as the text of the error', async () => {
+    const issues = itemIdSchema.safeParse({ id: '' }).error?.issues
+    await expect(
+      callUnchecked(getGalleryItem, { id: '' }),
+    ).rejects.toMatchObject({
+      message: JSON.stringify(issues, null, 2),
+    })
   })
 
   it('opens the editor of an item without a title or credit with empty text', async () => {

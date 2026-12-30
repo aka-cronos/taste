@@ -296,6 +296,16 @@ describe('ItemDetail', () => {
     ).toBe('https://x.example/ana/1')
   })
 
+  it.each(['Ana', 'x.example'])(
+    'opens %s in a new tab without vouching for it',
+    async name => {
+      await renderWithRouter(<ItemDetail item={image} published />)
+      const anchor = screen.getByRole('link', { name })
+      expect(anchor.getAttribute('target')).toBe('_blank')
+      expect(anchor.getAttribute('rel')).toBe('noopener noreferrer nofollow')
+    },
+  )
+
   it('shows a link preview that opens the original', async () => {
     await renderWithRouter(<ItemDetail item={link} published />)
     expect(

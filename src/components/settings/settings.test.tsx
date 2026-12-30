@@ -456,6 +456,23 @@ describe('Settings', () => {
     expect(screen.getByText('Connected')).toBeTruthy()
   })
 
+  it('returns the focus to the button when the owner cancels', async () => {
+    agents = [pending]
+    await openApp('/settings')
+    const opener = await screen.findByRole('button', {
+      name: 'Disconnect Claude',
+    })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+    expect(disconnectAgent).not.toHaveBeenCalled()
+  })
+
   it('closes the confirmation even when the list cannot be refreshed', async () => {
     agents = [pending]
     vi.mocked(disconnectAgent).mockImplementation(() => {
