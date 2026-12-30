@@ -31,7 +31,7 @@ async function loadItem({
   // the page, and any edits in its form, with an error when that fails.
   const view = isOnScreen(queryClient, options.queryKey)
     ? await queryClient.ensureQueryData(options)
-    : await queryClient.fetchQuery(options)
+    : await queryClient.query(options)
   if (!view) {
     throw notFound()
   }

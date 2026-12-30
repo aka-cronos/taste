@@ -1,8 +1,8 @@
 import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
-import { bootstrapQuery } from '@/lib/queries'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import { bootstrapKey, bootstrapQuery } from '@/lib/bootstrap-query'
+import { createQueryClient } from '@/lib/query-client'
 
 vi.mock('@/lib/bootstrap', () => ({ getBootstrap: vi.fn() }))
 

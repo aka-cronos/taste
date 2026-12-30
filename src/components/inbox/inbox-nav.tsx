@@ -2,7 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
-import { bootstrapQuery } from '@/lib/queries'
+import { bootstrapQuery } from '@/lib/bootstrap-query'
 
 export type InboxSection = 'inbox' | 'memories' | 'discarded'
 

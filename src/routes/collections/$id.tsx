@@ -72,7 +72,7 @@ export const Route = createFileRoute('/collections/$id')({
     const [collection] = await Promise.all([
       onScreen
         ? queryClient.ensureQueryData(details)
-        : queryClient.fetchQuery(details),
+        : queryClient.query(details),
       queryClient.ensureInfiniteQueryData({
         ...list,
         revalidateIfStale: !onScreen,
