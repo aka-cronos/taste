@@ -1,12 +1,6 @@
 import type { ReactNode } from 'react'
 import type { InboxSection } from '@/components/inbox/inbox-nav'
 import { InboxNav } from '@/components/inbox/inbox-nav'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty'
 
 interface ReviewLayoutProps {
   children: ReactNode
@@ -46,24 +40,5 @@ export function ReviewLayout({
       </header>
       {children}
     </main>
-  )
-}
-
-/** What an inbox tab shows when it has nothing to list. */
-export function ReviewEmpty({
-  children,
-  title,
-}: {
-  /** What would show up here, and how it gets here. */
-  children: ReactNode
-  title: string
-}) {
-  return (
-    <Empty className='py-24'>
-      <EmptyHeader>
-        <EmptyTitle className='text-base'>{title}</EmptyTitle>
-        <EmptyDescription>{children}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
   )
 }

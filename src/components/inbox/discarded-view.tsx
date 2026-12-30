@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { ReviewLayout } from '@/components/inbox/review-layout'
+import { ListEmpty } from '@/components/list-empty'
 import { LocalDate } from '@/components/local-date'
 import { Button } from '@/components/ui/button'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
@@ -61,9 +62,9 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
       ) : null}
 
       {entries.length === 0 ? (
-        <ReviewEmpty title='Nothing discarded.'>
+        <ListEmpty title='Nothing discarded.'>
           What you discard from the inbox shows up here.
-        </ReviewEmpty>
+        </ListEmpty>
       ) : (
         <ul aria-label='Discarded items' className='flex flex-col divide-y'>
           {entries.map(entry => {
