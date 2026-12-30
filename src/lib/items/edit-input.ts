@@ -52,7 +52,6 @@ export const inboxSelectionSchema = z.object({
     .max(INBOX_SELECTION_MAX)
     .transform(ids => [...new Set(ids)]),
 })
-export type InboxSelection = z.infer<typeof inboxSelectionSchema>
 
 /** A discard entry to forget. */
 export const discardIdSchema = z.object({

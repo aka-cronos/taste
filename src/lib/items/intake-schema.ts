@@ -28,7 +28,7 @@ export type ImageContentType = (typeof IMAGE_TYPES)[number]
 export const VIDEO_TYPE = 'video/mp4'
 export const MEDIA_TYPES = [...IMAGE_TYPES, VIDEO_TYPE] as const
 
-export function isAllowedImageType(value: string): value is ImageContentType {
+function isAllowedImageType(value: string): value is ImageContentType {
   return IMAGE_TYPE_SET.has(value)
 }
 

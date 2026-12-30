@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { itemIdSchema } from '@/lib/items/edit-input'
 import type { ItemOrigin, ItemStatus, ItemSummary } from '@/lib/items/model'
 
-export const MEMORY_TEXT_MAX = 500
+const MEMORY_TEXT_MAX = 500
 export const MEMORY_EVIDENCE_MAX = 5
 
 /** A published memory as agents read it. */

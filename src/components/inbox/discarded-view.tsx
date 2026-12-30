@@ -18,7 +18,7 @@ interface DiscardedViewProps {
   entries: DiscardEntry[]
 }
 
-export function discardLabel(entry: DiscardEntry) {
+function discardLabel(entry: DiscardEntry) {
   return entry.title || entry.sourceHost || 'Untitled image'
 }
 

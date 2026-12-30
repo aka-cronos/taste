@@ -11,7 +11,7 @@ import type { Owner } from '@/lib/auth/owner'
 import { ownerSchema } from '@/lib/auth/owner'
 import { bootstrapKey } from '@/lib/bootstrap-query'
 
-export const navigationStaleTime = 30_000
+const navigationStaleTime = 30_000
 export const signOutMutationKey = ['auth', 'sign-out'] as const
 
 const signedInSchema = z.object({ owner: ownerSchema })
