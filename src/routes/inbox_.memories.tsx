@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, notFound } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import type { ItemPanelSearch } from '@/components/gallery/item-panel'
 import {
   itemPanelSearchSchema,
@@ -7,23 +7,16 @@ import {
 } from '@/components/gallery/item-panel'
 import { MemoriesView } from '@/components/inbox/memories-view'
 import { NotFound } from '@/components/not-found'
+import { requireOwnerRoute } from '@/lib/auth/owner-route'
 import { useOwner } from '@/lib/auth/use-owner'
 import { memoriesQuery } from '@/lib/queries'
 
 export const Route = createFileRoute('/inbox_/memories')({
   validateSearch: itemPanelSearchSchema,
-  // Memories are private; everyone else gets a plain not-found page.
-  beforeLoad: ({ context }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
-  },
+  beforeLoad: requireOwnerRoute,
   component: MemoriesPage,
   head: () => ({ meta: [{ title: 'Pending memories · Taste' }] }),
   loader: async ({ context, deps }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
     await Promise.all([
       context.queryClient.ensureQueryData({
         ...memoriesQuery(context.owner.email, 'inbox'),
