@@ -24,11 +24,10 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { ItemSummary } from '@/lib/items/model'
-import { normalizeTagName } from '@/lib/items/model'
+import { normalizeTagName, splitTagInput } from '@/lib/items/model'
 
 const { fieldContext, formContext, useFieldContext, useFormContext } =
   createFormHookContexts()
@@ -151,32 +150,6 @@ function TextareaField({ label, description, ...props }: TextProps) {
     </Frame>
   )
 }
-function SelectField({
-  label,
-  children,
-  onValueChange,
-}: {
-  label: string
-  children: ReactNode
-  onValueChange?: (value: string) => void
-}) {
-  const control = useFieldControl<string>()
-  return (
-    <Frame control={control} label={label}>
-      <NativeSelect
-        {...accessibility(control)}
-        onBlur={control.field.handleBlur}
-        onChange={e => {
-          control.change(e.target.value)
-          onValueChange?.(e.target.value)
-        }}
-        value={control.field.state.value}
-      >
-        {children}
-      </NativeSelect>
-    </Frame>
-  )
-}
 function OptionGroupField<T extends string>({
   label,
   options,
@@ -292,12 +265,7 @@ function TagsField({
   const control = useFieldControl<string[] | string>()
   const { value: fieldValue } = control.field.state
   const tags =
-    typeof fieldValue === 'string'
-      ? fieldValue
-          .split(',')
-          .map(tag => tag.trim())
-          .filter(Boolean)
-      : fieldValue
+    typeof fieldValue === 'string' ? splitTagInput(fieldValue) : fieldValue
   const [query, setQuery] = useState('')
   const newTag = normalizeTagName(query)
   const items = [
@@ -482,7 +450,6 @@ export const { useAppForm } = createFormHook({
     FileField,
     ItemsField,
     OptionGroupField,
-    SelectField,
     TagsField,
     TextareaField,
     TextField,

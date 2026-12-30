@@ -1,10 +1,17 @@
 import { z } from 'zod'
-import { ITEM_TYPES, MAX_TAG_LENGTH, safeHttpUrl } from '@/lib/items/model'
+import {
+  ITEM_TYPES,
+  MAX_TAG_LENGTH,
+  safeHttpUrl,
+  splitTagInput,
+} from '@/lib/items/model'
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024
 /** The most files one item holds. */
 export const MAX_MEDIA = 10
+/** For each of an item's texts, after trimming. `TEXT_ERROR` names it too. */
+export const MAX_ITEM_TEXT_LENGTH = 10_000
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u
 
 export const IMAGE_TYPES = [
@@ -72,7 +79,7 @@ export function mediaLabel(index: number) {
 export const itemTextSchema = z
   .string({ error: TEXT_ERROR })
   .trim()
-  .max(10_000, TEXT_ERROR)
+  .max(MAX_ITEM_TEXT_LENGTH, TEXT_ERROR)
 
 export const itemTagsSchema = z
   .array(z.string({ error: TAG_ERROR }).max(MAX_TAG_LENGTH, TAG_ERROR), {
@@ -80,21 +87,17 @@ export const itemTagsSchema = z
   })
   .max(50, TAG_ERROR)
 
-export const creditUrlSchema = z
-  .string({ error: TEXT_ERROR })
-  .trim()
-  .max(10_000, TEXT_ERROR)
-  .refine(
-    value => !value || Boolean(safeHttpUrl(value)),
-    'Use an http(s) credit URL.',
-  )
+export const creditUrlSchema = itemTextSchema.refine(
+  value => !value || Boolean(safeHttpUrl(value)),
+  'Use an http(s) credit URL.',
+)
 
 const urlFileSchema = z.strictObject({
   url: z
     .string({ error: 'Invalid URL.' })
     .trim()
     .min(1, 'Invalid URL.')
-    .max(10_000, TEXT_ERROR)
+    .max(MAX_ITEM_TEXT_LENGTH, TEXT_ERROR)
     .refine(value => Boolean(safeHttpUrl(value)), 'Invalid URL.'),
 })
 
@@ -363,13 +366,6 @@ export function intakeFieldErrors(error: z.ZodError): ItemFieldErrors {
     errors[field] ??= issue.message
   }
   return errors
-}
-
-export function splitTagInput(value: string) {
-  return value
-    .split(',')
-    .map(tag => tag.trim())
-    .filter(Boolean)
 }
 
 export function isAllowedImageFile(file: File | undefined) {

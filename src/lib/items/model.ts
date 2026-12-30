@@ -131,6 +131,14 @@ export function normalizeTagName(name: string) {
   return normalizeText(name)
 }
 
+/** The tags in a comma-separated text, as typed. */
+export function splitTagInput(value: string) {
+  return value
+    .split(',')
+    .map(tag => tag.trim())
+    .filter(Boolean)
+}
+
 /**
  * The URL when it is an absolute http(s) URL, otherwise null. Stored URLs
  * come from agents and pasted links, so anything else (`javascript:`, data

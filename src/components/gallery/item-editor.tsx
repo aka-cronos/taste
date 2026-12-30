@@ -29,6 +29,7 @@ import { FieldSet } from '@/components/ui/field'
 import { useOwner } from '@/lib/auth/use-owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editItemSchema } from '@/lib/items/edit-input'
+import { MAX_ITEM_TEXT_LENGTH } from '@/lib/items/intake-schema'
 import type { ItemView } from '@/lib/items/item-view'
 import { ownerItemView, withStatus } from '@/lib/items/item-view'
 import {
@@ -327,10 +328,13 @@ export function ItemEditor({
                           name === 'description' || name === 'note' ? (
                             <field.TextareaField
                               label={label}
-                              maxLength={10_000}
+                              maxLength={MAX_ITEM_TEXT_LENGTH}
                             />
                           ) : (
-                            <field.TextField label={label} maxLength={10_000} />
+                            <field.TextField
+                              label={label}
+                              maxLength={MAX_ITEM_TEXT_LENGTH}
+                            />
                           )
                         }
                       </form.AppField>
