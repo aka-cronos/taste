@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import { z } from 'zod'
 import type { ItemOrigin, ItemStatus, ItemSummary } from '@/lib/items/model'
 import { itemSummary, normalizeText } from '@/lib/items/model'

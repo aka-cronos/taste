@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import { env } from 'cloudflare:workers'
 import type { Owner } from '@/lib/auth/owner'
 import { ownerFromSession } from '@/lib/auth/owner'

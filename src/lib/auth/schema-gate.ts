@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import type { BetterAuthOptions } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
 

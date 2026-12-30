@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import { INBOX_SELECTION_MAX } from '@/lib/items/edit-input'
 import type {
   GalleryItem,
