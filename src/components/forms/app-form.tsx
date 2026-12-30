@@ -135,7 +135,11 @@ function TextField({
     </Frame>
   )
 }
-function TextareaField({ label, description, ...props }: TextProps) {
+function TextareaField({
+  label,
+  description,
+  ...props
+}: TextProps & Pick<ComponentProps<typeof Textarea>, 'ref'>) {
   const control = useFieldControl<string>()
   return (
     <Frame control={control} description={description} label={label}>
