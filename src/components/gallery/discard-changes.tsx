@@ -1,17 +1,8 @@
 import type { ParsedLocation } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useState } from 'react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { panelIdentity } from '@/components/gallery/item-panel'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 
 /**
  * While `enabled`, holds navigations that would close or switch the open
@@ -88,28 +79,18 @@ export function DiscardChangesDialog({
   open: boolean
 }) {
   return (
-    <AlertDialog
+    <ConfirmDialog
+      cancelLabel='Keep editing'
+      confirmLabel='Discard'
+      description='Your unsaved changes will be lost.'
+      onConfirm={onDiscard}
       onOpenChange={next => {
         if (!next) {
           onKeepEditing()
         }
       }}
       open={open}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your unsaved changes will be lost.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction onClick={onDiscard} variant='destructive'>
-            Discard
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      title='Discard changes?'
+    />
   )
 }
