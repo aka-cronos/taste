@@ -21,6 +21,5 @@ with a conventional prefix such as `fix:`, `feat:`, or `chore:`. Link the agreed
 issue with `Closes #<number>`, describe the behavior change, and record validation.
 Keep examples synthetic; exclude real secrets and personal data.
 
-Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm build`
-and `pnpm test:e2e` before requesting review. The `ci` and `e2e` checks must pass
-before squash merging.
+Before requesting review, run the commands that the `ci` and `e2e` jobs run, listed
+in [ci.yml](.github/workflows/ci.yml). Both checks must pass before squash merging.
