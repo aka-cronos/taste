@@ -111,7 +111,14 @@ export async function startColdIsolate({ newDatabase = false } = {}) {
       return results.map(({ name }) => name)
     },
     /** A complete answer, for tests that look past its status. */
-    fetch: async (path: string, init?: { headers: Record<string, string> }) => {
+    fetch: async (
+      path: string,
+      init?: {
+        body?: string
+        headers: Record<string, string>
+        method?: string
+      },
+    ) => {
       const response = await server.fetch(path, init)
       return {
         body: await response.text(),
