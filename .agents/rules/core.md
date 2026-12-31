@@ -33,7 +33,7 @@ Where a change starts. Before using a TanStack Start or Router API that the code
 - **Gallery or collection filter**: `src/lib/items/search.ts` normalizes it for the URL, the query key and the store; `src/lib/items/read.ts` turns it into SQL.
 - **Server function**: beside its feature in `src/lib/<feature>/`; it checks input and calls the store, which owns the SQL.
 - **Item field**: `src/lib/items/model.ts`, then `read.ts` (what is selected) and `store.ts` (what is written). Saving a new item, by hand or by an agent, goes through `intake-schema.ts` and `intake.ts`; editing one, through `edit-input.ts`.
-- **SQL of a list or count, or an index**: `src/lib/query-plans.test.ts` holds how SQLite reads each frequent one; give a new one its entry. Plans leave triggers out, so `src/test/isolate/search-index.test.ts` counts the rows theirs read.
+- **SQL of a list or count, or an index**: `src/lib/query-plans.test.ts` holds how SQLite reads each frequent one; give a new one its entry. Plans leave triggers out, so `src/test/isolate/search-index.test.ts` counts the rows each write reads, triggers included.
 - **MCP tool**: registered in `src/lib/mcp/tools.ts`, writes translated in `write.ts`. A schema change shows up in the stored tools of `tools/list`, which `guidance.test.ts` compares; agents cache them, so update them only when the contract is meant to change.
 - **Migration**: a new file in `migrations/`, after reading Production deploy in `docs/agents/environments.md`: the version in production keeps running on it.
 
