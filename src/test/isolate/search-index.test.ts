@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { ownerItems } from '@/lib/items/store'
+import { ownerCollections } from '@/lib/collections/store'
+import { ownerItems, publicItems } from '@/lib/items/store'
 import { startColdIsolate } from '@/test/isolate/start'
 import { addItem, fakeBucket } from '@/test/items'
 
@@ -87,5 +88,45 @@ it('no write to an item reads the whole search index', async () => {
   const many = await costs()
   for (const write of ['edit', 'remove', 'rename', 'save'] as const) {
     expect(many[write] - few[write], write).toBeLessThan(MORE_ITEMS)
+  }
+}, 30_000)
+
+it('the next page of items with one date reads none of the earlier ones', async () => {
+  await using isolate = await startColdIsolate({ newDatabase: true })
+  const { db } = isolate
+  await db.batch([
+    db
+      .prepare(`WITH RECURSIVE n (n) AS (
+          SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < ?
+        )
+        INSERT INTO items (id, type, origin, status, created_at, updated_at, published_at)
+        SELECT 'tied-' || n, 'note', 'manual', 'published', 1, 1, 1 FROM n`)
+      .bind(MORE_ITEMS),
+    db.prepare(
+      "INSERT INTO collections (id, name, created_at) VALUES ('all', 'All', 1)",
+    ),
+    db.prepare(`INSERT INTO collection_items (collection_id, item_id, added_at)
+      SELECT 'all', id, 1 FROM items`),
+  ])
+  const { counted, rowsRead } = countReads(db)
+  const visitor = publicItems(counted)
+  const collections = ownerCollections(counted)
+  const lists = {
+    gallery: visitor.list,
+    'newest first': (input: { cursor?: string; limit: number }) =>
+      collections.items('all', { ...input, sort: 'newest' }),
+    'oldest first': (input: { cursor?: string; limit: number }) =>
+      collections.items('all', { ...input, sort: 'oldest' }),
+  }
+  const earlier = 100
+  for (const [name, list] of Object.entries(lists)) {
+    // biome-ignore lint/performance/noAwaitInLoops: the reads share one count
+    const { nextCursor } = await list({ limit: earlier })
+    const firstPage = await rowsRead(() => list({ limit: 5 }))
+    const nextPage = await rowsRead(() =>
+      list({ cursor: nextCursor ?? '', limit: 5 }),
+    )
+    expect(firstPage, name).toBeGreaterThan(0)
+    expect(nextPage - firstPage, name).toBeLessThan(earlier / 2)
   }
 }, 30_000)

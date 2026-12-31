@@ -71,7 +71,11 @@ const PLANS: Record<string, Plan> = {
   },
   'items of a collection, next page of the oldest': {
     run: () => collections.items('a', { cursor, sort: 'oldest' }),
-    uses: [`${COVER} (collection_id=? AND added_at>?)`],
+    uses: [`${COVER} (collection_id=? AND (added_at,item_id)>(?,?))`],
+  },
+  'items of a collection, next page of the newest': {
+    run: () => collections.items('a', { cursor }),
+    uses: [`${COVER} (collection_id=? AND (added_at,item_id)<(?,?))`],
   },
   'items to review': {
     costly: [SORT],
@@ -111,7 +115,7 @@ const PLANS: Record<string, Plan> = {
     costly: [TAG_LIST],
     run: () => visitor.list({ cursor, tags }),
     uses: [
-      'SEARCH i USING INDEX items_status_published (status=? AND published_at<?)',
+      'SEARCH i USING INDEX items_status_published (status=? AND (published_at,id)<(?,?))',
       ...TAG,
     ],
   },

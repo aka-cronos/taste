@@ -116,6 +116,9 @@ export interface ItemOrder {
   keyType: 'number' | 'text'
 }
 
+/** A key that is a column and not an expression, such as `i.published_at`. */
+const COLUMN = /^\w+\.\w+$/u
+
 /** Newest first by when an item was published or, in the inbox, saved. */
 export const BY_ACTIVITY: ItemOrder = {
   direction: 'DESC',
@@ -344,14 +347,16 @@ async function afterCursor(
   }
   const operator = descending ? '<' : '>'
   const next = `(${key}, ${id}) ${operator} (?, ?)`
-  // SQLite cannot seek in an index to a pair that starts with an expression,
-  // such as the activity, but it can to the expression alone.
-  return order.keyType === 'number'
-    ? {
+  // On a column, the pair takes SQLite straight to the item in the index. It
+  // cannot seek to a pair that starts with an expression, such as the activity,
+  // only to the expression. On a column, that second bound would win over the
+  // pair and read every tied item. No text key has an index.
+  return order.keyType === 'text' || COLUMN.test(key)
+    ? { sql: next, values: [place, after.id] }
+    : {
         sql: `${key} ${operator}= ? AND ${next}`,
         values: [place, place, after.id],
       }
-    : { sql: next, values: [place, after.id] }
 }
 
 function pageSize(limit: number | undefined) {
