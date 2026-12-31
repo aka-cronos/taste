@@ -1,313 +1,302 @@
-{
-  "tools": [
-    {
-      "name": "search_items",
-      "description": "Search the owner’s references by full text, tags, type and status. Call list_tags first to pick tags from the owner’s vocabulary. Omit status to include published and inbox items. Returns items with tags, credit and absolute image URLs; follow nextCursor for more results.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "cursor": {
-            "description": "nextCursor from a previous search_items result.",
+[
+  {
+    "name": "search_items",
+    "description": "Search the owner’s references by full text, tags, type and status. Call list_tags first to pick tags from the owner’s vocabulary. Omit status to include published and inbox items. Returns items with tags, credit and absolute image URLs; follow nextCursor for more results.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "cursor": {
+          "description": "nextCursor from a previous search_items result.",
+          "type": "string",
+          "maxLength": 500
+        },
+        "limit": {
+          "description": "Results per page.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "q": {
+          "description": "Full-text query over title, description, note and tags. Items must have every word (AND); only the first 20 different words count.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "status": {
+          "description": "inbox: saved by agents, awaiting review. published: public.",
+          "type": "string",
+          "enum": [
+            "inbox",
+            "published"
+          ]
+        },
+        "tags": {
+          "description": "Items must have every tag (AND).",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
             "type": "string",
-            "maxLength": 500
-          },
-          "limit": {
-            "description": "Results per page.",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "q": {
-            "description": "Full-text query over title, description, note and tags. Items must have every word (AND); only the first 20 different words count.",
-            "type": "string",
-            "maxLength": 2000
-          },
-          "status": {
-            "description": "inbox: saved by agents, awaiting review. published: public.",
-            "type": "string",
-            "enum": [
-              "inbox",
-              "published"
-            ]
-          },
-          "tags": {
-            "description": "Items must have every tag (AND).",
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "image",
-              "link",
-              "note"
-            ]
+            "maxLength": 200
           }
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "image",
+            "link",
+            "note"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_item",
+    "description": "Get a reference by its id, including inbox items. Returns null if it does not exist.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
         }
       },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      }
+      "required": [
+        "id"
+      ]
     },
-    {
-      "name": "get_item",
-      "description": "Get a reference by its id, including inbox items. Returns null if it does not exist.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_tags",
+    "description": "List every tag with the number of items using it, including inbox items. Call this before saving or tagging so you reuse the owner’s vocabulary instead of inventing synonyms.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_taste_profile",
+    "description": "Get what is known about the owner’s taste: memories (short insights the owner approved, each with the ids of the items that show it as evidence) and notMyTaste (insights the owner discarded lately). Call this before curating. Call get_item on an evidence id only when you need to see an example.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "save_item",
+    "description": "Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Posts with visuals: type \"image\" with sourceUrl for the post and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. media takes up to 10 files, each a url (or raw base64 plus contentType): PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves GIFs as MP4. If a video is over 15 MB, save the post as type \"link\" with sourceUrl and no media: Taste keeps a cover and the link. imageUrl (or imageBase64 plus imageContentType) is shorthand for a single image. Pages: type \"link\" with sourceUrl; Taste fetches the cover unless you send media. Notes: type \"note\" with note. Duplicates (same sourceUrl or any same file) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "creditAuthor": {
+          "description": "Creator’s name or handle, e.g. \"@studio\".",
+          "type": "string"
         },
-        "required": [
-          "id"
-        ]
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      }
-    },
-    {
-      "name": "list_tags",
-      "description": "List every tag with the number of items using it, including inbox items. Call this before saving or tagging so you reuse the owner’s vocabulary instead of inventing synonyms.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {}
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      }
-    },
-    {
-      "name": "get_taste_profile",
-      "description": "Get what is known about the owner’s taste: memories (short insights the owner approved, each with the ids of the items that show it as evidence) and notMyTaste (insights the owner discarded lately). Call this before curating. Call get_item on an evidence id only when you need to see an example.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {}
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      }
-    },
-    {
-      "name": "save_item",
-      "description": "Save a reference to the owner’s inbox for review. Requires a rich visual description (subject, style, palette, medium, composition); reuse tags from list_tags and always pass credit. Posts with visuals: type \"image\" with sourceUrl for the post and its files in media. When a post has several photos, GIFs or short videos, send them all in media, in post order; the first is the cover. media takes up to 10 files, each a url (or raw base64 plus contentType): PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB. X serves GIFs as MP4. If a video is over 15 MB, save the post as type \"link\" with sourceUrl and no media: Taste keeps a cover and the link. imageUrl (or imageBase64 plus imageContentType) is shorthand for a single image. Pages: type \"link\" with sourceUrl; Taste fetches the cover unless you send media. Notes: type \"note\" with note. Duplicates (same sourceUrl or any same file) return duplicate: true and the existing item, merging tags only. Sources the owner discarded are rejected; skip them.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "creditAuthor": {
-            "description": "Creator’s name or handle, e.g. \"@studio\".",
-            "type": "string"
-          },
-          "creditUrl": {
-            "description": "Creator’s profile or the original work.",
-            "type": "string"
-          },
-          "description": {
-            "type": "string",
-            "description": "Rich visual description: subject, style, palette, medium, composition and why it is worth keeping."
-          },
-          "imageBase64": {
-            "description": "Raw base64 image bytes, without a data: prefix.",
-            "type": "string"
-          },
-          "imageContentType": {
-            "type": "string",
-            "enum": [
-              "image/png",
-              "image/jpeg",
-              "image/gif",
-              "image/webp"
-            ]
-          },
-          "imageUrl": {
-            "description": "Largest available image URL. Taste stores a copy. Shorthand for media with one image; image items only, never together with media.",
-            "type": "string"
-          },
-          "media": {
-            "description": "Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files; those sent as base64, up to 17 MB together. One invalid file rejects the whole save.",
-            "maxItems": 10,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "base64": {
-                  "description": "Raw base64 bytes, without a data: prefix, when there is no URL.",
-                  "type": "string"
-                },
-                "contentType": {
-                  "description": "Required with base64; with url, the server’s type is used.",
-                  "type": "string",
-                  "enum": [
-                    "image/png",
-                    "image/jpeg",
-                    "image/gif",
-                    "image/webp",
-                    "video/mp4"
-                  ]
-                },
-                "url": {
-                  "description": "Direct URL of the largest file. Preferred over base64.",
-                  "type": "string"
-                }
+        "creditUrl": {
+          "description": "Creator’s profile or the original work.",
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "Rich visual description: subject, style, palette, medium, composition and why it is worth keeping."
+        },
+        "imageBase64": {
+          "description": "Raw base64 image bytes, without a data: prefix.",
+          "type": "string"
+        },
+        "imageContentType": {
+          "type": "string",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp"
+          ]
+        },
+        "imageUrl": {
+          "description": "Largest available image URL. Taste stores a copy. Shorthand for media with one image; image items only, never together with media.",
+          "type": "string"
+        },
+        "media": {
+          "description": "Every photo, GIF and short video of the post, in post order; the first is the cover. Image and link items. PNG, JPEG, GIF or WebP up to 10 MB, MP4 up to 15 MB, at most 10 files; those sent as base64, up to 17 MB together. One invalid file rejects the whole save.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "description": "Raw base64 bytes, without a data: prefix, when there is no URL.",
+                "type": "string"
               },
-              "additionalProperties": false
-            }
-          },
-          "note": {
-            "description": "The owner’s own note, or the body of a note item.",
-            "type": "string"
-          },
-          "sourceUrl": {
-            "description": "Post or page the reference came from; duplicates are detected by it, so save a post once, with all its files in media. Links and images only; for note citations use creditUrl.",
-            "type": "string"
-          },
-          "tags": {
-            "description": "3-8 lowercase tags, reusing existing ones from list_tags.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "title": {
-            "description": "Short title; links fetch one if omitted.",
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "image",
-              "link",
-              "note"
-            ]
+              "contentType": {
+                "description": "Required with base64; with url, the server’s type is used.",
+                "type": "string",
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/gif",
+                  "image/webp",
+                  "video/mp4"
+                ]
+              },
+              "url": {
+                "description": "Direct URL of the largest file. Preferred over base64.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           }
         },
-        "required": [
-          "description",
-          "type"
-        ],
-        "additionalProperties": false
+        "note": {
+          "description": "The owner’s own note, or the body of a note item.",
+          "type": "string"
+        },
+        "sourceUrl": {
+          "description": "Post or page the reference came from; duplicates are detected by it, so save a post once, with all its files in media. Links and images only; for note citations use creditUrl.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "3-8 lowercase tags, reusing existing ones from list_tags.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "description": "Short title; links fetch one if omitted.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "image",
+            "link",
+            "note"
+          ]
+        }
       },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": true,
-        "readOnlyHint": false
-      }
+      "required": [
+        "description",
+        "type"
+      ],
+      "additionalProperties": false
     },
-    {
-      "name": "update_item",
-      "description": "Edit an item’s title, description, note, tags or credit, e.g. to re-tag with the owner’s vocabulary or enrich a thin description. Only supplied fields change; tags replace the complete list, so send existing tags you want to keep; empty strings clear optional text. Cannot change status, origin or source, publish, or delete.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "id": {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "update_item",
+    "description": "Edit an item’s title, description, note, tags or credit, e.g. to re-tag with the owner’s vocabulary or enrich a thin description. Only supplied fields change; tags replace the complete list, so send existing tags you want to keep; empty strings clear optional text. Cannot change status, origin or source, publish, or delete.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "creditAuthor": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "creditUrl": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "tags": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "save_memory",
+    "description": "Propose a memory: one short insight about the owner’s taste. Call it when you notice a pattern backed by at least 2 saved items, and cite those items as evidence. Call get_taste_profile first and skip insights it already covers. The memory waits in the owner’s inbox for approval. Rejected when the same text is already saved or the owner discarded it; do not reword and retry. Cannot edit or delete memories.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "evidence": {
+          "description": "Ids of the saved items that show the pattern, at most 5.",
+          "maxItems": 5,
+          "type": "array",
+          "items": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200
-          },
-          "creditAuthor": {
-            "type": "string",
-            "maxLength": 10000
-          },
-          "creditUrl": {
-            "type": "string",
-            "maxLength": 10000
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 10000
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 10000
-          },
-          "tags": {
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 100
-            }
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 10000
           }
         },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "One short insight about the owner’s taste, e.g. \"Light, almost monochrome dashboards with a single accent.\""
+        }
       },
-      "annotations": {
-        "destructiveHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      }
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
     },
-    {
-      "name": "save_memory",
-      "description": "Propose a memory: one short insight about the owner’s taste. Call it when you notice a pattern backed by at least 2 saved items, and cite those items as evidence. Call get_taste_profile first and skip insights it already covers. The memory waits in the owner’s inbox for approval. Rejected when the same text is already saved or the owner discarded it; do not reword and retry. Cannot edit or delete memories.",
-      "inputSchema": {
-        "type": "object",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "evidence": {
-            "description": "Ids of the saved items that show the pattern, at most 5.",
-            "maxItems": 5,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "description": "One short insight about the owner’s taste, e.g. \"Light, almost monochrome dashboards with a single accent.\""
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "additionalProperties": false
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      }
-    }
-  ],
-  "resultType": "complete",
-  "ttlMs": 0,
-  "cacheScope": "private",
-  "_meta": {
-    "io.modelcontextprotocol/serverInfo": {
-      "name": "taste",
-      "version": "1.0.0"
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
     }
   }
-}
+]
