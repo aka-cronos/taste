@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { OwnerItem } from '@/lib/items/model'
+import { countRows, migrationsAround } from '@/test/d1'
 import { addItem, createTestStore } from '@/test/items'
 
 type TestStore = ReturnType<typeof createTestStore>
@@ -107,5 +108,48 @@ describe('the search index', () => {
     expect(await test.store.remove(['a', 'b'])).toBe(2)
     expectIndexInSync(test)
     expect(await found(test, 'third')).toEqual(['c'])
+  })
+})
+
+describe('migration 0010', () => {
+  const { before, from } = migrationsAround('0010')
+
+  it('keeps the index of existing items and finds their rows from then on', async () => {
+    const old = createTestStore(before)
+    const poster = await addItem(old.store, {
+      tags: ['print', 'swiss'],
+      title: 'Poster',
+    })
+    const deleted = await addItem(old.store, { title: 'Deleted' })
+    const plain = await addItem(old.store, { note: 'No tags', title: null })
+    // Leaves a gap, so the index's row numbers are not those of `items`.
+    await old.store.remove([deleted.id])
+    old.sqlite.exec('VACUUM')
+    const last = await addItem(old.store, { tags: ['print'] })
+    const rows = () =>
+      old.sqlite.prepare('SELECT rowid, * FROM items_fts ORDER BY rowid').all()
+    const indexed = rows()
+    old.sqlite.exec(from)
+    expect(rows()).toEqual(indexed)
+    expectIndexInSync(old)
+
+    await old.store.update(plain.id, { tags: ['warm'], title: 'Plain' })
+    await old.store.update(poster.id, { tags: ['swiss'] })
+    old.sqlite.exec("UPDATE tags SET name = 'edition' WHERE name = 'print'")
+    const added = await addItem(old.store, { tags: ['warm'] })
+    expectIndexInSync(old)
+    expect(await found(old, 'edition')).toEqual([last.id])
+    expect(await found(old, 'warm')).toEqual(idsOf(plain, added))
+    await old.store.remove(idsOf(poster, plain, last, added))
+    expectIndexInSync(old)
+    expect(countRows(old.sqlite, 'item_fts_ids')).toBe(0)
+  })
+
+  it('applies to an empty database', async () => {
+    const empty = createTestStore(before)
+    empty.sqlite.exec(from)
+    const item = await addItem(empty.store, { title: 'First' })
+    expectIndexInSync(empty)
+    expect(await found(empty, 'first')).toEqual([item.id])
   })
 })

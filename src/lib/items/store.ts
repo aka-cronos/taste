@@ -560,14 +560,11 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
 
     /** How many items there are, or how many have the given status. */
     async count(status?: ItemStatus): Promise<number> {
-      return (
-        (await db
-          .prepare(
-            'SELECT count(*) AS count FROM items WHERE ?1 IS NULL OR status = ?1',
-          )
-          .bind(status ?? null)
-          .first<number>('count')) ?? 0
-      )
+      const all = 'SELECT count(*) AS count FROM items'
+      const statement = status
+        ? db.prepare(`${all} WHERE status = ?`).bind(status)
+        : db.prepare(all)
+      return (await statement.first<number>('count')) ?? 0
     },
 
     /** Every tag in use, with how many items use it. */
@@ -600,9 +597,9 @@ export function ownerItems({ db, bucket }: OwnerStorage) {
           FROM item_media m
           WHERE (m.variants_at IS NULL OR m.placeholder_at IS NULL)
             AND ${isImageSql('m')} AND m.file_key > ?1
-            AND (?2 IS NULL OR m.item_id = ?2)
-          ORDER BY m.file_key LIMIT ?3`)
-        .bind(after, itemId ?? null, limit)
+            ${itemId === undefined ? '' : 'AND m.item_id = ?3'}
+          ORDER BY m.file_key LIMIT ?2`)
+        .bind(after, limit, ...(itemId === undefined ? [] : [itemId]))
         .all<{
           file_key: string
           item_id: string

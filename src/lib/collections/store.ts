@@ -64,6 +64,7 @@ function byTitle(direction: ItemOrder['direction']): ItemOrder {
 
 const NEWEST: ItemOrder = {
   direction: 'DESC',
+  id: 'ci.item_id',
   join: MEMBERS,
   key: 'ci.added_at',
   keyType: 'number',
@@ -91,7 +92,7 @@ const SELECT_SUMMARY = `SELECT c.id, c.name, c.description,
     SELECT m.file_key FROM item_media m
     JOIN collection_items ci ON ci.item_id = m.item_id
     WHERE ci.collection_id = c.id AND ${isImageSql('m')}
-    ORDER BY ci.added_at DESC, m.item_id DESC, m.position LIMIT 1
+    ORDER BY ci.added_at DESC, ci.item_id DESC, m.position LIMIT 1
   )`
 
 function toSummary(row: SummaryRow): CollectionSummary {

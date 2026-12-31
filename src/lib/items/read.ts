@@ -107,6 +107,8 @@ const MEDIA_JSON = `json_object('position', m.position, ${MEDIA_COLUMNS.map(
 /** What a list is ordered by. Ties are broken by id, in the same direction. */
 export interface ItemOrder {
   direction: 'ASC' | 'DESC'
+  /** The item's id in the index that holds the order; `i.id` by default. */
+  id?: string
   /** A join the key needs, over the item alias `i`. */
   join?: string
   /** SQL expression, never null. A text key may only read the item, `i`. */
@@ -238,9 +240,9 @@ function filterConditions(input: GalleryFilters): Condition[] {
     // Every tag must be on the item.
     conditions.push({
       sql: `NOT EXISTS (
-        SELECT 1 FROM json_each(?) wanted WHERE wanted.value NOT IN (
-          SELECT t.normalized_name FROM item_tags it
-          JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id
+        SELECT 1 FROM json_each(?) wanted WHERE NOT EXISTS (
+          SELECT 1 FROM tags t JOIN item_tags it ON it.tag_id = t.id
+          WHERE t.normalized_name = wanted.value AND it.item_id = i.id
         )
       )`,
       values: [JSON.stringify(tags)],
@@ -318,7 +320,7 @@ async function afterCursor(
   if (!after) {
     return null
   }
-  const { direction, key } = order
+  const { direction, id = 'i.id', key } = order
   const descending = direction === 'DESC'
   let place = after.key
   if (after.keyFingerprint !== undefined) {
@@ -340,10 +342,16 @@ async function afterCursor(
       }
     }
   }
-  return {
-    sql: `(${key}, i.id) ${descending ? '<' : '>'} (?, ?)`,
-    values: [place, after.id],
-  }
+  const operator = descending ? '<' : '>'
+  const next = `(${key}, ${id}) ${operator} (?, ?)`
+  // SQLite cannot seek in an index to a pair that starts with an expression,
+  // such as the activity, but it can to the expression alone.
+  return order.keyType === 'number'
+    ? {
+        sql: `${key} ${operator}= ? AND ${next}`,
+        values: [place, place, after.id],
+      }
+    : { sql: next, values: [place, after.id] }
 }
 
 function pageSize(limit: number | undefined) {
@@ -360,7 +368,7 @@ export async function listItems(
   { cursor, limit, ...filters }: ItemListInput,
 ): Promise<Page<ItemRow>> {
   const size = pageSize(limit)
-  const { direction, key } = order
+  const { direction, id = 'i.id', key } = order
   const all = [...conditions, ...filterConditions(filters)]
   const after = cursor ? await afterCursor(db, cursor, order) : null
   if (after) {
@@ -371,7 +379,7 @@ export async function listItems(
     : ''
   const { results } = await db
     .prepare(
-      `${selectItems(order)}${where} ORDER BY ${key} ${direction}, i.id ${direction} LIMIT ?`,
+      `${selectItems(order)}${where} ORDER BY ${key} ${direction}, ${id} ${direction} LIMIT ?`,
     )
     .bind(...all.flatMap(condition => condition.values), size + 1)
     .all<ItemRow>()
