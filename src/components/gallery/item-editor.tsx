@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useAppForm } from '@/components/forms/app-form'
 import {
   DiscardChangesDialog,
@@ -13,22 +14,13 @@ import {
   itemReview,
   useInboxAction,
 } from '@/components/inbox/inbox-actions'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
+import { AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { FieldSet } from '@/components/ui/field'
 import { useOwner } from '@/lib/auth/use-owner'
 import type { ItemEditorData } from '@/lib/items/edit-input'
 import { editItemSchema } from '@/lib/items/edit-input'
+import { MAX_ITEM_TEXT_LENGTH } from '@/lib/items/intake-schema'
 import type { ItemView } from '@/lib/items/item-view'
 import { ownerItemView, withStatus } from '@/lib/items/item-view'
 import {
@@ -264,7 +256,6 @@ export function ItemEditor({
       publish.run('publish', [initial.id])
     }
   }
-  const deleteLabel = remove.busy ? 'Deleting…' : 'Delete permanently'
 
   return (
     <form.Subscribe selector={state => state.isSubmitting}>
@@ -327,10 +318,13 @@ export function ItemEditor({
                           name === 'description' || name === 'note' ? (
                             <field.TextareaField
                               label={label}
-                              maxLength={10_000}
+                              maxLength={MAX_ITEM_TEXT_LENGTH}
                             />
                           ) : (
-                            <field.TextField label={label} maxLength={10_000} />
+                            <field.TextField
+                              label={label}
+                              maxLength={MAX_ITEM_TEXT_LENGTH}
+                            />
                           )
                         }
                       </form.AppField>
@@ -362,7 +356,16 @@ export function ItemEditor({
                   onDiscarded={() => onActed('discard')}
                 />
               ) : null}
-              <AlertDialog
+              <ConfirmDialog
+                confirmLabel={remove.busy ? 'Deleting…' : 'Delete permanently'}
+                description='This removes the item and its stored image or cover. There is no trash and this cannot be undone.'
+                disabled={disabled}
+                error={remove.error}
+                onConfirm={() => {
+                  if (!isBusy()) {
+                    remove.run()
+                  }
+                }}
                 onOpenChange={open => {
                   if (!isBusy()) {
                     remove.reset()
@@ -370,43 +373,16 @@ export function ItemEditor({
                   }
                 }}
                 open={confirmDelete}
-              >
-                <AlertDialogTrigger
-                  disabled={disabled}
-                  render={<Button variant='destructive' />}
-                >
-                  Delete item
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      Permanently delete this item?
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This removes the item and its stored image or cover. There
-                      is no trash and this cannot be undone.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  {remove.error ? <p role='alert'>{remove.error}</p> : null}
-                  <AlertDialogFooter>
-                    <AlertDialogCancel disabled={disabled}>
-                      Cancel
-                    </AlertDialogCancel>
-                    <AlertDialogAction
-                      disabled={disabled}
-                      onClick={() => {
-                        if (isBusy()) {
-                          return
-                        }
-                        remove.run()
-                      }}
-                      variant='destructive'
-                    >
-                      {deleteLabel}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+                title='Permanently delete this item?'
+                trigger={
+                  <AlertDialogTrigger
+                    disabled={disabled}
+                    render={<Button variant='destructive' />}
+                  >
+                    Delete item
+                  </AlertDialogTrigger>
+                }
+              />
             </div>
             {message && !confirmDelete ? <p role='alert'>{message}</p> : null}
             <DiscardChangesDialog

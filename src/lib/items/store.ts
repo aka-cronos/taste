@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 import { INBOX_SELECTION_MAX } from '@/lib/items/edit-input'
 import type {
   GalleryItem,
@@ -27,7 +28,7 @@ import {
 /**
  * The Item store: every read and write of items, tags, item tags and discard
  * entries in D1, and of item media in R2. How items are read is shared with
- * the Collection store through `read.ts`; no other statement leaves this module.
+ * the other stores through `read.ts`; no other statement leaves this module.
  *
  * Visitor code gets `publicItems`, which can only reach published items.
  * Owner-only code gets `ownerItems`, which can do everything else.

@@ -2,15 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmAction } from '@/components/confirm-action'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
+import { ListEmpty } from '@/components/list-empty'
 import { MemoryEvidence } from '@/components/memories/memory-evidence'
 import { MemoryForm } from '@/components/memories/memory-form'
 import { Button } from '@/components/ui/button'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import type { MemoryView } from '@/lib/memories/model'
 import { deleteMemories } from '@/lib/memories/server'
 
@@ -131,15 +126,10 @@ export function MemoryList({ memories }: { memories: MemoryView[] }) {
           ))}
         </ul>
       ) : (
-        <Empty className='py-24'>
-          <EmptyHeader>
-            <EmptyTitle className='text-base'>No memories yet</EmptyTitle>
-            <EmptyDescription>
-              Agents propose memories as they curate, and the ones you publish
-              from your inbox show up here. You can also add your own.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <ListEmpty title='No memories yet'>
+          Agents propose memories as they curate, and the ones you publish from
+          your inbox show up here. You can also add your own.
+        </ListEmpty>
       )}
       <ItemDrawer />
     </main>

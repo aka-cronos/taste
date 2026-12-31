@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { ItemDrawer } from '@/components/gallery/item-drawer'
 import type { ReviewSubject } from '@/components/inbox/inbox-actions'
-import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { ReviewLayout } from '@/components/inbox/review-layout'
 import {
   OriginBadge,
   ReviewList,
   useReviewSelection,
 } from '@/components/inbox/review-list'
+import { ListEmpty } from '@/components/list-empty'
 import { MemoryEvidence } from '@/components/memories/memory-evidence'
 import { MemoryForm } from '@/components/memories/memory-form'
 import { INBOX_SELECTION_MAX } from '@/lib/items/edit-input'
@@ -61,11 +62,11 @@ export function MemoriesView({ memories }: { memories: MemoryView[] }) {
       title='Memories'
     >
       {memories.length === 0 ? (
-        <ReviewEmpty title='No memories to review.'>
+        <ListEmpty title='No memories to review.'>
           Agents propose memories as they curate, and they wait here for you.
           You can also <Link to='/memories'>add your own</Link> on the Memories
           page.
-        </ReviewEmpty>
+        </ListEmpty>
       ) : (
         <ReviewList
           count={memories.length}

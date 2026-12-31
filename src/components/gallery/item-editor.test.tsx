@@ -273,6 +273,22 @@ it('requires confirmation and navigates away only after deleting', async () => {
   expect(permanentlyDeleteItem).toHaveBeenCalledWith({ data: { id: 'item' } })
   expect(deleteInbox).not.toHaveBeenCalled()
 })
+it.each(['Delete item', 'Discard item'])(
+  'returns the focus to "%s" when its confirmation is cancelled',
+  async name => {
+    editor = { ...editor, status: 'inbox' }
+    await open()
+    const opener = screen.getByRole('button', { name })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+  },
+)
 it('deletes an inbox item through the inbox action, reporting the server count', async () => {
   const success = vi.spyOn(toast, 'success')
   // The item was already gone, for example deleted from another tab.

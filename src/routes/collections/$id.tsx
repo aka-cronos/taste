@@ -12,6 +12,7 @@ import {
 import { NotFound } from '@/components/not-found'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { requireOwnerRoute } from '@/lib/auth/owner-route'
 import { useOwner } from '@/lib/auth/use-owner'
 import type { CollectionSort } from '@/lib/collections/model'
 import {
@@ -59,19 +60,10 @@ function collectionHead(collection: { name: string } | undefined) {
 
 export const Route = createFileRoute('/collections/$id')({
   validateSearch: collectionSearchSchema,
-  // Collections are private; everyone else gets a plain not-found page, the
-  // same whether or not the collection exists.
-  beforeLoad: ({ context }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
-  },
+  beforeLoad: requireOwnerRoute,
   component: CollectionPage,
   head: route => collectionHead(loadedData(route)),
   loader: async ({ context, deps, params }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
     const { email } = context.owner
     const { queryClient } = context
     const list = collectionItemsQuery(email, params.id, deps.filters, deps.sort)
@@ -80,7 +72,7 @@ export const Route = createFileRoute('/collections/$id')({
     const [collection] = await Promise.all([
       onScreen
         ? queryClient.ensureQueryData(details)
-        : queryClient.fetchQuery(details),
+        : queryClient.query(details),
       queryClient.ensureInfiniteQueryData({
         ...list,
         revalidateIfStale: !onScreen,

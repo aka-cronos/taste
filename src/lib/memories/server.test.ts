@@ -91,7 +91,7 @@ describe('the owner', () => {
     }
     // An edit without evidence would silently clear it.
     await expect(
-      editMemory({ data: { id: 'x', text: 'Warm' } }),
+      callUnchecked(editMemory, { id: 'x', text: 'Warm' }),
     ).rejects.toThrow('evidence')
     expect(await published()).toEqual([])
   })

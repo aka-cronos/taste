@@ -131,6 +131,14 @@ export function normalizeTagName(name: string) {
   return normalizeText(name)
 }
 
+/** The tags in a comma-separated text, as typed. */
+export function splitTagInput(value: string) {
+  return value
+    .split(',')
+    .map(tag => tag.trim())
+    .filter(Boolean)
+}
+
 /**
  * The URL when it is an absolute http(s) URL, otherwise null. Stored URLs
  * come from agents and pasted links, so anything else (`javascript:`, data
@@ -149,6 +157,15 @@ export function safeHttpUrl(value: string | null | undefined) {
     return null
   }
 }
+
+/**
+ * How a link to an item's source or credit opens. Here because every view that
+ * has one loads this module: one of its own would be one more request.
+ */
+export const SOURCE_LINK = {
+  rel: 'noopener noreferrer nofollow',
+  target: '_blank',
+} as const
 
 export function hostnameOf(url: string) {
   return new URL(url).hostname.replace(LEADING_WWW, '')

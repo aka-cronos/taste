@@ -58,7 +58,7 @@ function useColumnCount() {
  * Deals items into `count` columns round-robin: item `i` goes to column
  * `i % count`. Appending items never moves the ones already placed.
  */
-export function distribute<T>(items: readonly T[], count: number) {
+function distribute<T>(items: readonly T[], count: number) {
   const columns = Array.from({ length: count }, (): T[] => [])
   items.forEach((item, i) => {
     columns[i % count]?.push(item)

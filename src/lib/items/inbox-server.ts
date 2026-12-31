@@ -21,13 +21,13 @@ export const getInbox = createServerFn({ method: 'GET' })
 /** Publishes inbox items. Returns how many were published. */
 export const publishInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => store().setStatus(data.ids, 'published'))
 
 /** Discards inbox items. Returns how many were discarded. */
 export const discardInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => store().discard(data.ids))
 
 /**
@@ -36,7 +36,7 @@ export const discardInbox = createServerFn({ method: 'POST' })
  */
 export const deleteInbox = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => store().remove(data.ids))
 
 /** What the owner discarded, newest first, and how many entries in total. */
@@ -47,5 +47,5 @@ export const getDiscarded = createServerFn({ method: 'GET' })
 /** Forgets a discard entry, so agents can save that source again. */
 export const forgetDiscarded = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => discardIdSchema.parse(input))
+  .validator(discardIdSchema)
   .handler(({ data }) => store().forget(data.id))

@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, notFound } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import type { ItemPanelSearch } from '@/components/gallery/item-panel'
 import {
   itemPanelSearchSchema,
@@ -7,23 +7,16 @@ import {
 } from '@/components/gallery/item-panel'
 import { InboxView } from '@/components/inbox/inbox-view'
 import { NotFound } from '@/components/not-found'
+import { requireOwnerRoute } from '@/lib/auth/owner-route'
 import { useOwner } from '@/lib/auth/use-owner'
 import { inboxQuery, isOnScreen } from '@/lib/queries'
 
 export const Route = createFileRoute('/inbox')({
   validateSearch: itemPanelSearchSchema,
-  // Only the owner has an inbox; everyone else gets a plain not-found page.
-  beforeLoad: ({ context }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
-  },
+  beforeLoad: requireOwnerRoute,
   component: InboxPage,
   head: () => ({ meta: [{ title: 'Inbox · Taste' }] }),
   loader: async ({ context, deps }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
     const inbox = inboxQuery(context.owner.email)
     await Promise.all([
       context.queryClient.ensureQueryData({

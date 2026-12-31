@@ -14,14 +14,8 @@ import {
   CarouselPrevious,
 } from '@/components/ui/carousel'
 import type { GalleryItem, ItemFile } from '@/lib/items/model'
-import { itemFiles, itemLabel } from '@/lib/items/model'
+import { itemFiles, itemLabel, SOURCE_LINK } from '@/lib/items/model'
 import { itemVideoLink } from '@/lib/items/video-link'
-
-/** For links to other sites. */
-export const EXTERNAL = {
-  rel: 'noopener noreferrer nofollow',
-  target: '_blank',
-}
 
 function fileSize(bytes: number) {
   return bytes < 1_000_000
@@ -121,7 +115,7 @@ function DetailImage({
       className='relative mx-auto block w-fit max-w-full self-start'
       href={link.href}
       tabIndex={-1}
-      {...EXTERNAL}
+      {...SOURCE_LINK}
     >
       {image}
       {link.video ? <PlayMark /> : null}

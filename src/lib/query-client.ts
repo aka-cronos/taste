@@ -9,9 +9,9 @@ import type { AnyRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { Owner } from '@/lib/auth/owner'
 import { ownerSchema } from '@/lib/auth/owner'
+import { bootstrapKey } from '@/lib/bootstrap-query'
 
-export const navigationStaleTime = 30_000
-export const bootstrapKey = ['bootstrap'] as const
+const navigationStaleTime = 30_000
 export const signOutMutationKey = ['auth', 'sign-out'] as const
 
 const signedInSchema = z.object({ owner: ownerSchema })
@@ -39,26 +39,15 @@ export function endSession(
   }
   client.cancelQueries(filters)
   client.removeQueries(filters)
-  client.setQueryData(
-    bootstrapKey,
-    (
-      previous:
-        | {
-            contactUrl: string | null
-            inboxCount: number
-            inboxMemoryCount: number
-            owner: Owner | null
-          }
-        | undefined,
-    ) =>
-      owner && previous?.owner?.email === owner.email
-        ? previous
-        : {
-            contactUrl: previous?.contactUrl ?? null,
-            inboxCount: 0,
-            inboxMemoryCount: 0,
-            owner,
-          },
+  client.setQueryData(bootstrapKey, previous =>
+    owner && previous?.owner?.email === owner.email
+      ? previous
+      : {
+          contactUrl: previous?.contactUrl ?? null,
+          inboxCount: 0,
+          inboxMemoryCount: 0,
+          owner,
+        },
   )
   router?.clearCache()
   // `sync` waits for the loaders too: a navigation before they finish would
@@ -144,7 +133,7 @@ export function createQueryClient(getRouter?: () => SessionRouter) {
     if (
       event.type !== 'updated' ||
       event.action.type !== 'success' ||
-      event.query.queryKey[0] !== 'bootstrap'
+      event.query.queryKey[0] !== bootstrapKey[0]
     ) {
       return
     }

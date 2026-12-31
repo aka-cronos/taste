@@ -23,7 +23,8 @@ import {
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { NOT_AUTHORIZED, NOT_AUTHORIZED_MESSAGE } from '@/lib/auth/owner'
-import { bootstrapQuery, itemOnScreen } from '@/lib/queries'
+import { bootstrapQuery } from '@/lib/bootstrap-query'
+import { itemOnScreen } from '@/lib/queries'
 import { signOutMutationKey } from '@/lib/query-client'
 import { themeInitScript } from '@/lib/theme'
 import appCss from '@/styles.css?url'
@@ -33,7 +34,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     beforeLoad: async ({ context: { queryClient }, location }) => {
       const known = await queryClient.ensureQueryData(bootstrapQuery())
       const { item } = itemPanelSearchSchema.parse(location.search)
-      const checked = queryClient.fetchQuery(bootstrapQuery())
+      const checked = queryClient.query(bootstrapQuery())
       // Only the owner has Settings. A cached visitor may have signed in since,
       // so closing it waits for the check.
       const settingsOpen = isSettingsOpen(location.search)

@@ -1,5 +1,5 @@
 import { useRouter } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import type { PastedItem } from '@/components/gallery/add-item-drawer'
 import { lazyPanel } from '@/components/lazy-panel'
 import { Button } from '@/components/ui/button'
@@ -48,33 +48,28 @@ export function AddItem({
   const [pasted, setPasted] = useState<PastedItem>()
   const { history } = useRouter()
   const open = controlledOpen ?? uncontrolledOpen
-  const setOpen = useCallback(
-    (next: boolean, options?: { ignoreBlocker?: boolean }) => {
-      setUncontrolledOpen(next)
-      if (next !== open) {
-        onOpenChange?.(next, options)
-      }
-    },
-    [onOpenChange, open],
-  )
-  const openWith = useCallback(
-    (item?: PastedItem) => {
-      setPasted(item)
-      setOpen(true)
-    },
-    [setOpen],
-  )
-  useEffect(() => {
-    function paste(event: ClipboardEvent) {
-      const item = pastedItem(event)
-      if (item) {
-        event.preventDefault()
-        openWith(item)
-      }
+  function setOpen(next: boolean, options?: { ignoreBlocker?: boolean }) {
+    setUncontrolledOpen(next)
+    if (next !== open) {
+      onOpenChange?.(next, options)
     }
-    document.addEventListener('paste', paste)
-    return () => document.removeEventListener('paste', paste)
-  }, [openWith])
+  }
+  function openWith(item?: PastedItem) {
+    setPasted(item)
+    setOpen(true)
+  }
+  const paste = useEffectEvent((event: ClipboardEvent) => {
+    const item = pastedItem(event)
+    if (item) {
+      event.preventDefault()
+      openWith(item)
+    }
+  })
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => paste(event)
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [])
   // Back and Forward can reach an entry with the form open, but bring nothing.
   useEffect(
     () =>

@@ -1,22 +1,15 @@
-import { createFileRoute, notFound } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { NotFound } from '@/components/not-found'
 import { SettingsContent } from '@/components/settings/settings-content'
+import { requireOwnerRoute } from '@/lib/auth/owner-route'
 import { useOwner } from '@/lib/auth/use-owner'
 import { agentsQuery } from '@/lib/queries'
 
 export const Route = createFileRoute('/settings')({
-  // Only the owner has settings; everyone else gets a plain not-found page.
-  beforeLoad: ({ context }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
-  },
+  beforeLoad: requireOwnerRoute,
   component: SettingsPage,
   head: () => ({ meta: [{ title: 'Settings · Taste' }] }),
   loader: async ({ context }) => {
-    if (!context.owner) {
-      throw notFound()
-    }
     // The section reports a failed load itself; the page still renders.
     await context.queryClient
       .ensureQueryData({

@@ -11,11 +11,11 @@ import {
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authClient } from '@/lib/auth/client'
+import { bootstrapKey } from '@/lib/bootstrap-query'
 import type { GalleryItem } from '@/lib/items/model'
 import { listGallery, listGalleryTags } from '@/lib/items/server'
 import type { ConnectedAgent } from '@/lib/mcp/agents'
 import { disconnectAgent, getAgents } from '@/lib/mcp/agents-server'
-import { bootstrapKey } from '@/lib/query-client'
 import { Route as RootRoute } from '@/routes/__root'
 import { Route as GalleryRoute } from '@/routes/index'
 import { Route as SettingsRoute } from '@/routes/settings'
@@ -454,6 +454,23 @@ describe('Settings', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('Claude disconnected.')
     expect(screen.getByText('Connected')).toBeTruthy()
+  })
+
+  it('returns the focus to the button when the owner cancels', async () => {
+    agents = [pending]
+    await openApp('/settings')
+    const opener = await screen.findByRole('button', {
+      name: 'Disconnect Claude',
+    })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+    expect(disconnectAgent).not.toHaveBeenCalled()
   })
 
   it('closes the confirmation even when the list cannot be refreshed', async () => {

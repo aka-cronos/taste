@@ -4,7 +4,7 @@ import {
   useMutation,
 } from '@tanstack/react-query'
 import type { ParsedLocation } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 import { useAppForm } from '@/components/forms/app-form'
@@ -39,6 +39,9 @@ const memoryFormSchema = z.object({
   text: memoryDraftSchema.shape.text,
 })
 type MemoryFormValues = z.input<typeof memoryFormSchema>
+
+/** The button that opened the form is gone; continue in its first field. */
+const focusOnOpen = (field: HTMLTextAreaElement | null) => field?.focus()
 
 /** What the picker offers: gallery items that match, newest first. */
 function useItemSearch() {
@@ -88,9 +91,6 @@ export function MemoryForm({
   onClose: () => void
 }) {
   const search = useItemSearch()
-  const element = useRef<HTMLFormElement>(null)
-  // The button that opened the form is gone; continue in its first field.
-  useEffect(() => element.current?.querySelector('textarea')?.focus(), [])
   const save = useMutation({
     mutationFn: (value: MemoryFormValues) => {
       const draft = {
@@ -138,7 +138,6 @@ export function MemoryForm({
             await form.handleSubmit()
           }
         }}
-        ref={element}
       >
         <FieldSet disabled={save.isPending}>
           {save.isError ? (
@@ -151,6 +150,7 @@ export function MemoryForm({
               <field.TextareaField
                 label='Memory'
                 placeholder='Light, almost monochrome dashboards with a single accent.'
+                ref={focusOnOpen}
               />
             )}
           </form.AppField>

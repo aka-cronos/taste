@@ -1,15 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   deleteInbox,
   discardInbox,
@@ -149,35 +140,19 @@ export function InboxRemovalDialog({
 }) {
   const labels = REMOVAL_LABELS[action]
   return (
-    <AlertDialog
+    <ConfirmDialog
+      confirmLabel={busy ? labels.busy : labels.confirm}
+      description={subject.removals[action](count === 1)}
+      disabled={busy}
+      error={error}
+      onConfirm={onConfirm}
       onOpenChange={next => {
         if (!(next || busy)) {
           onCancel()
         }
       }}
       open={open}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {`${labels.verb} ${subject.countLabel(count)}?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {subject.removals[action](count === 1)}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error ? <p role='alert'>{error}</p> : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={busy}
-            onClick={onConfirm}
-            variant='destructive'
-          >
-            {busy ? labels.busy : labels.confirm}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      title={`${labels.verb} ${subject.countLabel(count)}?`}
+    />
   )
 }

@@ -2,13 +2,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { LibraryIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { CollectionForm } from '@/components/collections/collection-form'
+import { ListEmpty } from '@/components/list-empty'
 import { MediaImage } from '@/components/media-image'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import type { CollectionSummary } from '@/lib/collections/model'
 import { createCollection } from '@/lib/collections/server'
 import { itemCountLabel } from '@/lib/items/model'
@@ -100,15 +95,10 @@ export function CollectionList({
           ))}
         </ul>
       ) : (
-        <Empty className='py-24'>
-          <EmptyHeader>
-            <EmptyTitle className='text-base'>No collections yet</EmptyTitle>
-            <EmptyDescription>
-              Group items by theme or project. Create a collection, then add
-              items to it from their detail view.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <ListEmpty title='No collections yet'>
+          Group items by theme or project. Create a collection, then add items
+          to it from their detail view.
+        </ListEmpty>
       )}
     </main>
   )

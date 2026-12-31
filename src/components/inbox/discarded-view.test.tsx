@@ -65,6 +65,13 @@ it('lists each discarded entry with its source and date', async () => {
   ).toBe('page')
 })
 
+it('opens a source in a new tab without vouching for it', async () => {
+  await open()
+  const source = screen.getByRole('link', { name: 'example.com' })
+  expect(source.getAttribute('target')).toBe('_blank')
+  expect(source.getAttribute('rel')).toBe('noopener noreferrer nofollow')
+})
+
 it("shows evening dates in the viewer's time zone after hydrating", async () => {
   const consoleError = vi.spyOn(console, 'error')
   const evening: DiscardEntry = {

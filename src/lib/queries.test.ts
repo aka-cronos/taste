@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
+import { bootstrapKey, bootstrapQuery } from '@/lib/bootstrap-query'
 import { getInbox } from '@/lib/items/inbox-server'
 import { getOwnerItem, getOwnerTags } from '@/lib/items/manage-server'
 import {
@@ -15,14 +16,13 @@ import {
   listGalleryTags,
 } from '@/lib/items/server'
 import {
-  bootstrapQuery,
   galleryQuery,
   inboxQuery,
   itemOnScreen,
   itemQuery,
   tagsQuery,
 } from '@/lib/queries'
-import { bootstrapKey, createQueryClient, endSession } from '@/lib/query-client'
+import { createQueryClient, endSession } from '@/lib/query-client'
 import { ownerItemFor } from '@/test/owner-item'
 
 vi.mock('@/lib/bootstrap', () => ({ getBootstrap: vi.fn() }))
@@ -36,6 +36,13 @@ vi.mock('@/lib/items/manage-server', () => ({
   getOwnerItem: vi.fn(),
   getOwnerTags: vi.fn(),
 }))
+
+const signedIn = {
+  contactUrl: null,
+  inboxCount: 2,
+  inboxMemoryCount: 0,
+  owner: { email: 'owner@example.com', image: null, name: 'Owner' },
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -98,7 +105,7 @@ it('separates owner editor data from public detail data', async () => {
   vi.mocked(getOwnerTags).mockResolvedValue([])
   const client = createQueryClient()
   await client.ensureQueryData(itemQuery('a', undefined))
-  client.setQueryData(bootstrapKey, { owner: { email: 'owner@example.com' } })
+  client.setQueryData(bootstrapKey, signedIn)
   await client.ensureQueryData(itemQuery('a', 'owner@example.com'))
   expect(getGalleryItem).toHaveBeenCalledOnce()
   expect(getOwnerItem).toHaveBeenCalledOnce()
@@ -207,11 +214,7 @@ it('clears the owner UI and cache when an independently authorized read returns 
     clearCache: changed,
     invalidate: async () => undefined,
   }))
-  client.setQueryData(bootstrapKey, {
-    inboxCount: 2,
-    inboxMemoryCount: 0,
-    owner: { email: 'owner@example.com' },
-  })
+  client.setQueryData(bootstrapKey, signedIn)
   client.setQueryData(['owner', 'owner@example.com', 'item', 'a'], 'private')
   const error = new Response('Sign in as the owner to do this.', {
     status: 401,
@@ -234,7 +237,7 @@ it('clears the owner UI and cache when an independently authorized read returns 
 })
 
 it('finds an inbox item only while its owner has the inbox on screen', async () => {
-  const email = 'owner@example.com'
+  const { email } = signedIn.owner
   const item = ownerItemFor(
     {
       credit: null,
@@ -253,7 +256,7 @@ it('finds an inbox item only while its owner has the inbox on screen', async () 
   )
   vi.mocked(getInbox).mockResolvedValue({ count: 1, items: [item] })
   const client = createQueryClient()
-  client.setQueryData(bootstrapKey, { owner: { email } })
+  client.setQueryData(bootstrapKey, signedIn)
   await client.ensureQueryData(inboxQuery(email))
   expect(itemOnScreen(client, 'a', email)).toBeUndefined()
   const unsubscribe = new QueryObserver(client, inboxQuery(email)).subscribe(

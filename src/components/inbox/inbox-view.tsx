@@ -9,16 +9,22 @@ import { ItemThumbnail } from '@/components/gallery/item-thumbnail'
 import { MediaCount } from '@/components/gallery/media-marks'
 import type { InboxAction } from '@/components/inbox/inbox-actions'
 import { itemReview } from '@/components/inbox/inbox-actions'
-import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { ReviewLayout } from '@/components/inbox/review-layout'
 import {
   OriginBadge,
   ReviewList,
   useReviewSelection,
 } from '@/components/inbox/review-list'
+import { ListEmpty } from '@/components/list-empty'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import type { OwnerItem } from '@/lib/items/model'
-import { hostnameOf, itemCountLabel, itemLabel } from '@/lib/items/model'
+import {
+  hostnameOf,
+  itemCountLabel,
+  itemLabel,
+  SOURCE_LINK,
+} from '@/lib/items/model'
 
 interface InboxViewProps {
   /** How many items wait in the inbox, which can exceed those listed. */
@@ -60,8 +66,7 @@ function InboxItem({ item }: { item: OwnerItem }) {
         <a
           className='text-muted-foreground w-fit truncate text-xs underline-offset-4 hover:underline'
           href={item.sourceUrl}
-          rel='noopener noreferrer nofollow'
-          target='_blank'
+          {...SOURCE_LINK}
         >
           {hostnameOf(item.sourceUrl)}
         </a>
@@ -123,9 +128,9 @@ export function InboxView({ count, items }: InboxViewProps) {
       title='Inbox'
     >
       {items.length === 0 ? (
-        <ReviewEmpty title='Your inbox is empty.'>
+        <ListEmpty title='Your inbox is empty.'>
           Items your agents save show up here.
-        </ReviewEmpty>
+        </ListEmpty>
       ) : (
         <ReviewList
           count={count}

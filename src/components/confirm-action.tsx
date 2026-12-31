@@ -1,17 +1,8 @@
 import { useMutation } from '@tanstack/react-query'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { useState } from 'react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { AlertDialogTrigger } from '@/components/ui/alert-dialog'
 
 /**
  * A button that asks before a destructive action. The dialog stays open while
@@ -42,9 +33,13 @@ export function ConfirmAction({
     mutationFn: action,
     onSuccess: () => setOpen(false),
   })
-  const label = confirm.isPending ? busyLabel : confirmLabel
   return (
-    <AlertDialog
+    <ConfirmDialog
+      confirmLabel={confirm.isPending ? busyLabel : confirmLabel}
+      description={description}
+      disabled={confirm.isPending}
+      error={confirm.isError ? error : undefined}
+      onConfirm={() => confirm.mutate()}
       onOpenChange={next => {
         if (!confirm.isPending) {
           confirm.reset()
@@ -52,27 +47,10 @@ export function ConfirmAction({
         }
       }}
       open={open}
-    >
-      <AlertDialogTrigger render={trigger}>{confirmLabel}</AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle className='wrap-anywhere'>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {confirm.isError ? <p role='alert'>{error}</p> : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={confirm.isPending}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            disabled={confirm.isPending}
-            onClick={() => confirm.mutate()}
-            variant='destructive'
-          >
-            {label}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      title={title}
+      trigger={
+        <AlertDialogTrigger render={trigger}>{confirmLabel}</AlertDialogTrigger>
+      }
+    />
   )
 }

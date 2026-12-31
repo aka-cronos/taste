@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ReviewEmpty, ReviewLayout } from '@/components/inbox/review-layout'
+import { ReviewLayout } from '@/components/inbox/review-layout'
+import { ListEmpty } from '@/components/list-empty'
 import { LocalDate } from '@/components/local-date'
 import { Button } from '@/components/ui/button'
 import { forgetDiscarded } from '@/lib/items/inbox-server'
-import { itemCountLabel } from '@/lib/items/model'
+import { itemCountLabel, SOURCE_LINK } from '@/lib/items/model'
 import type { DiscardEntry } from '@/lib/items/store'
 import { isRequestPending } from '@/lib/query-client'
 
@@ -16,7 +17,7 @@ interface DiscardedViewProps {
   entries: DiscardEntry[]
 }
 
-export function discardLabel(entry: DiscardEntry) {
+function discardLabel(entry: DiscardEntry) {
   return entry.title || entry.sourceHost || 'Untitled image'
 }
 
@@ -61,9 +62,9 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
       ) : null}
 
       {entries.length === 0 ? (
-        <ReviewEmpty title='Nothing discarded.'>
+        <ListEmpty title='Nothing discarded.'>
           What you discard from the inbox shows up here.
-        </ReviewEmpty>
+        </ListEmpty>
       ) : (
         <ul aria-label='Discarded items' className='flex flex-col divide-y'>
           {entries.map(entry => {
@@ -79,8 +80,7 @@ export function DiscardedView({ count, entries }: DiscardedViewProps) {
                       <a
                         className='max-w-full truncate underline-offset-4 hover:underline'
                         href={entry.sourceUrl}
-                        rel='noopener noreferrer nofollow'
-                        target='_blank'
+                        {...SOURCE_LINK}
                       >
                         {entry.sourceHost ?? entry.sourceUrl}
                       </a>

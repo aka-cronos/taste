@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { EXTERNAL, ItemMedia } from '@/components/gallery/item-media'
+import { ItemMedia } from '@/components/gallery/item-media'
 import { ShareButton } from '@/components/gallery/share-button'
 import type { GalleryItem } from '@/lib/items/model'
-import { creditRepeatsSource, hostnameOf } from '@/lib/items/model'
+import { creditRepeatsSource, hostnameOf, SOURCE_LINK } from '@/lib/items/model'
 import { itemVideoLink } from '@/lib/items/video-link'
 
 function CreditLine({ item }: { item: GalleryItem }) {
@@ -24,7 +24,7 @@ function CreditLine({ item }: { item: GalleryItem }) {
               <a
                 className='underline underline-offset-4'
                 href={credit.url}
-                {...EXTERNAL}
+                {...SOURCE_LINK}
               >
                 {credit.label}
               </a>
@@ -41,7 +41,7 @@ function CreditLine({ item }: { item: GalleryItem }) {
             <a
               className='underline underline-offset-4'
               href={sourceUrl}
-              {...EXTERNAL}
+              {...SOURCE_LINK}
             >
               {hostnameOf(sourceUrl)}
             </a>
@@ -102,7 +102,7 @@ export function ItemDetail({
               <a
                 className='bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-9 w-fit items-center gap-1.5 rounded-lg px-3 text-sm font-medium'
                 href={openLink}
-                {...EXTERNAL}
+                {...SOURCE_LINK}
               >
                 {video ? `Watch on ${video.site}` : 'Open link'}
                 <ExternalLinkIcon aria-hidden className='size-4' />

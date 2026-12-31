@@ -20,7 +20,8 @@ import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, vi } from 'vitest'
 import { getBootstrap } from '@/lib/bootstrap'
-import { bootstrapKey, createQueryClient } from '@/lib/query-client'
+import { bootstrapKey } from '@/lib/bootstrap-query'
+import { createQueryClient } from '@/lib/query-client'
 
 const hydratedRoots: { container: HTMLElement; root: Root }[] = []
 

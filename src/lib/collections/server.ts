@@ -18,13 +18,13 @@ export const getCollections = createServerFn({ method: 'GET' })
 /** A collection, or null when it does not exist. */
 export const getCollection = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .validator((input: unknown) => collectionIdSchema.parse(input))
+  .validator(collectionIdSchema)
   .handler(({ data }) => ownerCollections(env.DB).get(data.id))
 
 /** A page of a collection's items, filtered and in the order asked for. */
 export const listCollectionItems = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .validator((input: unknown) => collectionItemsSchema.parse(input))
+  .validator(collectionItemsSchema)
   .handler(({ data: { id, ...input } }) =>
     ownerCollections(env.DB).items(id, input),
   )
@@ -32,17 +32,17 @@ export const listCollectionItems = createServerFn({ method: 'GET' })
 /** Every collection and whether the item is in it. */
 export const getItemCollections = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .validator((input: unknown) => itemIdSchema.parse(input))
+  .validator(itemIdSchema)
   .handler(({ data }) => ownerCollections(env.DB).forItem(data.id))
 
 export const createCollection = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => collectionFieldsSchema.parse(input))
+  .validator(collectionFieldsSchema)
   .handler(({ data }) => ownerCollections(env.DB).create(data))
 
 export const updateCollection = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => updateCollectionSchema.parse(input))
+  .validator(updateCollectionSchema)
   .handler(async ({ data: { id, ...fields } }) => {
     if (!(await ownerCollections(env.DB).update(id, fields))) {
       throw new Error('This collection no longer exists.')
@@ -51,12 +51,12 @@ export const updateCollection = createServerFn({ method: 'POST' })
 
 export const deleteCollection = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => collectionIdSchema.parse(input))
+  .validator(collectionIdSchema)
   .handler(async ({ data }) => {
     await ownerCollections(env.DB).remove(data.id)
   })
 
 export const setCollectionMembership = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => membershipSchema.parse(input))
+  .validator(membershipSchema)
   .handler(({ data }) => ownerCollections(env.DB).setMembership(data))

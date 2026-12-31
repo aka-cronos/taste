@@ -4,7 +4,8 @@ import { requireOwner } from '@/lib/auth/session'
 import { fetchPublicUrl } from '@/lib/items/fetch-url'
 import { IntakeError, intakeItem } from '@/lib/items/intake'
 import type { ItemFieldErrors } from '@/lib/items/intake-schema'
-import { GENERIC_SAVE_ERROR, splitTagInput } from '@/lib/items/intake-schema'
+import { GENERIC_SAVE_ERROR } from '@/lib/items/intake-schema'
+import { splitTagInput } from '@/lib/items/model'
 import type { SavedItem } from '@/lib/items/store'
 
 async function formToRequest(form: FormData) {

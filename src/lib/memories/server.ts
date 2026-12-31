@@ -27,25 +27,25 @@ async function saved(
 /** Every memory with a status, newest first. */
 export const listMemories = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .validator((input: unknown) => memoryStatusSchema.parse(input))
+  .validator(memoryStatusSchema)
   .handler(({ data }) => ownerMemories(env.DB).list(data.status))
 
 /** The items that are evidence of the memories with a status, once each. */
 export const listMemoryEvidence = createServerFn({ method: 'GET' })
   .middleware([requireOwner])
-  .validator((input: unknown) => memoryStatusSchema.parse(input))
+  .validator(memoryStatusSchema)
   .handler(({ data }) => ownerMemories(env.DB).evidence(data.status))
 
 /** Adds a memory the owner wrote, published at once. */
 export const createMemory = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => memoryDraftSchema.parse(input))
+  .validator(memoryDraftSchema)
   .handler(({ data }) => saved(ownerMemories(env.DB).save(data, 'manual')))
 
 /** Replaces a memory's text and evidence. */
 export const editMemory = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => editMemorySchema.parse(input))
+  .validator(editMemorySchema)
   .handler(({ data: { id, ...draft } }) =>
     saved(ownerMemories(env.DB).edit(id, draft)),
   )
@@ -53,7 +53,7 @@ export const editMemory = createServerFn({ method: 'POST' })
 /** Publishes inbox memories. Returns how many were published. */
 export const publishMemories = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => ownerMemories(env.DB).publish(data.ids))
 
 /**
@@ -62,11 +62,11 @@ export const publishMemories = createServerFn({ method: 'POST' })
  */
 export const discardMemories = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => ownerMemories(env.DB).discard(data.ids))
 
 /** Deletes memories in any status. Returns how many were deleted. */
 export const deleteMemories = createServerFn({ method: 'POST' })
   .middleware([requireOwner])
-  .validator((input: unknown) => inboxSelectionSchema.parse(input))
+  .validator(inboxSelectionSchema)
   .handler(({ data }) => ownerMemories(env.DB).remove(data.ids))

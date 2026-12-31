@@ -4,12 +4,11 @@ import {
   infiniteQueryOptions,
   queryOptions,
 } from '@tanstack/react-query'
-import { getBootstrap } from '@/lib/bootstrap'
+import { bootstrapKey } from '@/lib/bootstrap-query'
 import type { CollectionSort } from '@/lib/collections/model'
 import type { GalleryItem, GalleryPage, ItemStatus } from '@/lib/items/model'
 import { normalizeGalleryFilters } from '@/lib/items/search'
 import type { MemoryView } from '@/lib/memories/model'
-import { bootstrapKey } from '@/lib/query-client'
 
 async function ownerRequest<T>(
   client: QueryClient,
@@ -17,10 +16,7 @@ async function ownerRequest<T>(
   request: () => Promise<T>,
 ): Promise<T> {
   const check = () => {
-    const bootstrap = client.getQueryData<{ owner: { email: string } | null }>(
-      bootstrapKey,
-    )
-    if (bootstrap?.owner?.email !== email) {
+    if (client.getQueryData(bootstrapKey)?.owner?.email !== email) {
       throw new CancelledError({ silent: true })
     }
   }
@@ -30,11 +26,21 @@ async function ownerRequest<T>(
   return result
 }
 
-export const bootstrapQuery = () =>
-  queryOptions({
-    queryFn: ({ signal }) => getBootstrap({ signal }),
-    queryKey: bootstrapKey,
+/**
+ * A query over data only the owner sees. Its key names the owner, so a change
+ * of session drops it, and it neither asks nor answers for anyone else.
+ */
+function ownerQuery<T, const Key extends readonly unknown[]>(
+  email: string,
+  key: Key,
+  request: (signal: AbortSignal) => Promise<T>,
+) {
+  return queryOptions({
+    queryFn: ({ client, signal }) =>
+      ownerRequest(client, email, () => request(signal)),
+    queryKey: ['owner', email, ...key] as const,
   })
+}
 
 /** How infinite queries page through items: no cursor asks for the first page. */
 const byCursor: {
@@ -129,50 +135,30 @@ export const itemQuery = (id: string, email: string | undefined) =>
     queryKey: email ? ['owner', email, 'item', id] : ['public', 'item', id],
   })
 export const inboxQuery = (email: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/items/inbox-server')).getInbox({ signal }),
-      ),
-    queryKey: ['owner', email, 'inbox'],
-  })
+  ownerQuery(email, ['inbox'], async signal =>
+    (await import('@/lib/items/inbox-server')).getInbox({ signal }),
+  )
 export const discardedQuery = (email: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/items/inbox-server')).getDiscarded({ signal }),
-      ),
-    queryKey: ['owner', email, 'discarded'],
-  })
+  ownerQuery(email, ['discarded'], async signal =>
+    (await import('@/lib/items/inbox-server')).getDiscarded({ signal }),
+  )
 /** Every tag in use, for the owner's add form and editor. */
 export const ownerTagsQuery = (email: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/items/manage-server')).getOwnerTags({ signal }),
-      ),
-    queryKey: ['owner', email, 'tags'],
-  })
+  ownerQuery(email, ['tags'], async signal =>
+    (await import('@/lib/items/manage-server')).getOwnerTags({ signal }),
+  )
 export const collectionsQuery = (email: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/collections/server')).getCollections({ signal }),
-      ),
-    queryKey: ['owner', email, 'collections'],
-  })
+  ownerQuery(email, ['collections'], async signal =>
+    (await import('@/lib/collections/server')).getCollections({ signal }),
+  )
 /** A collection, or null when it does not exist. */
 export const collectionQuery = (email: string, id: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/collections/server')).getCollection({
-          data: { id },
-          signal,
-        }),
-      ),
-    queryKey: ['owner', email, 'collection', id],
-  })
+  ownerQuery(email, ['collection', id], async signal =>
+    (await import('@/lib/collections/server')).getCollection({
+      data: { id },
+      signal,
+    }),
+  )
 /** A collection's items, a page at a time, as `GalleryGrid` shows them. */
 export const collectionItemsQuery = (
   email: string,
@@ -195,48 +181,41 @@ export const collectionItemsQuery = (
 }
 /** Every collection and whether an item is in it. */
 export const itemCollectionsQuery = (email: string, itemId: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/collections/server')).getItemCollections({
-          data: { id: itemId },
-          signal,
-        }),
-      ),
-    queryKey: ['owner', email, 'item-collections', itemId],
-  })
+  ownerQuery(email, ['item-collections', itemId], async signal =>
+    (await import('@/lib/collections/server')).getItemCollections({
+      data: { id: itemId },
+      signal,
+    }),
+  )
 /**
  * Every memory with a status, newest first, with its evidence. An item deleted
  * between the two reads is left out, as it is from the stored evidence.
  */
 export const memoriesQuery = (email: string, status: ItemStatus) =>
-  queryOptions({
-    queryFn: ({ signal, client }): Promise<MemoryView[]> =>
-      ownerRequest(client, email, async () => {
-        const { listMemories, listMemoryEvidence } = await import(
-          '@/lib/memories/server'
-        )
-        const input = { data: { status }, signal }
-        const [memories, items] = await Promise.all([
-          listMemories(input),
-          listMemoryEvidence(input),
-        ])
-        const byId = new Map(items.map(item => [item.id, item]))
-        return memories.map(memory => ({
-          ...memory,
-          evidence: memory.evidence.flatMap(id => byId.get(id) ?? []),
-        }))
-      }),
-    queryKey: ['owner', email, 'memories', status],
-  })
+  ownerQuery(
+    email,
+    ['memories', status],
+    async (signal): Promise<MemoryView[]> => {
+      const { listMemories, listMemoryEvidence } = await import(
+        '@/lib/memories/server'
+      )
+      const input = { data: { status }, signal }
+      const [memories, items] = await Promise.all([
+        listMemories(input),
+        listMemoryEvidence(input),
+      ])
+      const byId = new Map(items.map(item => [item.id, item]))
+      return memories.map(memory => ({
+        ...memory,
+        evidence: memory.evidence.flatMap(id => byId.get(id) ?? []),
+      }))
+    },
+  )
 /** The agents connected over MCP, reread whenever they come into view. */
-export const agentsQuery = (email: string) =>
-  queryOptions({
-    queryFn: ({ signal, client }) =>
-      ownerRequest(client, email, async () =>
-        (await import('@/lib/mcp/agents-server')).getAgents({ signal }),
-      ),
-    queryKey: ['owner', email, 'agents'],
-    // Agents change outside this page, so a cached list is never fresh.
-    staleTime: 0,
-  })
+export const agentsQuery = (email: string) => ({
+  ...ownerQuery(email, ['agents'], async signal =>
+    (await import('@/lib/mcp/agents-server')).getAgents({ signal }),
+  ),
+  // Agents change outside this page, so a cached list is never fresh.
+  staleTime: 0,
+})

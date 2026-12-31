@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
+import { ListEmpty } from '@/components/list-empty'
 import { renderWithRouter } from '@/test/router'
-import { ReviewEmpty, ReviewLayout } from './review-layout'
+import { ReviewLayout } from './review-layout'
 
 it('frames a tab with its title, status, description and the tabs', async () => {
   await renderWithRouter(
@@ -43,7 +44,7 @@ it('keeps the status slot when there is no status', async () => {
 
 it('explains an empty tab', async () => {
   await renderWithRouter(
-    <ReviewEmpty title='Nothing here.'>Things show up here.</ReviewEmpty>,
+    <ListEmpty title='Nothing here.'>Things show up here.</ListEmpty>,
   )
   expect(screen.getByText('Nothing here.')).toBeTruthy()
   expect(screen.getByText('Things show up here.')).toBeTruthy()

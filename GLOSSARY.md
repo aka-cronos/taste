@@ -11,7 +11,7 @@ The one person who can sign in to an install, identified by the Google account i
 One reference in the gallery. Its type is `image` (copies of its media stored in R2), `link` (a page, with optional media) or `note` (free text).
 
 **Media**:
-The files stored with an item, in order: up to 10 images and short MP4 clips. The first one is the item's **cover**. A link saved without media gets the page's own cover image.
+The files stored with an item, in order: up to 10 images and short MP4 clips. The first one is the item's **cover**. A link saved without media gets the page's own cover image, when one is available.
 
 **Published** / **inbox**:
 An item's status. Published items are public. Inbox items were saved by an agent and only the owner sees them until they are published. Who saves an item decides its status: the owner's items are published at once, an agent's always land in the inbox.

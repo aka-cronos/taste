@@ -15,7 +15,7 @@ export const listGallery = createServerFn({ method: 'GET' })
 
 /** One published item, or null when it does not exist or is in the inbox. */
 export const getGalleryItem = createServerFn({ method: 'GET' })
-  .validator((input: { id: string }) => itemIdSchema.parse(input))
+  .validator(itemIdSchema)
   .handler(({ data }) => publicItems(env.DB).get(data.id))
 
 export const listGalleryTags = createServerFn({ method: 'GET' }).handler(() =>
