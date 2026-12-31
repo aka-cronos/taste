@@ -120,6 +120,87 @@ describe('ownerItems reads', () => {
     ])
   })
 
+  it('pages items in any status by activity, with and without filters', async () => {
+    const saved: OwnerItem[] = []
+    for (const [createdAt, status, type, tags] of [
+      [1, 'published', 'note', ['a', 'b']],
+      [2, 'inbox', 'image', ['a']],
+      [2, 'published', 'image', ['a', 'b']],
+      [3, 'inbox', 'note', ['b', 'a', 'c']],
+      [4, 'inbox', 'note', []],
+    ] as const) {
+      saved.push(
+        // biome-ignore lint/performance/noAwaitInLoops: items need distinct times
+        await add({ createdAt, status, tags: [...tags], type }),
+      )
+    }
+    const [first] = saved
+    // Published last, so it leads although a later item was saved after it.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(9)
+    await store.setStatus([saved[3]?.id ?? ''], 'published')
+    now.mockRestore()
+    const read = async (input: Parameters<OwnerItems['list']>[0]) => {
+      const found: string[] = []
+      let cursor: string | undefined
+      do {
+        // biome-ignore lint/performance/noAwaitInLoops: each page needs the last cursor
+        const page = await store.list({ ...input, cursor, limit: 1 })
+        found.push(...ids(page.items))
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+      return found
+    }
+    const tied = ids(saved.slice(1, 3)).sort().reverse()
+    const all = [saved[3]?.id, saved[4]?.id, ...tied, first?.id]
+    expect(await read({})).toEqual(all)
+    expect(ids((await store.list()).items)).toEqual(all)
+    expect(await read({ type: 'image' })).toEqual(tied)
+    const both = [saved[3]?.id, saved[2]?.id, first?.id]
+    expect(await read({ tags: ['a', 'b'] })).toEqual(both)
+    expect(await read({ tags: ['b', 'A', 'b '] })).toEqual(both)
+    expect(await read({ tags: ['a', 'absent'] })).toEqual([])
+    expect(await read({ tags: [] })).toEqual(all)
+    expect(await read({ status: 'published', tags: ['a', 'b'] })).toEqual(both)
+    expect(await read({ status: 'inbox', tags: ['a'] })).toEqual([saved[1]?.id])
+  })
+
+  it('counts items by status', async () => {
+    expect([await store.count(), await store.count('inbox')]).toEqual([0, 0])
+    await add({})
+    await add({})
+    await add({ status: 'inbox' })
+    expect(await store.count()).toBe(3)
+    expect(await store.count('inbox')).toBe(1)
+    expect(await store.count('published')).toBe(2)
+  })
+
+  it('finds the pending images of one item, in the order of their keys', async () => {
+    const files = [1, 2, 3].map(n => ({
+      ...pngImage(n),
+      contentHash: `file-${n}`,
+    }))
+    const item = await add({ media: files, type: 'image' })
+    const other = await add({ type: 'image' })
+    const note = await add({})
+    const keys = async (input: { after?: string; itemId?: string }) =>
+      (await store.pendingImages({ ...input, limit: 10 })).map(({ key }) => key)
+    const own = await keys({ itemId: item.id })
+    expect(own).toHaveLength(3)
+    expect(own).toEqual([...own].sort())
+    expect(await keys({ after: own[0], itemId: item.id })).toEqual(own.slice(1))
+    expect(
+      await store.pendingImages({ itemId: item.id, limit: 2 }),
+    ).toHaveLength(2)
+    expect(await keys({ itemId: note.id })).toEqual([])
+    expect(await keys({ itemId: 'missing' })).toEqual([])
+    expect(await keys({})).toEqual([...own, `items/${other.id}`].sort())
+    const settled = own[1] ?? ''
+    await store.addPlaceholder(settled, null)
+    expect(await keys({ itemId: item.id })).toEqual(own)
+    await store.addVariants(settled, { originalBytes: 9 })
+    expect(await keys({ itemId: item.id })).toEqual([own[0], own[2]])
+  })
+
   it('orders the inbox by when items were saved', async () => {
     const hidden = await add({ createdAt: 1 })
     const newer = await add({ createdAt: 2, status: 'inbox' })
