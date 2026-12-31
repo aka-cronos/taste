@@ -109,6 +109,40 @@ describe('the search index', () => {
     expectIndexInSync(test)
     expect(await found(test, 'third')).toEqual(['c'])
   })
+
+  // `REPLACE` deletes the old row without running its delete trigger.
+  it('forgets the old words of an item inserted over itself', async () => {
+    const replace = (itemId: string, title: string) =>
+      test.sqlite
+        .prepare(`INSERT OR REPLACE INTO items
+          (id, type, title, origin, status, created_at, updated_at, published_at)
+          VALUES (?, 'note', ?, 'manual', 'published', 1, 1, 1)`)
+        .run(itemId, title)
+    const { id } = await addItem(test.store, {
+      tags: ['swiss'],
+      title: 'Poster',
+    })
+    replace(id, 'Placard')
+    expectIndexInSync(test)
+    expect(await found(test, 'poster')).toEqual([])
+    expect(await found(test, 'swiss')).toEqual([])
+    expect(await found(test, 'placard')).toEqual([id])
+
+    await test.store.update(id, { tags: ['warm'], title: 'Print' })
+    expectIndexInSync(test)
+    expect(await found(test, 'placard')).toEqual([])
+    expect(await found(test, 'print warm')).toEqual([id])
+
+    replace(id, 'Again')
+    await test.store.remove([id])
+    expectIndexInSync(test)
+    // The next item takes the row number the deleted one leaves free.
+    const next = await addItem(test.store, { tags: ['warm'], title: 'Next' })
+    replace(id, 'Back')
+    expectIndexInSync(test)
+    expect(await found(test, 'warm')).toEqual([next.id])
+    expect(await found(test, 'back')).toEqual([id])
+  })
 })
 
 describe('migration 0010', () => {

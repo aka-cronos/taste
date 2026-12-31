@@ -1,7 +1,8 @@
 -- Which row of `items_fts` belongs to each item. That table can only find a
 -- row by its words or its rowid, so the triggers below read the whole index to
--- find one item. This maps the item to the rowid. No foreign key: deleting an
--- item deletes its tags first, whose trigger still needs the map.
+-- find one item. This maps the item to the rowid. No foreign key: a cascade
+-- would delete the mapping before `items_fts_delete` reads it, and leave the
+-- item's search row behind.
 CREATE TABLE item_fts_ids (
   fts_rowid INTEGER PRIMARY KEY,
   item_id TEXT NOT NULL UNIQUE
@@ -16,7 +17,11 @@ DROP TRIGGER item_tags_fts_insert;
 DROP TRIGGER item_tags_fts_delete;
 DROP TRIGGER tags_fts_rename;
 
+-- `INSERT OR REPLACE` deletes the old item without running `items_fts_delete`,
+-- so the insert drops the search row that item still has.
 CREATE TRIGGER items_fts_insert AFTER INSERT ON items BEGIN
+  DELETE FROM items_fts
+  WHERE rowid = (SELECT fts_rowid FROM item_fts_ids WHERE item_id = new.id);
   INSERT INTO item_fts_ids (item_id) VALUES (new.id);
   INSERT INTO items_fts (rowid, item_id, title, description, note, tags)
   SELECT fts_rowid, new.id, new.title, new.description, new.note, ''
