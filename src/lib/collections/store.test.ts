@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CollectionSort } from '@/lib/collections/model'
 import { ownerCollections } from '@/lib/collections/store'
 import { publicItems } from '@/lib/items/store'
-import { addItem, createTestStore, mp4Clip } from '@/test/items'
+import { addItem, createTestStore, mp4Clip, pngImage } from '@/test/items'
 
 let test: ReturnType<typeof createTestStore>
 let collections: ReturnType<typeof ownerCollections>
@@ -165,6 +165,31 @@ describe('the cover', () => {
     await put(id, image.id, 1000)
     await put(id, clip.id, 2000)
     expect((await collections.list())[0]?.cover).toEqual(image.image)
+  })
+
+  it('is the first image of the last id among items added together', async () => {
+    const id = await create('One')
+    const media = [
+      { ...mp4Clip(), contentHash: 'clip' },
+      { ...pngImage(1), contentHash: 'one' },
+      { ...pngImage(2), contentHash: 'two' },
+    ]
+    const tied = [
+      await addItem(test.store, { type: 'image' }),
+      await addItem(test.store, { media, type: 'image' }),
+      await addItem(test.store, { type: 'image' }),
+    ].sort((a, b) => (a.id < b.id ? 1 : -1))
+    for (const item of tied) {
+      // biome-ignore lint/performance/noAwaitInLoops: one item at a time
+      await put(id, item.id, 1000)
+    }
+    for (const { image, id: itemId } of tied) {
+      // biome-ignore lint/performance/noAwaitInLoops: each removal uncovers the next
+      expect((await collections.get(id))?.cover).toEqual(image)
+      expect((await collections.list())[0]?.cover).toEqual(image)
+      await test.store.remove([itemId])
+    }
+    expect((await collections.get(id))?.cover).toBeNull()
   })
 })
 

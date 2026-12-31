@@ -6,11 +6,11 @@ import {
   publicUrl,
   UnsafeUrlError,
 } from '@/lib/items/fetch-url'
+import { MAX_ITEM_TEXT_LENGTH } from '@/lib/items/intake-schema'
 import type { VideoLink } from '@/lib/items/video-link'
 import { videoLink } from '@/lib/items/video-link'
 
 const MAX_TITLE_LENGTH = 500
-const MAX_DESCRIPTION_LENGTH = 10_000
 const TRAILING_DOT = /\.$/u
 // Matches pinterest.com, its country subdomains and its country domains.
 const PINTEREST_HOST =
@@ -260,7 +260,7 @@ async function fetchOembedMetadata(
     return title || coverUrl
       ? {
           coverUrl,
-          description: fields.description.slice(0, MAX_DESCRIPTION_LENGTH),
+          description: fields.description.slice(0, MAX_ITEM_TEXT_LENGTH),
           title,
         }
       : null
@@ -320,7 +320,7 @@ export function pageMetadata(values: Map<string, string>, title: string) {
       values.get('og:description') ??
       values.get('description') ??
       ''
-    ).slice(0, MAX_DESCRIPTION_LENGTH),
+    ).slice(0, MAX_ITEM_TEXT_LENGTH),
     title:
       (values.get('og:title') ?? decodeHTML(title))
         .trim()
